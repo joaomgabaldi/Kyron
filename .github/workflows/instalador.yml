@@ -50,12 +50,19 @@ jobs:
             echo "::error::Não achei VERSION em kyron/shared.py."
             exit 1
           fi
+          hoje=$(date -u -d '-3 hours' +%Y-%m-%d)
           if pre=$(gh release view "v$versao" --json isPrerelease --jq .isPrerelease 2>/dev/null) && [ "$pre" != "true" ]; then
-            echo "::error::A versão v$versao já foi publicada. Suba a versão em kyron/shared.py."
-            exit 1
+            # Já saiu como final: sobe o PATCH e abre uma <release> vazia, que o atualizador preenche.
+            # Nada é commitado aqui: a versão nova só chega à main no "Commit das versões".
+            publicada=$versao
+            versao=$(python build-aux/windows/data_da_release.py --abrir-patch "$metainfo" kyron/shared.py "$hoje")
+            echo "::notice::A v$publicada já foi publicada; este build sai como v$versao."
+            echo "PATCH_AUTOMATICO=1" >> "$GITHUB_ENV"
+            echo "PUBLICADA=$publicada" >> "$GITHUB_ENV"
+          else
+            python build-aux/windows/data_da_release.py "$metainfo" "$versao" "$hoje"
           fi
-          python build-aux/windows/data_da_release.py "$metainfo" "$versao" "$(date -u -d '-3 hours' +%Y-%m-%d)"
-          if ! git diff --quiet; then
+          if [ -z "$publicada" ] && ! git diff --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -am "Data da release $versao"
@@ -89,36 +96,53 @@ jobs:
             echo "VERSOES_MUDARAM=1" >> "$GITHUB_ENV"
           fi
 
+      # Versão publicada e nenhuma peça nova: o run termina aqui, com sucesso, sem release vazia.
+      - name: Há novidades?
+        if: env.PATCH_AUTOMATICO == '1'
+        shell: bash
+        run: |
+          if ! python build-aux/windows/data_da_release.py --tem-itens data/io.github.joaomgabaldi.Cartridges.metainfo.xml.in; then
+            echo "::notice::Nada novo para publicar desde a v$PUBLICADA: o instalador não foi gerado."
+            echo "PARAR=1" >> "$GITHUB_ENV"
+          fi
+
       # De novo: se o .python-version subiu, este passo instala o Python novo.
       - uses: actions/setup-python@v5
+        if: env.PARAR != '1'
         with:
           python-version-file: .python-version
 
       # SDK do Qt e QWindowKit baixados por tools/baixar_qt_sdk.py (o script confere o SHA-1 e
       # refaz o que não estiver completo).
       - uses: actions/cache@v4
+        if: env.PARAR != '1'
         with:
           path: build-aux/windows/qwk/_deps
           key: qwk-deps-${{ hashFiles('tools/baixar_qt_sdk.py', 'build-aux/windows/qwk/compilar.bat', 'build-aux/windows/qwk/CMakeLists.txt', 'build-aux/windows/qwk/ponte.cpp') }}
 
       - name: SDK do Qt e QWindowKit
+        if: env.PARAR != '1'
         run: python tools/baixar_qt_sdk.py
 
       - name: qwk_ponte.dll
+        if: env.PARAR != '1'
         shell: cmd
         run: build-aux\windows\qwk\compilar.bat
 
       # Baixa e confere o ffmpeg e o Ludusavi (SHA-256 fixos no script): sem eles o canal final não monta.
       - name: Montar o app
+        if: env.PARAR != '1'
         run: python build-aux/windows/montar_app_qt.py --canal final --destino _dist/qt-final
 
       # A pasta roda sozinha aqui, com dados temporários: é a única prova do libwebp_anim do ffmpeg
       # e do que falta na pasta antes de ir para quem instala. Falhou, não sai instalador.
       - name: Verificar a pasta montada
+        if: env.PARAR != '1'
         run: .\_dist\qt-final\python\python.exe -B build-aux\windows\verificar_pasta.py _dist\qt-final
 
       # A suíte nunca rodou na CI. Falhou, o job termina aqui: nada é commitado nem publicado.
       - name: Suíte
+        if: env.PARAR != '1'
         shell: bash
         run: |
           # Os testes de data esperam o fuso de quem desenvolve (o runner vem em UTC).
@@ -129,10 +153,12 @@ jobs:
 
       # Versão e SHA-256 ficam em instalar_inno.ps1 (o atualizador os reescreve; workflow ele não toca).
       - name: Inno Setup 7
+        if: env.PARAR != '1'
         shell: pwsh
         run: ./build-aux/windows/instalar_inno.ps1
 
       - name: Instalador
+        if: env.PARAR != '1'
         run: |
           $repo = (Get-Location).Path
           & "$env:ProgramFiles\Inno Setup 7\ISCC.exe" "/DRepo=$repo" "/DPastaApp=$repo\_dist\qt-final" "/O$repo\_dist\instalador" "$repo\_dist\qt-final.iss"
@@ -140,12 +166,13 @@ jobs:
 
       # Depois do ISCC: um Inno novo que não compile o [Code] nunca chega à main.
       - name: Commit das versões
-        if: env.VERSOES_MUDARAM == '1'
+        if: env.PARAR != '1' && env.VERSOES_MUDARAM == '1'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mensagem="${LINHA_DAS_VERSOES:-Versões atualizadas: hashes das rodas}"
+          if [ "$PATCH_AUTOMATICO" = "1" ]; then mensagem="Kyron $VERSAO: $mensagem"; fi
           auth="http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -158,6 +185,7 @@ jobs:
           git -c "$auth" push origin "HEAD:$GITHUB_REF_NAME"
 
       - name: Publicar pré-release
+        if: env.PARAR != '1'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

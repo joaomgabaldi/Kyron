@@ -92,3 +92,67 @@ def test_recusa_nao_mexe_nos_bytes_do_arquivo(tmp_path):
 def test_metainfo_do_repositorio_tem_a_versao_do_app_no_topo():
     texto = (RAIZ / "data" / "io.github.joaomgabaldi.Cartridges.metainfo.xml.in").read_text(encoding="utf-8")
     assert data_da_release.versao_do_topo(texto) == shared.VERSION
+
+
+# --- PATCH automático: versão do topo já publicada como final ---
+
+def test_proxima_patch():
+    assert data_da_release.proxima_patch("2.1.1") == "2.1.2"
+    assert data_da_release.proxima_patch("2.1.9") == "2.1.10"
+
+
+@pytest.mark.parametrize("ruim", ["2026.11.04.1", "2.1", "", "2.1.x"])
+def test_proxima_patch_recusa_fora_do_formato(ruim):
+    with pytest.raises(SystemExit):
+        data_da_release.proxima_patch(ruim)
+
+
+def test_abrir_proxima_poe_release_vazia_acima_do_topo():
+    novo = data_da_release.abrir_proxima(_metainfo(), "2.0.2", "2026-11-29")
+    esperado = _metainfo().replace(
+        "  <releases>\n",
+        '  <releases>\n    <release version="2.0.2" date="2026-11-29">\n    </release>\n', 1)
+    assert novo == esperado
+    assert data_da_release.versao_do_topo(novo) == "2.0.2"
+    assert not data_da_release.topo_tem_itens(novo)
+    assert data_da_release.topo_tem_itens(_metainfo())
+
+
+def test_abrir_proxima_mantem_crlf():
+    texto = _metainfo().replace("\n", "\r\n")
+    novo = data_da_release.abrir_proxima(texto, "2.0.2", "2026-11-29")
+    assert '    <release version="2.0.2" date="2026-11-29">\r\n    </release>\r\n' in novo
+    assert "\n" not in novo.replace("\r\n", "")
+
+
+def test_cli_abrir_patch_troca_version_e_metainfo(tmp_path):
+    metainfo = tmp_path / "metainfo.xml.in"
+    metainfo.write_bytes(_metainfo().encode("utf-8"))
+    shared_py = tmp_path / "shared.py"
+    shared_py.write_bytes(b'APP_ID = "x"\r\nVERSION = "2.0.1"\r\n')
+    r = subprocess.run([sys.executable, str(SCRIPT), "--abrir-patch", str(metainfo), str(shared_py), "2026-11-29"],
+                       capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == "2.0.2"
+    assert shared_py.read_bytes() == b'APP_ID = "x"\r\nVERSION = "2.0.2"\r\n'
+    assert data_da_release.versao_do_topo(metainfo.read_text(encoding="utf-8")) == "2.0.2"
+
+
+def test_cli_abrir_patch_recusa_topo_de_outra_versao(tmp_path):
+    metainfo = tmp_path / "metainfo.xml.in"
+    antes = _metainfo(versao="2.0.5").encode("utf-8")
+    metainfo.write_bytes(antes)
+    shared_py = tmp_path / "shared.py"
+    shared_py.write_bytes(b'VERSION = "2.0.1"\n')
+    r = subprocess.run([sys.executable, str(SCRIPT), "--abrir-patch", str(metainfo), str(shared_py), "2026-11-29"],
+                       capture_output=True)
+    assert r.returncode != 0
+    assert metainfo.read_bytes() == antes
+    assert shared_py.read_bytes() == b'VERSION = "2.0.1"\n'
+
+
+def test_cli_tem_itens(tmp_path):
+    metainfo = tmp_path / "metainfo.xml.in"
+    metainfo.write_text(data_da_release.abrir_proxima(_metainfo(), "2.0.2", "2026-11-29"), encoding="utf-8")
+    assert subprocess.run([sys.executable, str(SCRIPT), "--tem-itens", str(metainfo)]).returncode == 1
+    metainfo.write_text(_metainfo(), encoding="utf-8")
+    assert subprocess.run([sys.executable, str(SCRIPT), "--tem-itens", str(metainfo)]).returncode == 0
