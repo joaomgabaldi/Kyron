@@ -130,7 +130,7 @@ class Novidades(QObject):
         """Força uma busca e responde por aviso. Uma busca em voo não recomeça: o fim dela responde do mesmo jeito."""
         self._avisos_sem_pedido()
         self._pedido = True
-        self._aviso = self._avisos.adicionar("Atualizando novidades…", segundos=0)
+        self._aviso = self._avisos.adicionar(_("Atualizando novidades…"), segundos=0)
         # Chave desligada: o checker está parado e a busca em voo foi abandonada; `check_async` responde "falha" na hora.
         if not self._checker.loading or not self.visivel:
             self._checker.check_async()
@@ -165,7 +165,7 @@ class Novidades(QObject):
         if not self._pedido:
             return
         self._largar_o_pedido()
-        self._avisos.adicionar("Novidades atualizadas" if deu_certo else "Não foi possível atualizar as novidades")
+        self._avisos.adicionar(_("Novidades atualizadas") if deu_certo else _("Não foi possível atualizar as novidades"))
 
     def _avisos_sem_pedido(self) -> None:
         if self._aviso is not None:

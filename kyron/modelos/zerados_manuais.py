@@ -29,8 +29,8 @@ from kyron.utils.steam import SteamError, SteamGameNotFoundError
 from kyron.utils.thread_principal import na_thread_principal
 
 MOTIVO = {
-    "zerado": "Já está em Jogos Zerados",
-    "biblioteca": "Já está na biblioteca",
+    "zerado": _("Já está em Jogos Zerados"),
+    "biblioteca": _("Já está na biblioteca"),
 }
 
 
@@ -45,8 +45,8 @@ def candidatos() -> list[Jogo]:
 def descricao(jogo: Jogo) -> str:
     """Tempo e última vez jogado: o que separa duas linhas de mesmo nome."""
     if not jogo.last_played:
-        return "Nunca jogado"
-    return "{} · Jogado por último: {}".format(format_playtime(jogo.playtime), relative_date(jogo.last_played))
+        return _("Nunca jogado")
+    return _("{} · Jogado por último: {}").format(format_playtime(jogo.playtime), relative_date(jogo.last_played))
 
 
 def _buscar_na_steam(seletor_fraco: "weakref.ref[SeletorDeZerados]", texto: str, geracao: int) -> None:
@@ -56,13 +56,13 @@ def _buscar_na_steam(seletor_fraco: "weakref.ref[SeletorDeZerados]", texto: str,
     try:
         achados = zerado_manual.helper_da_steam().find_candidates(clean_for_search(texto))
     except SteamGameNotFoundError:
-        aviso = "Nenhum jogo encontrado na Steam."
+        aviso = _("Nenhum jogo encontrado na Steam.")
     except (SteamError, requests.RequestException) as erro:
         logging.warning("Busca de zerado na Steam falhou: %s", erro)
-        aviso = "Não foi possível concluir a busca na Steam."
+        aviso = _("Não foi possível concluir a busca na Steam.")
     except Exception:  # noqa: BLE001  (uma thread que morre deixaria o indicador girando para sempre)
         logging.exception("Busca de zerado na Steam falhou")
-        aviso = "Não foi possível concluir a busca na Steam."
+        aviso = _("Não foi possível concluir a busca na Steam.")
     na_thread_principal(_entregar, seletor_fraco, texto, achados, aviso, geracao)
 
 
@@ -192,8 +192,8 @@ class SeletorDeZerados(QObject):
             if not appid:
                 continue
             nome = str(achado.get("name", ""))
-            self._linha(f"steam:{appid}", ("steam", nome, appid), nome, f"ID na Steam: {appid}", jogos)
-        self._linha("nome", ("nome", texto, None), f"Adicionar “{texto}” sem dados da Steam", "", jogos)
+            self._linha(f"steam:{appid}", ("steam", nome, appid), nome, _("ID na Steam: {}").format(appid), jogos)
+        self._linha("nome", ("nome", texto, None), _("Adicionar “{}” sem dados da Steam").format(texto), "", jogos)
         self._estado = "lista"
         self.alterado.emit()
         return True

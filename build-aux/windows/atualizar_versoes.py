@@ -28,6 +28,7 @@ RAIZ = Path(__file__).resolve().parent.parent.parent
 
 PYTHON_VERSION = ".python-version"
 README = "README.md"
+README_PT = "README.pt-BR.md"
 REQ_IN, REQ_DEV_IN = "requirements.in", "requirements-dev.in"
 REQ, REQ_DEV = "requirements.txt", "requirements-dev.txt"
 MONTAR = "build-aux/windows/montar_app_qt.py"
@@ -42,6 +43,7 @@ NOMES = {"python": "Python", "pyside6": "PySide6", "qt-sdk": "Qt", "qwindowkit":
 IRMAOS_DO_PYSIDE6 = {"pyside6-addons", "pyside6-essentials", "shiboken6"}
 _TOPO = re.compile(r"^[ \t]*<release\b[^>]*>.*?</release>", re.M | re.S)
 _FIM_DA_LISTA = re.compile(r"^([ \t]*)</ul>", re.M)
+_DESCRICAO = re.compile(r"<description\b[^>]*>.*?</description>", re.S)
 _VERSAO_DO_TOPO = re.compile(r'<release\b[^>]*\bversion="([^"]*)"')
 
 CONSTANTES = {
@@ -52,7 +54,7 @@ CONSTANTES = {
 _VERSAO = re.compile(r"\d+(\.\d+){1,3}")
 _INNO_VERSAO = re.compile(r"(\$InnoVersao = ')([0-9.]+)(')")
 _INNO_HASH = re.compile(r"(\$InnoSha256 = ')([0-9A-Fa-f]{64})(')")
-_README = re.compile(r"Python \d+\.\d+ com PySide6 \d+(\.\d+)*")
+_README = re.compile(r"Python \d+\.\d+ (com|with) PySide6 \d+(\.\d+)*")
 _PINO = re.compile(r"^(\S+)==(\S+) --hash=sha256:([0-9a-f]{64})\r?$", re.M)
 
 
@@ -225,7 +227,8 @@ def _visiveis(trocas: list[Troca], fora: set[str]) -> list[Troca]:
 
 def escrever_changelog(metainfo: str, trocas: list[Troca], nomes: dict[str, str] | None = None,
                        fora: set[str] = frozenset()) -> str:
-    """Um `<li>` por peça ao fim da `<ul>` da `<release>` do topo; peça que já tem item só troca a versão.
+    """Um `<li>` por peça ao fim da `<ul>` de cada `<description>` (português e inglês) da `<release>` do topo;
+    peça que já tem item só troca a versão.
 
     `nomes` dá o nome da biblioteca como o pip o escreve; `fora` são as peças que não entram (só de teste).
     """
@@ -234,22 +237,33 @@ def escrever_changelog(metainfo: str, trocas: list[Troca], nomes: dict[str, str]
     quebra = "\r\n" if "\r\n" in bloco else "\n"
     trocas = _visiveis(trocas, fora)
     if trocas and "</ul>" not in bloco and "<description" not in bloco:
-        # <release> nova, ainda sem itens: ganha a <description><ul> no recuo do arquivo.
+        # <release> nova, ainda sem itens: ganha as <description><ul> no recuo do arquivo.
         recuo = re.match(r"[ \t]*", bloco).group()
         fim = bloco.rindex("</release>")
         antes = bloco[:fim] if re.search(r"\n[ \t]*\Z", bloco[:fim]) else bloco[:fim] + quebra + recuo
-        bloco = (antes + f'  <description translate="no">{quebra}{recuo}    <ul>{quebra}{recuo}    </ul>{quebra}'
-                 f"{recuo}  </description>{quebra}{recuo}" + bloco[fim:])
-    for t in trocas:
-        nome = escape(NOMES.get(t.peca) or (nomes or {}).get(t.peca, t.peca))
-        existente = re.compile(rf"(<li>{re.escape(nome)} atualizad[oa] para )[^<]*(\.</li>)")
-        if existente.search(bloco):
-            bloco = existente.sub(lambda m: f"{m.group(1)}{escape(t.para)}{m.group(2)}", bloco, 1)
-            continue
-        fim = _uma(_FIM_DA_LISTA, bloco, METAINFO)
-        genero = "atualizado" if t.peca in NOMES else "atualizada"
-        item = f"{fim.group(1)}  <li>{nome} {genero} para {escape(t.para)}.</li>{quebra}"
-        bloco = bloco[:fim.start()] + item + bloco[fim.start():]
+        bloco = antes + "".join(
+            f"  {abertura}{quebra}{recuo}    <ul>{quebra}{recuo}    </ul>{quebra}{recuo}  </description>{quebra}{recuo}"
+            for abertura in ('<description translate="no">', '<description xml:lang="en">')) + bloco[fim:]
+
+    def na_descricao(achado: re.Match) -> str:
+        trecho = achado.group(0)
+        ingles = 'xml:lang="en"' in trecho[:trecho.index(">")]
+        for t in trocas:
+            nome = escape(NOMES.get(t.peca) or (nomes or {}).get(t.peca, t.peca))
+            if ingles:
+                padrao = meio = "updated to"
+            else:
+                padrao, meio = "atualizad[oa] para", ("atualizado" if t.peca in NOMES else "atualizada") + " para"
+            existente = re.compile(rf"(<li>{re.escape(nome)} {padrao} )[^<]*(\.</li>)")
+            if existente.search(trecho):
+                trecho = existente.sub(lambda m: f"{m.group(1)}{escape(t.para)}{m.group(2)}", trecho, 1)
+                continue
+            fim = _uma(_FIM_DA_LISTA, trecho, METAINFO)
+            item = f"{fim.group(1)}  <li>{nome} {meio} {escape(t.para)}.</li>{quebra}"
+            trecho = trecho[:fim.start()] + item + trecho[fim.start():]
+        return trecho
+
+    bloco = _DESCRICAO.sub(na_descricao, bloco)
     return metainfo[:topo.start()] + bloco + metainfo[topo.end():]
 
 
@@ -267,7 +281,7 @@ def _publicada_como_final(metainfo: str, ler) -> tuple[str, bool | None]:
 
 def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subprocess.run) -> Resultado:
     raiz = Path(raiz)
-    caminhos = [PYTHON_VERSION, README, REQ, REQ_DEV, MONTAR, QT_SDK, INNO, METAINFO]
+    caminhos = [PYTHON_VERSION, README, README_PT, REQ, REQ_DEV, MONTAR, QT_SDK, INNO, METAINFO]
     # newline="" preserva o fim de linha de cada arquivo; o BOM, se houver, volta junto no texto.
     textos = {c: (raiz / c).read_text(encoding="utf-8", newline="") for c in caminhos}
     novos = dict(textos)
@@ -356,8 +370,10 @@ def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subproc
     for arq, nomes in CONSTANTES.items():
         for nome in nomes:
             novos[arq] = trocar_constante(novos[arq], nome, n[nome])
-    novos[README] = _trocar_grupo(textos[README], re.compile(f"({_README.pattern})"), 1,
-                                  f"Python {_xy(python)} com PySide6 {pyside}", README)
+    for leia_me in (README, README_PT):  # o conector ("com"/"with") fica como está em cada idioma
+        a = _uma(_README, textos[leia_me], leia_me)
+        novos[leia_me] = (textos[leia_me][:a.start()] + f"Python {_xy(python)} {a[1]} PySide6 {pyside}"
+                          + textos[leia_me][a.end():])
     texto = textos[INNO]
     if inno[1]:
         texto = _trocar_grupo(texto, _INNO_VERSAO, 2, inno[0], INNO)

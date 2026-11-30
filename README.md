@@ -1,170 +1,172 @@
 <div align="center">
-  <img src="data/icons/hicolor/scalable/apps/io.github.joaomgabaldi.Cartridges.svg" width="128" height="128" alt="Ícone do Kyron">
+  <img src="data/icons/hicolor/scalable/apps/io.github.joaomgabaldi.Cartridges.svg" width="128" height="128" alt="Kyron icon">
 
   # Kyron
 
-  Todos os jogos do seu PC em um só lugar.
+  All the games on your PC in one place.
 
-  [**Baixar para Windows**](https://github.com/joaomgabaldi/Kyron/releases/latest)
+  **English** | [Português](README.pt-BR.md)
+
+  [**Download for Windows**](https://github.com/joaomgabaldi/Kyron/releases/latest)
 </div>
 
-O Kyron reúne os jogos do seu PC, venham de onde vierem (Steam, Epic, Ubisoft Connect, EA app, Xbox e Game
-Pass, ou um executável qualquer), numa biblioteca única com capas, metadados, tempo de jogo, conquistas e
-backup dos saves. A interface é em português do Brasil.
+Kyron brings together the games on your PC, wherever they come from (Steam, Epic, Ubisoft Connect, EA app, Xbox and
+Game Pass, or any executable), in a single library with covers, metadata, play time, achievements and
+save backups. The interface is available in English and Brazilian Portuguese.
 
-![Biblioteca de jogos](data/screenshots/biblioteca.jpg)
+![Game library](data/screenshots/biblioteca.jpg)
 
-## Recursos
+## Features
 
-### Biblioteca
+### Library
 
-- Importa uma pasta de atalhos (`.lnk`, `.url` e aplicativos da Microsoft Store e do Game Pass), ao abrir o
-  aplicativo ou ao arrastar atalhos para a janela. Jogos desinstalados podem ser removidos da biblioteca automaticamente.
-- Um jogo continua reconhecido quando o atalho muda (atualização, pasta movida, executável trocado), sem
-  perder tempo de jogo, capa nem histórico.
-- Busca, ordenação (título, data de adição, jogados recentemente, mais jogados, lançamento, nota e tamanho
-  no disco) e filtros por gênero, ano e status.
-- Capas animadas ao passar o mouse ou o tempo todo.
-- **Big Picture**: biblioteca em tela cheia para jogar do sofá, com navegação completa pelo controle Xbox.
+- Imports a folder of shortcuts (`.lnk`, `.url` and Microsoft Store and Game Pass apps), when the application
+  opens or when you drag shortcuts onto the window. Uninstalled games can be removed from the library automatically.
+- A game remains recognized when its shortcut changes (update, moved folder, replaced executable), without
+  losing play time, cover or history.
+- Search, sorting (title, date added, recently played, most played, release date, rating and size on disk)
+  and filters by genre, year and status.
+- Animated covers on hover or all the time.
+- **Big Picture**: a full-screen library for playing from the couch, with complete navigation by Xbox controller.
 
-### Página do jogo
+### Game page
 
-- Capa, logo, fundo desfocado, metadados da Steam (desenvolvedora, lançamento, gênero, descrição,
-  avaliações e Metacritic) e os tempos do [HowLongToBeat](https://howlongtobeat.com).
-- Capas, capas animadas e logos do [SteamGridDB](https://www.steamgriddb.com), ou de um arquivo do
-  computador. Um vídeo vira capa animada.
-- Status ("Quero jogar", "Jogando", "Zerado" ou "Abandonado"), nota de uma a cinco estrelas e uma anotação
-  livre "Onde eu parei".
+- Cover, logo, blurred background, Steam metadata (developer, release date, genre, description,
+  reviews and Metacritic) and the times from [HowLongToBeat](https://howlongtobeat.com).
+- Covers, animated covers and logos from [SteamGridDB](https://www.steamgriddb.com), or from a file on your
+  computer. A video becomes an animated cover.
+- Status ("Want to play", "Playing", "Completed" or "Dropped"), a rating of one to five stars and a free-form
+  "Where I left off" note.
 
-![Página de um jogo](data/screenshots/detalhes.jpg)
+![Game page](data/screenshots/detalhes.jpg)
 
-### Conquistas
+### Achievements
 
-- Acompanha as conquistas da Steam, Epic Games, Ubisoft Connect, Xbox (incluindo o Game Pass) e EA app
-  enquanto você joga.
-- Quando a loja não mostra o próprio aviso, o Kyron mostra um no canto da tela, com som.
-- A janela de conquistas mostra o progresso, a data de cada desbloqueio e a porcentagem de jogadores que
-  também a têm.
+- Tracks achievements from Steam, Epic Games, Ubisoft Connect, Xbox (including Game Pass) and the EA app
+  while you play.
+- When the store does not show its own notification, Kyron shows one in the corner of the screen, with sound.
+- The achievements window shows progress, the date of each unlock and the percentage of players who
+  also have it.
 
-<p align="center"><img src="data/screenshots/conquistas.png" width="420" alt="Conquistas de um jogo"></p>
+<p align="center"><img src="data/screenshots/conquistas.png" width="420" alt="Achievements of a game"></p>
 
-### Tempo de jogo
+### Play time
 
-- O tempo de jogo é contado automaticamente, observando o processo do jogo, inclusive em jogos com lançador separado.
-- Cada sessão fica registrada, com um gráfico de horas por dia e o total dos últimos 7 e 30 dias.
-- O PC suspenso com o jogo aberto não conta como tempo de jogo.
+- Play time is counted automatically by watching the game process, including games with a separate launcher.
+- Each session is recorded, with a chart of hours per day and the total for the last 7 and 30 days.
+- A PC that is suspended with the game open does not count as play time.
 
-![Histórico de sessões](data/screenshots/historico.png)
+![Session history](data/screenshots/historico.png)
 
-### Jogos Zerados
+### Completed Games
 
-Os jogos zerados continuam no aplicativo depois de desinstalados, com capa, nota e histórico de sessões.
-Quando o jogo é reinstalado, as informações e o histórico são reunidos novamente.
+Completed games remain in the application after being uninstalled, with cover, rating and session history.
+When the game is reinstalled, its information and history are merged again.
 
-![Jogos Zerados](data/screenshots/zerados.jpg)
+![Completed Games](data/screenshots/zerados.jpg)
 
-### Durante a sessão
+### During the session
 
-- **Outro monitor**: ao iniciar um jogo, a janela do Kyron pode ser movida para outro monitor, com o logo do jogo, o tempo da
-  sessão e as conquistas.
-- **Papel de parede**: os outros monitores podem exibir a arte do jogo, buscada no
-  [wallhaven](https://wallhaven.cc), e voltam ao papel de parede de antes no fim da sessão.
-- **Iluminação inteligente**: fitas de LED e lâmpadas da Tuya ficam na cor do jogo durante a sessão, ou
-  acompanham a cor da tela. Um assistente calibra as cores de cada dispositivo.
+- **Other monitors**: when a game starts, the Kyron window can be moved to another monitor, showing the game logo, the
+  session time and achievements.
+- **Wallpaper**: the other monitors can display the game artwork, fetched from
+  [wallhaven](https://wallhaven.cc), and return to the previous wallpaper at the end of the session.
+- **Smart lighting**: Tuya LED strips and bulbs take on the game's color during the session, or
+  follow the screen color. A wizard calibrates the colors of each device.
 
-<p align="center"><img src="data/screenshots/iluminacao.png" width="560" alt="Preferências da iluminação inteligente"></p>
+<p align="center"><img src="data/screenshots/iluminacao.png" width="560" alt="Smart lighting preferences"></p>
 
-### Backup e atualizações
+### Backup and updates
 
-- Ao fim de cada sessão, o Kyron faz o backup dos saves do jogo, com as 5 versões mais recentes, numa pasta
-  que pode ficar no OneDrive.
-- Um backup `.zip` leva a biblioteca inteira, as configurações e os saves.
-- O aplicativo se atualiza sozinho, com a sua confirmação, e mostra o que mudou em cada versão.
+- At the end of each session, Kyron backs up the game's saves, keeping the 5 most recent versions, in a folder
+  that can live on OneDrive.
+- A `.zip` backup carries the entire library, the settings and the saves.
+- The application updates itself, with your confirmation, and shows what changed in each version.
 
-## Instalação
+## Installation
 
-Baixe o `Kyron.Windows.exe` da [versão mais recente](https://github.com/joaomgabaldi/Kyron/releases/latest)
-e execute. O instalador pede permissão de administrador e instala para todos os usuários. Ao desinstalar, ele
-pergunta se deve remover também a biblioteca e as configurações.
+Download `Kyron.Windows.exe` from the [latest release](https://github.com/joaomgabaldi/Kyron/releases/latest)
+and run it. The installer asks for administrator permission and installs for all users. When uninstalling, it
+asks whether to also remove the library and the settings.
 
-Requer o Windows 10 (versão 1809 ou mais recente) ou o Windows 11, de 64 bits.
+Requires Windows 10 (version 1809 or later) or Windows 11, 64-bit.
 
-## Compilação
+## Building
 
-O aplicativo é escrito em Python 3.15 com PySide6 6.12.0 (Qt Quick). A janela sem moldura usa o
-[QWindowKit](https://github.com/stdware/qwindowkit), compilado numa DLL pequena
-(`kyron/janela/qwk_ponte.dll`) que o repositório não guarda. Os comandos abaixo rodam no
-PowerShell, a partir da raiz do projeto.
+The application is written in Python 3.15 with PySide6 6.12.0 (Qt Quick). The frameless window uses
+[QWindowKit](https://github.com/stdware/qwindowkit), built into a small DLL
+(`kyron/janela/qwk_ponte.dll`) that the repository does not store. The commands below run in
+PowerShell, from the project root.
 
-### Executar do código-fonte
+### Running from source
 
-1. Instale o Python da versão indicada no arquivo `.python-version` e crie o ambiente com as dependências
-   fixadas (`requirements.txt`, mais o `pytest` do `requirements-dev.txt`, ambos com hashes):
+1. Install the Python version given in the `.python-version` file and create the environment with the pinned
+   dependencies (`requirements.txt`, plus `pytest` from `requirements-dev.txt`, both with hashes):
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\ambiente_qt.ps1
    ```
 
-2. Gere a `qwk_ponte.dll`. É preciso o Git, o Visual Studio 2022 (ou só as Build Tools) com o conjunto de
-   ferramentas MSVC do Qt (o conjunto é o do SDK, gravado em `_deps\qt\.vcvars_ver`), o CMake e o Ninja (no
-   Build Tools, o componente "Ferramentas do CMake do C++"). O primeiro comando baixa o SDK do Qt da versão
-   do PySide6 e o QWindowKit para `build-aux\windows\qwk\_deps`; o segundo compila a DLL:
+2. Build `qwk_ponte.dll`. You need Git, Visual Studio 2022 (or just the Build Tools) with the MSVC toolset
+   used by Qt (the toolset of the SDK, recorded in `_deps\qt\.vcvars_ver`), CMake and Ninja (in the
+   Build Tools, the "C++ CMake tools for Windows" component). The first command downloads the Qt SDK for the
+   PySide6 version and QWindowKit into `build-aux\windows\qwk\_deps`; the second builds the DLL:
 
    ```powershell
    .venv\Scripts\python tools\baixar_qt_sdk.py
    build-aux\windows\qwk\compilar.bat
    ```
 
-3. Abra o aplicativo:
+3. Open the application:
 
    ```powershell
    .venv\Scripts\python -m kyron
    ```
 
-Executado a partir do código-fonte, o aplicativo usa o canal de desenvolvimento: os dados ficam em
-`%LOCALAPPDATA%\io.github.joaomgabaldi.Cartridges-dev` e nas preferências
-`Cartridges-dev` do registro, nunca nos da versão instalada (os nomes internos continuam os do
-Cartridges, que deu origem ao Kyron). Para começar com uma cópia da sua biblioteca, rode
+When run from source, the application uses the development channel: its data lives in
+`%LOCALAPPDATA%\io.github.joaomgabaldi.Cartridges-dev` and in the `Cartridges-dev` preferences of the
+registry, never in those of the installed version (the internal names are still those of
+Cartridges, from which Kyron originated). To start with a copy of your library, run
 `.venv\Scripts\python tools\copiar_dados_dev.py`.
 
-O `ffmpeg` converte o vídeo escolhido como capa animada e o Ludusavi faz o backup dos saves; o
-instalador leva os dois. Executado a partir do código-fonte, o aplicativo procura o `ffmpeg` no
-`PATH`, mas o Ludusavi só ao lado do Python (`.venv\Scripts\ludusavi.exe`); sem ele, o backup dos
-saves fica indisponível. Para usá-lo, copie para essa pasta o `ludusavi.exe` que o instalador leva
-(baixado em `_dist\cache-qt\ludusavi` na primeira montagem do instalador).
+`ffmpeg` converts the video chosen as an animated cover and Ludusavi backs up the saves; the
+installer ships both. When run from source, the application looks for `ffmpeg` on the
+`PATH`, but looks for Ludusavi only next to Python (`.venv\Scripts\ludusavi.exe`); without it, save
+backup is unavailable. To use it, copy into that folder the `ludusavi.exe` that the installer ships
+(downloaded to `_dist\cache-qt\ludusavi` the first time the installer is assembled).
 
-### Instalador
+### Installer
 
-O instalador oficial é gerado pelo workflow **Gerar instalador (beta)** do GitHub Actions
-(`.github/workflows/instalador.yml`), disparado à mão. Ele baixa o Python embutido, o `ffmpeg` e o
-Ludusavi (conferidos por SHA-256), antes atualiza todas as dependências para as versões mais novas compatíveis
-(`build-aux/windows/atualizar_versoes.py`; o campo `sem_atualizar` do workflow pula esse passo, para uma
-versão urgente), compila a `qwk_ponte.dll`, monta a pasta do aplicativo com
-`build-aux/windows/montar_app_qt.py`, empacota com o [Inno Setup 7](https://jrsoftware.org/isinfo.php)
-(o 6 não serve) e publica uma pré-release. Depois de testada, a pré-release é promovida a versão final.
+The official installer is produced by the **Gerar instalador (beta)** GitHub Actions workflow
+(`.github/workflows/instalador.yml`), triggered manually. It downloads the embedded Python, `ffmpeg` and
+Ludusavi (verified by SHA-256), first updates all dependencies to the newest compatible versions
+(`build-aux/windows/atualizar_versoes.py`; the workflow's `sem_atualizar` field skips this step, for an urgent
+release), builds `qwk_ponte.dll`, assembles the application folder with
+`build-aux/windows/montar_app_qt.py`, packages it with [Inno Setup 7](https://jrsoftware.org/isinfo.php)
+(version 6 will not work) and publishes a pre-release. Once tested, the pre-release is promoted to a final release.
 
-Para gerar um instalador local de teste, execute `build-installer.bat` e escolha a opção 2. Ele
-monta a pasta do aplicativo no canal final, empacota com o Inno Setup e grava o instalador em
-`_dist\instalador`. Antes de montar, atualiza as versões, recompila a ponte se o Qt mudou e roda a suíte inteira;
-as mudanças ficam sem commit, para você conferir. Precisa da `qwk_ponte.dll` do passo anterior, do Inno Setup 7 e de internet
-(para atualizar as versões e baixar o Python embutido, o `ffmpeg` e o Ludusavi). A opção 1 dispara o workflow
-no GitHub: não a use para um teste local.
+To produce a local test installer, run `build-installer.bat` and choose option 2. It
+assembles the application folder on the final channel, packages it with Inno Setup and writes the installer to
+`_dist\instalador`. Before assembling, it updates the versions, rebuilds the bridge if Qt changed and runs the entire suite;
+the changes are left uncommitted, so you can review them. It needs the `qwk_ponte.dll` from the previous step, Inno Setup 7 and internet access
+(to update the versions and download the embedded Python, `ffmpeg` and Ludusavi). Option 1 triggers the workflow
+on GitHub: do not use it for a local test.
 
-### Testes
+### Tests
 
 ```powershell
 .venv\Scripts\python -m pytest
 ```
 
-Os testes usam pastas e chaves de registro temporárias; nenhum toca nos dados do aplicativo.
+The tests use temporary folders and registry keys; none of them touches the application's data.
 
-## Histórico de versões
+## Release history
 
-As mudanças de cada versão aparecem no aplicativo, em *Sobre o Kyron → Novidades*, e estão em
+The changes in each version appear in the application, under *About Kyron → What's New*, and are in
 [`data/io.github.joaomgabaldi.Cartridges.metainfo.xml.in`](data/io.github.joaomgabaldi.Cartridges.metainfo.xml.in).
 
-## Créditos e licença
+## Credits and license
 
-O Kyron nasceu como um fork do [Cartridges](https://codeberg.org/kramo/cartridges), criado por kramo e
-pelos colaboradores do projeto original. É mantido por joaomgabaldi e distribuído sob a licença
-[GPL-3.0-or-later](LICENSE).
+Kyron began as a fork of [Cartridges](https://codeberg.org/kramo/cartridges), created by kramo and
+the contributors of the original project. It is maintained by joaomgabaldi and distributed under the
+[GPL-3.0-or-later](LICENSE) license.

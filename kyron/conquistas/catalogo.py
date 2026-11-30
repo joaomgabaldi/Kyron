@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 from requests.exceptions import RequestException
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.conquistas import arquivos, keyvalues, schema_da_steam
 from kyron.utils.download import get_capped
 from kyron.utils.gravar_atomico import gravar_atomico
@@ -140,9 +140,9 @@ def ler_schema_da_steam(payload: Any) -> list[ConquistaInfo]:
 
 def _no_idioma(valor: Any) -> str:
     if isinstance(valor, dict):
-        for idioma in ("brazilian", "portuguese", "english"):
-            if valor.get(idioma):
-                return str(valor[idioma])
+        for lingua in idioma.preferidos_steam():
+            if valor.get(lingua):
+                return str(valor[lingua])
         return next((str(texto) for texto in valor.values() if texto), "")
     return str(valor or "")
 
@@ -277,7 +277,7 @@ def com_porcentagens(
 
 
 def _arquivo_do_cache(appid: str) -> Path:
-    return shared.conquistas_cache_dir / f"{appid}.json"
+    return shared.conquistas_cache_dir / f"{appid}{idioma.sufixo_do_cache()}.json"
 
 
 def _info_do_cache(item: Any) -> ConquistaInfo:
@@ -420,7 +420,7 @@ def renovar(
                 infos = ler_schema_da_steam(
                     _pedir(
                         f"{_API}/GetSchemaForGame/v2/"
-                        f"?key={quote(chave, safe='')}&appid={appid}&l=brazilian"
+                        f"?key={quote(chave, safe='')}&appid={appid}&l={idioma.para_loja('steam')}"
                     )
                 )
                 com_chave = bool(infos)

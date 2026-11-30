@@ -358,7 +358,7 @@ Item {
                     objectName: "controleRecomendado"
                     Layout.topMargin: 3
                     visible: detalhes.controleRecomendado
-                    text: "★ Os desenvolvedores recomendam o uso de um controle."
+                    text: qsTr("★ Os desenvolvedores recomendam o uso de um controle.")
                 }
                 Dado {
                     objectName: "descricao"
@@ -378,7 +378,7 @@ Item {
                     Text {
                         Layout.leftMargin: 3
                         Layout.bottomMargin: 6
-                        text: "HowLongToBeat"
+                        text: qsTr("HowLongToBeat")
                         textFormat: Text.PlainText
                         color: Tema.textoSecundario
                         font { family: Tema.fonte; pixelSize: Tema.legenda; weight: Tema.pesoForte }
@@ -507,7 +507,7 @@ Item {
                         id: tempoDeJogo
                         objectName: "tempoDeJogo"
                         readonly property bool clicavel: detalhes.temSessoes
-                        readonly property string dica: clicavel ? "Ver o histórico de sessões" : ""
+                        readonly property string dica: clicavel ? qsTr("Ver o histórico de sessões") : ""
                         text: detalhes.tempoDeJogo
                         font.underline: clicavel
                         Accessible.role: clicavel ? Accessible.Button : Accessible.StaticText
@@ -536,7 +536,7 @@ Item {
                         id: botaoStatus
                         objectName: "botaoStatus"
                         text: detalhes.rotuloDoStatus
-                        dica: "Status deste jogo na biblioteca"
+                        dica: qsTr("Status deste jogo na biblioteca")
                         onClicked: menuDeStatus.opened ? menuDeStatus.close() : menuDeStatus.open()
                         MenuDoTema {
                             id: menuDeStatus
@@ -558,7 +558,7 @@ Item {
                             SeparadorDoMenu {}
                             ItemDoMenu {
                                 objectName: "itemSemStatus"
-                                text: "Sem status"
+                                text: qsTr("Sem status")
                                 onTriggered: detalhes.definirStatus("")
                             }
                         }
@@ -567,7 +567,7 @@ Item {
                         id: botaoAnotacao
                         objectName: "botaoAnotacao"
                         visible: detalhes.mostraAnotacao
-                        text: "Onde eu parei"
+                        text: qsTr("Onde eu parei")
                         dica: detalhes.dicaDaAnotacao
                         onClicked: balaoDaAnotacao.opened ? balaoDaAnotacao.close() : balaoDaAnotacao.open()
                         BalaoDaAnotacao {
@@ -583,8 +583,8 @@ Item {
                         id: botaoDlcs
                         objectName: "botaoDlcs"
                         visible: detalhes.dlcs.length > 0
-                        text: detalhes.dlcs.length === 1 ? "1 DLC" : detalhes.dlcs.length + " DLCs"
-                        dica: "DLCs incluídos neste jogo"
+                        text: detalhes.dlcs.length === 1 ? qsTr("1 DLC") : qsTr("%1 DLCs").arg(detalhes.dlcs.length)
+                        dica: qsTr("DLCs incluídos neste jogo")
                         onClicked: menuDeDlcs.opened ? menuDeDlcs.close() : menuDeDlcs.open()
                         MenuDoTema {
                             id: menuDeDlcs
@@ -616,7 +616,7 @@ Item {
                     visible: detalhes.temAtualizacao
                     focusPolicy: Qt.StrongFocus
                     hoverEnabled: true
-                    text: "Atualização disponível"
+                    text: qsTr("Atualização disponível")
                     topPadding: 8
                     bottomPadding: 8
                     leftPadding: 16
@@ -645,7 +645,7 @@ Item {
                         Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
                         AnelDeFoco { ativo: avisoDeAtualizacao.visualFocus; raio: 12 }
                     }
-                    Dica { texto: "Abrir a página da atualização"; ativa: avisoDeAtualizacao.hovered }
+                    Dica { texto: qsTr("Abrir a página da atualização"); ativa: avisoDeAtualizacao.hovered }
                 }
 
                 GridLayout {
@@ -662,14 +662,14 @@ Item {
                         visible: !detalhes.zerado
                         focusPolicy: Qt.StrongFocus
                         hoverEnabled: true
-                        text: "Iniciar"
+                        text: qsTr("Iniciar")
                         leftPadding: 32
                         rightPadding: 32
                         topPadding: 0
                         bottomPadding: 0
                         implicitHeight: 44
                         implicitWidth: contentItem.implicitWidth + 64
-                        Accessible.name: "Iniciar"
+                        Accessible.name: qsTr("Iniciar")
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()
                         onClicked: raiz.jogar()
@@ -704,7 +704,7 @@ Item {
                             objectName: "botaoEditar"
                             circular: true
                             icone: "document-edit"
-                            dica: "Editar"
+                            dica: qsTr("Editar")
                             onClicked: raiz.editar()
                         }
                         Botao {
@@ -713,7 +713,7 @@ Item {
                             visible: detalhes.zerado
                             circular: true
                             icone: "user-trash"
-                            dica: "Excluir"
+                            dica: qsTr("Excluir")
                             onClicked: dialogoExcluir.abrir()
                         }
                         Botao {
@@ -722,7 +722,7 @@ Item {
                             visible: !detalhes.zerado
                             circular: true
                             icone: "user-trash"
-                            dica: "Remover"
+                            dica: qsTr("Remover")
                             onClicked: raiz.remover()
                         }
                         Botao {
@@ -731,7 +731,7 @@ Item {
                             visible: !detalhes.zerado
                             circular: true
                             icone: "system-search"
-                            dica: "Buscar"
+                            dica: qsTr("Buscar")
                             dicaAtiva: hovered && !menuDeBuscas.opened
                             onClicked: menuDeBuscas.opened ? menuDeBuscas.close() : menuDeBuscas.open()
                             MenuDoTema {
@@ -742,11 +742,11 @@ Item {
                                 podeVirar: true
                                 y: acima ? -height - 6 : parent.height + 6
                                 setaEm: width / 2
-                                TituloDeSecao { objectName: "tituloDoMenuDeBuscas"; texto: "Buscar em…" }
-                                ItemDoMenu { text: "IGDB"; onTriggered: detalhes.buscarEm("igdb") }
-                                ItemDoMenu { text: "SteamGridDB"; onTriggered: detalhes.buscarEm("sgdb") }
-                                ItemDoMenu { text: "PCGamingWiki"; onTriggered: detalhes.buscarEm("pcgw") }
-                                ItemDoMenu { text: "HowLongToBeat"; onTriggered: detalhes.buscarEm("hltb") }
+                                TituloDeSecao { objectName: "tituloDoMenuDeBuscas"; texto: qsTr("Buscar em…") }
+                                ItemDoMenu { text: qsTr("IGDB"); onTriggered: detalhes.buscarEm("igdb") }
+                                ItemDoMenu { text: qsTr("SteamGridDB"); onTriggered: detalhes.buscarEm("sgdb") }
+                                ItemDoMenu { text: qsTr("PCGamingWiki"); onTriggered: detalhes.buscarEm("pcgw") }
+                                ItemDoMenu { text: qsTr("HowLongToBeat"); onTriggered: detalhes.buscarEm("hltb") }
                             }
                         }
                     }
@@ -758,10 +758,10 @@ Item {
     DialogoDeConfirmacao {
         id: dialogoExcluir
         objectName: "dialogoExcluir"
-        titulo: "Excluir %1?".arg(detalhes.nome)
-        corpo: "Tem certeza que deseja excluir este jogo? Esta ação é irreversível."
-        rotuloConfirmar: "Excluir"
-        rotuloCancelar: "Cancelar"
+        titulo: qsTr("Excluir %1?").arg(detalhes.nome)
+        corpo: qsTr("Tem certeza que deseja excluir este jogo? Esta ação é irreversível.")
+        rotuloConfirmar: qsTr("Excluir")
+        rotuloCancelar: qsTr("Cancelar")
         destrutivo: true
         onConfirmado: raiz.excluir()
         onRetornoPerdido: raiz.forceActiveFocus()
@@ -769,10 +769,10 @@ Item {
     DialogoDeConfirmacao {
         id: dialogoAtualizacao
         objectName: "dialogoAtualizacao"
-        titulo: "Você instalou a atualização?"
-        corpo: "A página da atualização foi aberta no navegador. Confirme após instalá-la para ocultar o aviso."
-        rotuloConfirmar: "Já instalei"
-        rotuloCancelar: "Ainda não"
+        titulo: qsTr("Você instalou a atualização?")
+        corpo: qsTr("A página da atualização foi aberta no navegador. Confirme após instalá-la para ocultar o aviso.")
+        rotuloConfirmar: qsTr("Já instalei")
+        rotuloCancelar: qsTr("Ainda não")
         sugerido: true
         respostaInicial: "confirmar"
         onConfirmado: raiz.atualizacaoConfirmada()

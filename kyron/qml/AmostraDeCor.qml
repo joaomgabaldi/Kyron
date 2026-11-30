@@ -27,14 +27,17 @@ Botao {
         ["#77767b", "#5e5c64", "#3d3846", "#241f31", "#000000"]
     ]
 
-    readonly property var nomesDosTons: {
-        const cores = ["Azul", "Verde", "Amarelo", "Laranja", "Vermelho", "Roxo", "Marrom"]
-        const tons = [" muito claro", " claro", "", " escuro", " muito escuro"]
-        const linhas = cores.map(c => tons.map(t => c + t))
-        linhas.push(["Branco", "Cinza claro 1", "Cinza claro 2", "Cinza claro 3", "Cinza claro 4"])
-        linhas.push(["Cinza escuro 1", "Cinza escuro 2", "Cinza escuro 3", "Cinza escuro 4", "Preto"])
-        return linhas
-    }
+    readonly property var nomesDosTons: [
+        [qsTr("Azul muito claro"), qsTr("Azul claro"), qsTr("Azul"), qsTr("Azul escuro"), qsTr("Azul muito escuro")],
+        [qsTr("Verde muito claro"), qsTr("Verde claro"), qsTr("Verde"), qsTr("Verde escuro"), qsTr("Verde muito escuro")],
+        [qsTr("Amarelo muito claro"), qsTr("Amarelo claro"), qsTr("Amarelo"), qsTr("Amarelo escuro"), qsTr("Amarelo muito escuro")],
+        [qsTr("Laranja muito claro"), qsTr("Laranja claro"), qsTr("Laranja"), qsTr("Laranja escuro"), qsTr("Laranja muito escuro")],
+        [qsTr("Vermelho muito claro"), qsTr("Vermelho claro"), qsTr("Vermelho"), qsTr("Vermelho escuro"), qsTr("Vermelho muito escuro")],
+        [qsTr("Roxo muito claro"), qsTr("Roxo claro"), qsTr("Roxo"), qsTr("Roxo escuro"), qsTr("Roxo muito escuro")],
+        [qsTr("Marrom muito claro"), qsTr("Marrom claro"), qsTr("Marrom"), qsTr("Marrom escuro"), qsTr("Marrom muito escuro")],
+        [qsTr("Branco"), qsTr("Cinza claro 1"), qsTr("Cinza claro 2"), qsTr("Cinza claro 3"), qsTr("Cinza claro 4")],
+        [qsTr("Cinza escuro 1"), qsTr("Cinza escuro 2"), qsTr("Cinza escuro 3"), qsTr("Cinza escuro 4"), qsTr("Preto")]
+    ]
 
     // O aperto fora do botão fecha o balão e a soltura não pode reabri-lo: decide pela ordem dos eventos.
     property bool _fechouAgora: false
@@ -212,7 +215,7 @@ Botao {
                 Column {
                     spacing: 6
                     Text {
-                        text: "Personalizada"
+                        text: qsTr("Personalizada")
                         textFormat: Text.PlainText
                         color: Tema.textoSecundario
                         font { family: Tema.fonte; pixelSize: Tema.corpo }
@@ -225,7 +228,7 @@ Botao {
                         focusPolicy: Qt.StrongFocus
                         hoverEnabled: true
                         Accessible.role: Accessible.Button
-                        Accessible.name: "Cor personalizada"
+                        Accessible.name: qsTr("Cor personalizada")
                         Keys.onReturnPressed: amostra.editando = true
                         Keys.onEnterPressed: amostra.editando = true
                         Keys.onSpacePressed: amostra.editando = true

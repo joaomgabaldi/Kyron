@@ -184,6 +184,14 @@ def montar(
         for sobra in pyside.glob(padrao):
             shutil.rmtree(sobra) if sobra.is_dir() else sobra.unlink()
 
+    # Gera kyron/i18n/*.qm antes de copiar o pacote.
+    traducoes = raiz / "tools" / "atualizar_traducoes.py"
+    if traducoes.is_file():
+        # O Python da CI não tem PySide6: a ferramenta o encontra na `lib` recém-instalada pelo pip.
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(lib), os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)}
+        # `--conferir` primeiro: um .ts desatualizado derruba o build, e o build nunca reescreve arquivo versionado.
+        subprocess.run([sys.executable, str(traducoes), "--conferir"], check=True, env=env)
+        subprocess.run([sys.executable, str(traducoes), "--compilar"], check=True, env=env)
     pacote = destino / "app" / "kyron"
     shutil.copytree(
         raiz / "kyron", pacote,

@@ -24,7 +24,7 @@ SeletorBase {
     aberto: seletor.aberto
     largura: 720
     altura: 620
-    placeholder: "Buscar jogo…"
+    placeholder: qsTr("Buscar jogo…")
     rolado: grade.contentY > -grade.topMargin + 1
     focoInicial: botaoDoAtalho.enabled ? botaoDoAtalho : campo
     onFecharPedido: seletor.fechar()
@@ -144,7 +144,7 @@ SeletorBase {
                         hoverEnabled: false
                         focus: true
                         focusPolicy: Qt.StrongFocus
-                        Accessible.name: "Miniatura " + (celula.index + 1)
+                        Accessible.name: qsTr("Miniatura %1").arg(celula.index + 1)
                         Accessible.role: Accessible.Button
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()

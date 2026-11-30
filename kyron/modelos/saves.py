@@ -16,7 +16,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.saves import backup_de_saves
 from kyron.saves.ludusavi import Versao
 
@@ -24,13 +24,13 @@ from kyron.saves.ludusavi import Versao
 def _data_e_hora(quando: datetime) -> tuple[str, str]:
     """A data e a hora locais de uma versão (o Ludusavi as guarda em UTC)."""
     local = quando.astimezone()
-    return f"{local:%d/%m/%Y}", f"{local:%H:%M}"
+    return idioma.data_curta(local), idioma.hora(local)
 
 
 def formatar(quando: datetime) -> str:
     """"09/10/2026 às 21:14", no horário local."""
     data, hora = _data_e_hora(quando)
-    return f"{data} às {hora}"
+    return _("{data} às {hora}").format(data=data, hora=hora)
 
 
 def subtitulo(versao: Versao) -> str:

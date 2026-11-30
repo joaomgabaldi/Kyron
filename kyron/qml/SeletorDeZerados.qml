@@ -13,9 +13,9 @@ SeletorBase {
     aberto: !!modelo && modelo.aberto
     largura: 460
     altura: 520
-    titulo: "Adicionar a Jogos Zerados"
-    placeholder: "Buscar na Steam"
-    nomeDaBusca: "Buscar na Steam"
+    titulo: qsTr("Adicionar a Jogos Zerados")
+    placeholder: qsTr("Buscar na Steam")
+    nomeDaBusca: qsTr("Buscar na Steam")
     larguraDoCampo: 10000
     margemDoCampo: 12
     rolado: lista.contentY > 0
@@ -60,8 +60,8 @@ SeletorBase {
                 objectName: "zeradosVazio"
                 anchors.fill: parent
                 icone: "object-select"
-                titulo: "Nenhum jogo disponível"
-                descricao: "Busque um jogo na Steam para adicioná-lo."
+                titulo: qsTr("Nenhum jogo disponível")
+                descricao: qsTr("Busque um jogo na Steam para adicioná-lo.")
             }
         }
 

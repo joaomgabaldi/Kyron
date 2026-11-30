@@ -15,6 +15,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from kyron import idioma
 from kyron.modelos.ordem import _url_da_capa  # noqa: PLC2701
 from kyron.session_history import (
     PAGINA,
@@ -135,7 +136,7 @@ class HistoricoDeSessoes(QObject):
         duracao = format_playtime(sessao["seconds"])
         return {
             "titulo": format_session_date(sessao["end"]),
-            "subtitulo": _("Terminou às {} · {}").format(datetime.fromtimestamp(sessao["end"]).strftime("%H:%M"), duracao),
+            "subtitulo": _("Terminou às {} · {}").format(idioma.hora(datetime.fromtimestamp(sessao["end"])), duracao),
             "fim": sessao["end"],
             "segundos": sessao["seconds"],
             "duracao": duracao,

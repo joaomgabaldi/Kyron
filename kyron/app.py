@@ -4,7 +4,6 @@
 
 """O app Qt: `python -m kyron`."""
 
-import builtins
 import logging
 import os
 import subprocess
@@ -16,9 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-# A interface é hardcoded em pt-BR; antes de importar `kyron.jogo`, cujos STATUS_LABELS chamam `_()` na importação.
-builtins._ = lambda message: message  # type: ignore[attr-defined]
-builtins.ngettext = lambda singular, plural, n: singular if n == 1 else plural  # type: ignore[attr-defined]
+# O idioma é decidido antes de importar `kyron.jogo`, cujos STATUS_LABELS chamam `_()` na importação.
+from kyron import idioma  # noqa: E402
+
+idioma.ativar()
 
 # pylint: disable=wrong-import-position
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, qInstallMessageHandler
@@ -249,20 +249,22 @@ def _fechar(abertura: _Abertura) -> None:
 def _avisos_da_abertura(aplicativo: Any, restauracao_falhou: bool) -> None:
     if restauracao_falhou:
         aplicativo.pedir_dialogo(
-            "Não foi possível restaurar", "Não foi possível restaurar o backup. Tente novamente.", [], lambda: None
+            _("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente."), [], lambda: None
         )
     if backup.pasta_dos_saves_desfeita:
         aplicativo.pedir_dialogo(
-            "Cópias dos saves na pasta padrão",
-            "As cópias dos saves do backup foram para a pasta padrão. Para voltar a usar {}, escolha-a novamente em "
-            "Preferências.".format(backup.pasta_dos_saves_desfeita.replace("/", "\\")),
+            _("Cópias dos saves na pasta padrão"),
+            _(
+                "As cópias dos saves do backup foram para a pasta padrão. Para voltar a usar {}, escolha-a novamente em "
+                "Preferências."
+            ).format(backup.pasta_dos_saves_desfeita.replace("/", "\\")),
             [],
             lambda: None,
         )
     if redefinir.falha is not None:
         aplicativo.pedir_dialogo(
-            "Não foi possível redefinir",
-            "Não foi possível concluir a redefinição do Kyron. Tente novamente.",
+            _("Não foi possível redefinir"),
+            _("Não foi possível concluir a redefinição do Kyron. Tente novamente."),
             [],
             lambda: None,
         )
@@ -578,6 +580,8 @@ def main(argv: list[str]) -> int:
         single_instance.present_running_instance()
         return 0
     app = AplicacaoQt(argv)
+    if (traducao := idioma.tradutor()) is not None:
+        app.installTranslator(traducao)
     coletar_so_na_principal(app)
     app.setApplicationName("Kyron")
     app.setApplicationDisplayName("Kyron")

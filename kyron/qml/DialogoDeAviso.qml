@@ -6,7 +6,7 @@ DialogoDeAlerta {
     id: dialogo
 
     property var itens: []
-    property string rotuloDoBotao: "Dispensar"
+    property string rotuloDoBotao: qsTr("Dispensar")
     property string rotuloSecundario: ""
 
     signal dispensado()

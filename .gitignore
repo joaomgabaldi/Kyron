@@ -33,3 +33,6 @@ kyron/instalacao.json
 /_dev/
 
 .superpowers/
+
+# Gerado por tools/atualizar_traducoes.py --compilar
+kyron/i18n/*.qm

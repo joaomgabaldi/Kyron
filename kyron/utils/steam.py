@@ -24,9 +24,10 @@ import re
 from datetime import date
 from typing import Callable, Optional, TypedDict
 
+from PySide6.QtCore import QDate
 from requests.exceptions import HTTPError, RequestException
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.emuladores import idiomas
 from kyron.utils.download import get_capped
 from kyron.utils.rate_limiter import RateLimiter
@@ -83,6 +84,8 @@ class SteamAPIData(TypedDict, total=False):
     description: str
     # Códigos Steam dos idiomas do jogo (`kyron.emuladores.idiomas`); ausente se a resposta não os traz.
     idiomas_steam: list[str]
+    # O idioma do app na busca (`idioma.atual()`): a descrição e o gênero vêm nele.
+    steam_idioma: str
 
 
 class SteamRateLimiter(RateLimiter):
@@ -117,7 +120,7 @@ class SteamRateLimiter(RateLimiter):
         shared.state_schema.set_string("steam-limiter-tokens-history", timestamps_str)
 
 
-# Tabela própria para o parse não depender do locale (`strptime("%b")` falharia em silêncio). Só português: o appdetails é pedido assim (`l=brazilian`).
+# Tabela própria para o parse não depender do locale (`strptime("%b")` falharia em silêncio). Português (o gravado) e inglês (o `l=english`).
 _MONTH_NUMBERS = {
     "jan": 1, "janeiro": 1,
     "fev": 2, "fevereiro": 2,
@@ -131,6 +134,9 @@ _MONTH_NUMBERS = {
     "out": 10, "outubro": 10,
     "nov": 11, "novembro": 11,
     "dez": 12, "dezembro": 12,
+    "feb": 2, "february": 2, "apr": 4, "april": 4, "may": 5, "june": 6, "july": 7, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10, "november": 11, "dec": 12, "december": 12,
+    "january": 1, "march": 3,
 }  # fmt: skip
 _MONTH_ABBR = (
     "", "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
@@ -139,13 +145,17 @@ _MONTH_ABBR = (
 
 
 # Textos da Steam para jogo sem data, na grafia que o app mostra.
-_UNDATED_TEXTS = {"em breve": "Em breve", "a ser anunciado": "A ser anunciado"}
+_UNDATED_TEXTS = {
+    "em breve": "Em breve", "a ser anunciado": "A ser anunciado",
+    "coming soon": "Em breve", "to be announced": "A ser anunciado",
+}  # fmt: skip
 
 
 def parse_release_date(raw: Optional[str]) -> tuple[Optional[int], Optional[int], Optional[int]]:
     """Lê uma data de lançamento como ``(ano, mês, dia)``; mês e dia podem faltar.
 
-    Só estes formatos: "17/set./2020" (Steam), "02/09/2020" (à mão), "set. 2020" ou "set./2020" e "2020".
+    Só estes formatos: "17/set./2020" (gravado), "02/09/2020" (à mão; "09/02/2020" com o app em inglês), "set. 2020" ou
+    "set./2020", "2020" e os do inglês da Steam ("17 Sep, 2020", "Sep 17, 2020", "Sep 2020", "Q3 2020").
     Dia e mês só passam se formarem uma data que existe: "31/fev./2026" dá ``(None, None, None)``, como "Em breve".
     """
     text = (raw or "").strip().lower()
@@ -153,7 +163,13 @@ def parse_release_date(raw: Optional[str]) -> tuple[Optional[int], Optional[int]
     if m := re.fullmatch(r"(\d{1,2})/([a-zç]+)\.?/(\d{4})", text):
         day, month, year = int(m[1]), _MONTH_NUMBERS.get(m[2]), int(m[3])
     elif m := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text):
-        day, month, year = int(m[1]), int(m[2]), int(m[3])
+        day, month, year = (int(m[2]), int(m[1]), int(m[3])) if idioma.atual() == "en" else (int(m[1]), int(m[2]), int(m[3]))
+    elif m := re.fullmatch(r"(\d{1,2}) ([a-z]+)\.?,? (\d{4})", text):
+        day, month, year = int(m[1]), _MONTH_NUMBERS.get(m[2]), int(m[3])
+    elif m := re.fullmatch(r"([a-z]+)\.? (\d{1,2}),? (\d{4})", text):
+        month, day, year = _MONTH_NUMBERS.get(m[1]), int(m[2]), int(m[3])
+    elif m := re.fullmatch(r"q[1-4] (\d{4})", text):
+        year = int(m[1])
     elif m := re.fullmatch(r"([a-zç]+)\.?[ /](?:de )?(\d{4})", text):
         month, year = _MONTH_NUMBERS.get(m[1]), int(m[2])
     elif m := re.fullmatch(r"\d{4}", text):
@@ -186,6 +202,22 @@ def format_release_date(raw: Optional[str]) -> Optional[str]:
     if day is None:
         return f"{_MONTH_ABBR[month]}/{year}"
     return f"{day}/{_MONTH_ABBR[month]}/{year}"
+
+
+def exibir_data_de_lancamento(gravada: Optional[str]) -> Optional[str]:
+    """A data gravada como a pessoa a lê: igual em português; em inglês "Nov 29, 2026", "Nov 2026", "Coming soon"."""
+    if not gravada or idioma.atual() == "pt-BR":
+        return gravada
+    traduzidos = {"Em breve": _("Em breve"), "A ser anunciado": _("A ser anunciado")}
+    if gravada in traduzidos:
+        return traduzidos[gravada]
+    year, month, day = parse_release_date(gravada)
+    if year is None:
+        return gravada
+    if month is None:
+        return str(year)
+    quando = QDate(year, month, day or 1)
+    return idioma.qlocale().toString(quando, "MMM d, yyyy" if day else "MMM yyyy")
 
 
 class SteamAPIHelper:
@@ -284,8 +316,8 @@ class SteamAPIHelper:
         with self.rate_limiter:
             try:
                 with get_capped(
-                    # Português para a descrição, o único campo em prosa; o resto sobrevive (ids iguais, e a data só muda de forma, que o parser já lê).
-                    f"{self.base_url}/appdetails?appids={appid}&l=brazilian",
+                    # No idioma do app: descrição em prosa; o resto sobrevive (ids iguais, e a data só muda de forma, que o parser já lê).
+                    f"{self.base_url}/appdetails?appids={appid}&l={idioma.para_loja('steam')}",
                     timeout=10,
                 ) as response:
                     response.raise_for_status()
@@ -318,6 +350,7 @@ class SteamAPIHelper:
             raise SteamNotAGameError()
 
         values = self.parse_app_data(app_data)
+        values["steam_idioma"] = idioma.atual()
         if isinstance(app_data.get("supported_languages"), str) and (
             (codigos := idiomas.do_appdetails(app_data["supported_languages"])) is not None
         ):
@@ -482,7 +515,7 @@ class SteamAPIHelper:
                         "language": "all",
                         "purchase_type": "all",
                         "num_per_page": 0,
-                        "l": "brazilian",
+                        "l": idioma.para_loja("steam"),
                     },
                     timeout=10,
                 ) as response:

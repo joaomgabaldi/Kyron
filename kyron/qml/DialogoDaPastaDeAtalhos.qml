@@ -7,7 +7,7 @@ ModalDaRestauracao {
     objectName: "dialogoDaPastaDeAtalhos"
 
     aberto: restauracao.pedindoPasta
-    titulo: "Pasta de atalhos"
+    titulo: qsTr("Pasta de atalhos")
     fechavel: false
     inicial: botao
 
@@ -28,7 +28,7 @@ ModalDaRestauracao {
             id: botao
             objectName: "botaoEscolherPasta"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Escolher pasta…"
+            text: qsTr("Escolher pasta…")
             destaque: true
             onClicked: if (carga.item) carga.item.open(); else carga.active = true
         }

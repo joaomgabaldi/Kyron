@@ -33,7 +33,7 @@ TextField {
         nome: "edit-clear"
         opacity: toqueDoLimpar.pressed ? 0.8 : toqueDoLimpar.containsMouse ? 1 : 0.7
         Accessible.role: Accessible.Button
-        Accessible.name: "Limpar"
+        Accessible.name: qsTr("Limpar")
         MouseArea {
             id: toqueDoLimpar
             anchors.fill: parent

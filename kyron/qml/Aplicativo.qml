@@ -105,8 +105,8 @@ Principal {
     telaCheia: bigPicture.visivel || sessao.emAndamento
     barraTrancada: modalAberto
 
-    tituloDaBarra: paginaAtual === "todos" ? "Todos os jogos" : paginaAtual === "zerados" ? "Jogos Zerados"
-        : paginaAtual === "novidades" ? "Novidades" : detalhes.nome
+    tituloDaBarra: paginaAtual === "todos" ? qsTr("Todos os jogos") : paginaAtual === "zerados" ? qsTr("Jogos Zerados")
+        : paginaAtual === "novidades" ? qsTr("Novidades") : detalhes.nome
 
     // Depois do setup do QWindowKit (Principal.qml), que roda no onCompleted da base.
     Component.onCompleted: visible = true
@@ -159,7 +159,7 @@ Principal {
             objectName: "botaoAdicionar"
             visible: janela.paginaAtual === "todos"
             icone: "list-add"
-            dica: "Adicionar jogo"
+            dica: qsTr("Adicionar jogo")
             onClicked: menuDeAdicionar.opened ? menuDeAdicionar.close() : menuDeAdicionar.open()
             menuAberto: menuDeAdicionar.opened
             MenuDoTema {
@@ -168,9 +168,9 @@ Principal {
                 fechamento: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 y: janela.baseDaBarra(parent)
                 setaEm: parent.width / 2
-                ItemDoMenu { objectName: "itemAdicionarJogo"; text: "Adicionar jogo"; enabled: !aplicativo.importando; onTriggered: edicao.adicionar() }
+                ItemDoMenu { objectName: "itemAdicionarJogo"; text: qsTr("Adicionar jogo"); enabled: !aplicativo.importando; onTriggered: edicao.adicionar() }
                 SeparadorDoMenu {}
-                ItemDoMenu { text: "Importar"; enabled: !aplicativo.importando; onTriggered: aplicativo.importar() }
+                ItemDoMenu { text: qsTr("Importar"); enabled: !aplicativo.importando; onTriggered: aplicativo.importar() }
             }
         },
         BotaoDoApp {
@@ -178,7 +178,7 @@ Principal {
             objectName: "botaoVoltar"
             visible: janela.paginaAtual !== "todos"
             icone: "go-previous"
-            dica: "Voltar"
+            dica: qsTr("Voltar")
             onClicked: janela.voltar()
         },
         BotaoDoApp {
@@ -186,7 +186,7 @@ Principal {
             objectName: "botaoAdicionarZerado"
             visible: janela.paginaAtual === "zerados" && janela.servicoDeZerados !== null
             icone: "list-add"
-            dica: "Adicionar a Jogos Zerados"
+            dica: qsTr("Adicionar a Jogos Zerados")
             onClicked: janela.servicoDeZerados.abrir()
         }
     ]
@@ -197,7 +197,7 @@ Principal {
             objectName: "botaoMenu"
             visible: janela.paginaAtual === "todos" || janela.paginaAtual === "zerados"
             icone: "open-menu"
-            dica: "Menu principal"
+            dica: qsTr("Menu principal")
             onClicked: menuPrincipal.opened ? menuPrincipal.close() : menuPrincipal.open()
             menuAberto: menuPrincipal.opened
             MenuPrincipal {
@@ -215,7 +215,7 @@ Principal {
             objectName: "botaoAtualizarNovidades"
             visible: janela.paginaAtual === "novidades"
             icone: "view-refresh"
-            dica: "Atualizar"
+            dica: qsTr("Atualizar")
             onClicked: janela.servicoDeNovidades.atualizar()
         },
         BotaoDoApp {
@@ -223,7 +223,7 @@ Principal {
             objectName: "botaoZerados"
             visible: janela.paginaAtual === "todos"
             icone: "trofeu"
-            dica: "Jogos Zerados"
+            dica: qsTr("Jogos Zerados")
             onClicked: janela.empurrar(zerados)
         },
         BotaoDoApp {
@@ -233,7 +233,7 @@ Principal {
             icone: "novidades"
             tamanhoDoIcone: 20
             selo: janela.servicoDeNovidades !== null && janela.servicoDeNovidades.naoVistas
-            dica: "Novidades"
+            dica: qsTr("Novidades")
             onClicked: { janela.servicoDeNovidades.abrir(); janela.empurrar(paginaDasNovidades) }
         },
         BotaoDoApp {
@@ -242,7 +242,7 @@ Principal {
             objectName: "botaoBigPicture"
             visible: janela.paginaAtual === "todos"
             icone: "video-display"
-            dica: bigPicture.disponivel ? "Big Picture" : "Requer uma placa de vídeo com aceleração 3D."
+            dica: bigPicture.disponivel ? qsTr("Big Picture") : qsTr("Requer uma placa de vídeo com aceleração 3D.")
             onClicked: bigPicture.entrar()
         },
         BotaoDoApp {
@@ -250,7 +250,7 @@ Principal {
             objectName: "botaoBusca"
             visible: janela.paginaAtual === "todos"
             icone: "system-search"
-            dica: "Buscar"
+            dica: qsTr("Buscar")
             checkable: true
             checked: todos.buscaAberta
             onClicked: todos.alternarBusca()
@@ -477,9 +477,9 @@ Principal {
         id: seletorDeCapa
         objectName: "seletorDeCapa"
         seletor: edicao.seletorDeCapa
-        titulo: "Escolher capa"
-        rotuloDoAtalho: "Animadas"
-        dicaDoAtalho: "Mostrar capas animadas"
+        titulo: qsTr("Escolher capa")
+        rotuloDoAtalho: qsTr("Animadas")
+        dicaDoAtalho: qsTr("Mostrar capas animadas")
         atalhoAlterna: true
         onAtalhoClicado: seletor.animadas = !seletor.animadas
         onRetornoPerdido: janela.devolverFocoDaEdicao()
@@ -488,9 +488,9 @@ Principal {
         id: seletorDeLogo
         objectName: "seletorDeLogo"
         seletor: edicao.seletorDeLogo
-        titulo: "Escolher logo"
-        rotuloDoAtalho: "Usar o título"
-        dicaDoAtalho: "Não usar logo neste jogo"
+        titulo: qsTr("Escolher logo")
+        rotuloDoAtalho: qsTr("Usar o título")
+        dicaDoAtalho: qsTr("Não usar logo neste jogo")
         horizontal: true
         onAtalhoClicado: seletor.usarTitulo()
         onRetornoPerdido: janela.devolverFocoDaEdicao()
@@ -626,7 +626,7 @@ Principal {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Solte aqui para importar"
+                    text: qsTr("Solte aqui para importar")
                     textFormat: Text.PlainText
                     color: Qt.alpha(Tema.texto, Tema.texto.a * 0.8)
                     font { family: Tema.fonte; pixelSize: Tema.titulo3; weight: Tema.pesoTitulo3 }

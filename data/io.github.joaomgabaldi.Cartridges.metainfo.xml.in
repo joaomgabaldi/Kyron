@@ -28,11 +28,29 @@
   </requires>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2.2.0">
+      <description translate="no">
+        <ul>
+          <li>O Kyron agora está disponível em inglês.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Kyron is now available in English.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.1.2" date="2026-11-29">
       <description translate="no">
         <ul>
           <li>charset-normalizer atualizada para 3.5.3.</li>
           <li>tinytuya atualizada para 1.21.2.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>charset-normalizer updated to 3.5.3.</li>
+          <li>tinytuya updated to 1.21.2.</li>
         </ul>
       </description>
     </release>
@@ -47,6 +65,16 @@
           <li>FFmpeg atualizado para 9.1.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Lighting devices now reconnect on their own when their network address changes or they are paired again.</li>
+          <li>Python updated to 3.15.2.</li>
+          <li>tinytuya updated to 1.21.1.</li>
+          <li>Inno Setup updated to 7.1.1.</li>
+          <li>certifi updated to 2026.11.20.</li>
+          <li>FFmpeg updated to 9.1.</li>
+        </ul>
+      </description>
     </release>
     <release version="2.1.0" date="2026-11-15">
       <description translate="no">
@@ -57,6 +85,16 @@
           <li>O menu do botão direito nos campos de texto agora está em português e segue o visual do aplicativo.</li>
           <li>Agora o aplicativo abre mais rápido.</li>
           <li>O Big Picture não abre mais por cima de um jogo iniciado logo depois de conectar o controle.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The What's New page now also shows ElAmigos releases and updates.</li>
+          <li>Opening and closing Big Picture now plays the sound of a deck of cards being shuffled as the covers go by.</li>
+          <li>The player name now always shows up correctly in Preferences when the app opens.</li>
+          <li>The right-click menu in text fields is now in the app's language and matches the app's look.</li>
+          <li>The app now opens faster.</li>
+          <li>Big Picture no longer opens on top of a game launched right after connecting a controller.</li>
         </ul>
       </description>
     </release>
@@ -81,6 +119,26 @@
           <li>O Kyron agora usa sempre o tema escuro.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Cartridges is now called Kyron and has a new icon.</li>
+          <li>The app is faster and has better image quality.</li>
+          <li>The app has new, smoother and more natural animations.</li>
+          <li>The window no longer has the invisible border that got in the way of clicks and of snapping to the sides of the screen.</li>
+          <li>Kyron now applies the language and player name to games that keep this information in configuration files. Set them in Preferences.</li>
+          <li>Games installed outside Steam are now recognized more accurately.</li>
+          <li>Preferences are now organized into sections, with the list on the left, so each option is easier to find.</li>
+          <li>Big Picture now shows each game's logo and details and follows the session without leaving full screen.</li>
+          <li>The Play button is now called Start.</li>
+          <li>Games that use a Steam emulator now come with update notifications turned on.</li>
+          <li>When you start a game from Big Picture, Kyron now also moves to the monitor chosen in Preferences.</li>
+          <li>Without a second monitor, the options to move Kyron and to change the wallpaper are unavailable, and they go back to how they were when it is reconnected.</li>
+          <li>With a dialog open, what is behind it no longer reacts to the mouse passing over it.</li>
+          <li>The game page now shows the DLCs included in games that use a Steam emulator.</li>
+          <li>Big Picture now fits portrait monitors.</li>
+          <li>Kyron now always uses the dark theme.</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.11.04" date="2026-11-04">
       <description translate="no">
@@ -88,11 +146,21 @@
           <li>O aplicativo está pronto para receber a próxima grande atualização do Cartridges.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The app is ready for the next big Cartridges update.</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.28" date="2026-10-28">
       <description translate="no">
         <ul>
           <li>Foi realizada uma correção de segurança.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>A security fix was made.</li>
         </ul>
       </description>
     </release>
@@ -104,11 +172,23 @@
           <li>Foi realizada uma correção de segurança.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>You can now drag game shortcuts onto the app window to import them.</li>
+          <li>A game added manually is now recognized when its shortcut is placed in the shortcuts folder, without a duplicate in the library.</li>
+          <li>A security fix was made.</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.25" date="2026-10-25">
       <description translate="no">
         <ul>
           <li>Foi corrigido o erro que impedia o backup e a restauração dos saves depois de uma instalação nova do aplicativo.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Fixed the error that prevented backing up and restoring saves after a fresh install of the app.</li>
         </ul>
       </description>
     </release>
@@ -120,12 +200,25 @@
           <li>Foram corrigidas falhas de segurança na importação de atalhos, na restauração de backups e na busca de imagens.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>"Remove all games" is now called "Reset Cartridges" and returns the app to a freshly installed state, with the original settings.</li>
+          <li>The first time you start a game restored from a backup, the app now shows the command that will run and asks you to confirm it.</li>
+          <li>Security issues were fixed in shortcut import, backup restore and image search.</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.23" date="2026-10-23">
       <description translate="no">
         <ul>
           <li>O Cartridges agora aparece com o próprio nome e ícone no Gerenciador de Tarefas e nas configurações de vídeo do Windows. Os atalhos fixados na barra de tarefas continuam funcionando depois da atualização.</li>
           <li>A placa de vídeo NVIDIA agora é configurada automaticamente durante a instalação, sem nenhum ajuste manual.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Cartridges now shows up with its own name and icon in Task Manager and in the Windows graphics settings. Shortcuts pinned to the taskbar keep working after the update.</li>
+          <li>NVIDIA graphics cards are now set up automatically during installation, with no manual adjustment.</li>
         </ul>
       </description>
     </release>
@@ -136,11 +229,22 @@
           <li>O aviso de conquista não tira mais o foco do aplicativo quando aparece com o Cartridges em uso.</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The first time you open the app, a wizard helps you set it up: the games folder, covers, store accounts and smart lighting.</li>
+          <li>The achievement notification no longer steals focus from the app when it appears while you are using Cartridges.</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.21" date="2026-10-21">
       <description translate="no">
         <ul>
           <li>A opção de rastrear o processo do jogo agora aparece apenas nos jogos em que ela é necessária.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The option to track the game process now appears only for games that need it.</li>
         </ul>
       </description>
     </release>
@@ -152,6 +256,15 @@
           <li>Ao entrar e sair do Big Picture, a tela escurece suavemente e as capas passam em fila.</li>
           <li>No Big Picture, cada troca de capa tem um clique e uma vibração; o som pode ser desligado nas Preferências.</li>
           <li>Ao usar o controle, o ponteiro do mouse fica oculto até o mouse ser movido.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>New Big Picture mode: browse your library in full screen, with Cover Flow style covers, using a controller, keyboard or mouse.</li>
+          <li>In Preferences, Big Picture can open on its own when you use a controller.</li>
+          <li>When entering and leaving Big Picture, the screen fades smoothly and the covers pass by in a row.</li>
+          <li>In Big Picture, each cover change comes with a click and a vibration; the sound can be turned off in Preferences.</li>
+          <li>While you use a controller, the mouse pointer stays hidden until the mouse moves.</li>
         </ul>
       </description>
     </release>
@@ -166,6 +279,16 @@
           <li>O Kaspersky não fecha mais o aplicativo logo depois de abri-lo</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>When something goes wrong unexpectedly, the app now tells you instead of failing silently</li>
+          <li>Epic and Microsoft account sign-ins now tell you when the browser does not open or the sign-in expires</li>
+          <li>The EA account connection is more stable and no longer asks you to sign in again after a brief failure</li>
+          <li>You can now set the Steam AppID and the game used for save backups in the game's advanced options</li>
+          <li>Save backups no longer link a game to another one with a similar name</li>
+          <li>Kaspersky no longer closes the app right after it opens</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.18" date="2026-10-18">
       <description translate="no">
@@ -177,12 +300,27 @@
           <li>Os avisos na parte inferior da tela agora surgem e desaparecem suavemente</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Achievement icons now have rounded corners</li>
+          <li>When the app opens, the LED lighting now turns on smoothly, just as it fades out when the app closes</li>
+          <li>The "Where I left off" note now lives only in its button, and its box can be resized</li>
+          <li>You can now check for app updates at any time in Preferences</li>
+          <li>Notifications at the bottom of the screen now fade in and out smoothly</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.16" date="2026-10-16">
       <description translate="no">
         <ul>
           <li>O aplicativo agora abre mais rápido</li>
           <li>Agora as conquistas dos jogos do EA app aparecem na página do jogo, ao entrar com a conta EA nas Preferências</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The app now opens faster</li>
+          <li>Achievements for EA app games now appear on the game page once you sign in with your EA account in Preferences</li>
         </ul>
       </description>
     </release>
@@ -196,6 +334,15 @@
           <li>Novo assistente para calibrar as cores da iluminação inteligente, dispositivo por dispositivo</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Experiment: smart lighting can follow the main color of the game on screen, with vivid colors and lower brightness in dark scenes</li>
+          <li>When a lighting device stops responding during a game, Cartridges tries again on its own</li>
+          <li>When editing a game, the lighting color shows as Automatic when it follows the screen</li>
+          <li>When editing a game, the lighting brightness can be adjusted without changing the automatic color</li>
+          <li>New wizard to calibrate smart lighting colors, device by device</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.14" date="2026-10-14">
       <description translate="no">
@@ -203,6 +350,13 @@
           <li>Agora um vídeo do computador pode virar a capa animada de um jogo: os primeiros 15 segundos, sem áudio</li>
           <li>Na edição do jogo, o botão que escolhe a capa de um arquivo agora tem o ícone de pasta, como os do logo e do papel de parede</li>
           <li>Ao iniciar um jogo, o Cartridges agora vai sempre para o monitor escolhido, e a numeração dos monitores não muda mais de uma tela para outra</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>A video from your computer can now become a game's animated cover: the first 15 seconds, without audio</li>
+          <li>When editing a game, the button that picks a cover from a file now has a folder icon, like the logo and wallpaper ones</li>
+          <li>When you start a game, Cartridges now always moves to the chosen monitor, and monitor numbers no longer change from one screen to another</li>
         </ul>
       </description>
     </release>
@@ -213,6 +367,14 @@
           <li>O gráfico do histórico de sessões agora vai até o último dia jogado, e as pausas longas não ocupam mais espaço no gráfico</li>
           <li>O botão "Adicionar jogo" voltou a funcionar</li>
           <li>Quando os saves de algum jogo não podem ser restaurados, o aviso agora informa quais jogos foram afetados e o que fazer</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>While you play, the Cartridges screen now features the game's logo</li>
+          <li>The session history chart now runs up to the last day played, and long breaks no longer take up space in the chart</li>
+          <li>The "Add game" button works again</li>
+          <li>When saves for a game cannot be restored, the notice now tells you which games were affected and what to do</li>
         </ul>
       </description>
     </release>
@@ -229,6 +391,18 @@
           <li>A restauração de um backup agora mostra o andamento na abertura do aplicativo e ficou mais rápida</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Before a save is restored, the current saves are now kept as a new version, and damaged copies are not restored</li>
+          <li>Saves restored under another Windows user or with the game in another folder now go back to the right places</li>
+          <li>Incomplete save versions are now labeled when restoring</li>
+          <li>The app now tells you when it cannot back up a game's saves and when the library backup is missing the save copies</li>
+          <li>A game does not start while its saves are being restored, and the app waits for save backups to finish before closing</li>
+          <li>When several achievements are unlocked at once, the sound plays and the lighting flashes only once</li>
+          <li>You can now adjust the volume of the achievement sound in Preferences</li>
+          <li>Restoring a backup now shows its progress when the app opens, and it is faster</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.09" date="2026-10-09">
       <description translate="no">
@@ -242,6 +416,17 @@
           <li>Ao iniciar um jogo, o Cartridges volta a ser movido para o outro monitor, e "Identificar monitores" mostra novamente o número em cada tela</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Unlocked achievements now play a sound along with the notification while you play</li>
+          <li>Game saves are now backed up automatically at the end of each session and can be restored from the game menu and from Preferences</li>
+          <li>The library backup now also keeps copies of game saves</li>
+          <li>"Edit" and "Remove" in each game's three-dot menu now always act on the chosen game</li>
+          <li>When choosing a cover, logo or wallpaper, the download progress is now shown</li>
+          <li>When you change a game's cover, the smart lighting color now follows the new cover right away</li>
+          <li>When you start a game, Cartridges moves to the other monitor again, and "Identify monitors" shows the number on each screen again</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.10.08" date="2026-10-08">
       <description translate="no">
@@ -253,6 +438,17 @@
           <li>A lista de conquistas ficou alinhada, com os ícones do mesmo tamanho</li>
           <li>As conquistas bloqueadas aparecem antes das ocultas</li>
           <li>Arrastar um texto selecionado não deixa mais uma cópia dele parada na tela</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Animated covers can now play automatically in the library, with an option in Preferences</li>
+          <li>Animated covers now use much less memory</li>
+          <li>Animated PNG covers now play, and larger animated covers can be downloaded</li>
+          <li>The achievements dialog now shows the game's logo at the top</li>
+          <li>The achievements list is now aligned, with icons of the same size</li>
+          <li>Locked achievements now appear before hidden ones</li>
+          <li>Dragging selected text no longer leaves a copy of it stuck on the screen</li>
         </ul>
       </description>
     </release>
@@ -280,12 +476,41 @@
           <li>Outras melhorias menores...</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <p>BIG UPDATE!</p>
+        <p>Achievements:</p>
+        <ul>
+          <li>Cartridges now tracks the achievements you unlock while playing, with support for Steam, Epic, Ubisoft, Xbox and some 🏴‍☠️ games;</li>
+          <li>If you have 🏴‍☠️ games, set up a Steam Web API key in the Achievements tab so their achievements show up with a name and description in your language;</li>
+          <li>For Xbox and Epic games, you need to sign in to your account, also in the Achievements tab;</li>
+          <li>When the app opens, it tells you how many new achievements were unlocked since last time;</li>
+          <li>When you unlock an achievement while playing, the smart lighting reacts and, when the game's store does not show its own notification, Cartridges shows one in the corner of the screen;</li>
+          <li>In Preferences, you can choose the color and style the lighting uses when you unlock an achievement;</li>
+          <li>The screen of the running game shows its achievements; hover over one to see its description;</li>
+        </ul>
+        <p>Bug fixes and performance improvements:</p>
+        <ul>
+          <li>Searching when adding a completed game is faster;</li>
+          <li>When you choose a smart lighting color, the devices change right away, even when one of them does not respond;</li>
+          <li>When importing games manually, the app now tells you when no new games are found;</li>
+          <li>Monitors are now numbered correctly in Preferences;</li>
+          <li>When restoring a backup, the message asking for the shortcuts folder is clearer;</li>
+          <li>In Games without a shortcut, when there is no shortcut to suggest, the Choose shortcut button goes straight to picking the file;</li>
+          <li>Other minor improvements...</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.30" date="2026-09-30">
       <description translate="no">
         <ul>
           <li>Agora o aplicativo dá visibilidade às tarefas em segundo plano em andamento, como a importação de jogos ou a atualização de metadados. Um botão aparece no canto inferior esquerdo da biblioteca e abre a janela Tarefas em andamento, com o progresso de cada uma</li>
           <li>A janela Tarefas em andamento pode ficar aberta ao lado do aplicativo e o trabalho em andamento continua mesmo com a janela principal fechada, até que a janela de tarefas seja fechada</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The app now shows the background tasks in progress, such as importing games or updating metadata. A button appears in the bottom-left corner of the library and opens the Tasks in progress window, with the progress of each one</li>
+          <li>The Tasks in progress window can stay open next to the app, and the work in progress continues even with the main window closed, until the tasks window is closed</li>
         </ul>
       </description>
     </release>
@@ -297,6 +522,15 @@
           <li>Foi melhorada a renderização das capas dos jogos, acelerando a abertura do aplicativo</li>
           <li>O tamanho da instalação e o acompanhamento do tempo de jogo passam a reconhecer a pasta do jogo em qualquer local, desde que ela contenha o desinstalador do jogo</li>
           <li>O acompanhamento do tempo de jogo passa a reconhecer todos os executáveis desses jogos, como em jogos com capítulos, por exemplo</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Searches for covers, logos, wallpapers and game metadata are now faster</li>
+          <li>The golden glow on covers with an update available is now steady, which lowers processor use while the window is in focus</li>
+          <li>Cover rendering has been improved, so the app opens faster</li>
+          <li>Installation size and playtime tracking now recognize the game folder in any location, as long as it contains the game's uninstaller</li>
+          <li>Playtime tracking now recognizes all of these games' executables, such as in games split into chapters</li>
         </ul>
       </description>
     </release>
@@ -312,6 +546,19 @@
           <li>Jogos que o HowLongToBeat não conhece deixam de registrar detalhes de erro no log a cada abertura</li>
           <li>Escolhas de logo, de papel de parede e de cor lidas no mesmo instante em que são gravadas não geram mais avisos indevidos no log</li>
           <li>O texto para adicionar um jogo a Jogos Zerados sem dados da Steam passa a usar aspas no padrão brasileiro</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The title bar of an inner window, such as About or Preferences, no longer moves, maximizes or opens the app's window menu when dragged, double-clicked or right-clicked; only the main title bar does that</li>
+          <li>Completed Games now has its own button, with a trophy icon, in the main screen's title bar, next to the menu</li>
+          <li>On a controller, pressing up on the first row of games goes to the title bar, to the nearest button, so you can reach Completed Games and What's New without a mouse</li>
+          <li>When importing, shortcuts with “(DirectX 12)” or “[DirectX 11]” in their name no longer leave empty parentheses in the game title; a game already imported this way can be renamed when editing</li>
+          <li>Removing all games while a backup restore is pending ends the restore, and the next launch no longer asks for the shortcuts folder</li>
+          <li>Changing a game's cover from the edit screen no longer writes unnecessary warnings to the log</li>
+          <li>Games that HowLongToBeat does not know no longer write error details to the log every time the app opens</li>
+          <li>Logo, wallpaper and color choices read at the same moment they are saved no longer cause unnecessary warnings in the log</li>
+          <li>The text for adding a game to Completed Games without Steam data now uses Brazilian-style quotation marks</li>
         </ul>
       </description>
     </release>
@@ -332,6 +579,22 @@
           <li>Backups feitos em versões anteriores não são mais aceitos</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Unexpected errors are now written to the app log, which helps find the cause of reported problems</li>
+          <li>Internal interface warnings are now also written to the app log</li>
+          <li>Internal warnings with accented characters are now written correctly to the log</li>
+          <li>The first time the app opens after installation, the window opens at its default size instead of shrunk to a narrow strip</li>
+          <li>If the app closes unexpectedly, the failure is now recorded in the log</li>
+          <li>Library files that could not be read (games, covers, session history, wallpaper and lighting choices) are now reported in the log</li>
+          <li>Backups now keep the whole library and all settings, and restoring brings the app back exactly as it was</li>
+          <li>Restoring a backup restarts the app and applies the data before the library opens; if something fails, the current data is kept</li>
+          <li>Restored games whose shortcut was not found appear in the "Games without a shortcut" window, where you can choose the shortcut, delete the game or decide later</li>
+          <li>When the chosen shortcut already has history on this PC, you can keep the backup's, keep this PC's or merge both</li>
+          <li>At the end of the restore, when every game has a shortcut, the "Restore completed" notice is shown</li>
+          <li>Backups made with earlier versions are no longer accepted</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.26" date="2026-09-26">
       <description translate="no">
@@ -339,6 +602,13 @@
           <li>A opção "Capa inicia o jogo" foi removida.</li>
           <li>AppID do Cartridges foi modificado para não conflitar com o app original.</li>
           <li>Por isso, esta versão é instalada ao lado da anterior e começa com a biblioteca vazia. Para trazer seus dados: na versão anterior, em Preferências → Backup da sua biblioteca, escolha Exportar para arquivo; nesta versão, configure a pasta de atalhos, importe os jogos e escolha Importar de arquivo. A pasta de atalhos e a conta da Tuya precisam ser configuradas novamente. Após a restauração, desinstale a versão anterior.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The "Cover starts the game" option was removed.</li>
+          <li>The Cartridges AppID was changed so it does not conflict with the original app.</li>
+          <li>Because of this, this version installs next to the previous one and starts with an empty library. To bring your data over: in the previous version, go to Preferences → Back up your library and choose Export to file; in this version, set up the shortcuts folder, import your games and choose Import from file. The shortcuts folder and the Tuya account need to be set up again. After restoring, uninstall the previous version.</li>
         </ul>
       </description>
     </release>
@@ -358,6 +628,23 @@
           <li>A data de lançamento passa a incluir o dia, no formato da Steam (ex.: "Data de lançamento: 2/set./2026"), e a ordenação por lançamento considera o dia. Para exibir o dia nos jogos já importados, use Atualizar metadados, com todos os jogos, nas Preferências</li>
           <li>A tela de edição não aceita uma data de lançamento inválida e indica o formato esperado</li>
           <li>O número da versão na tela Sobre e a linha do gráfico de horas ficam legíveis no tema escuro</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>LED strips are now called smart lighting throughout the app</li>
+          <li>Smart lighting now also supports Tuya smart bulbs, which change color along with everything else: the app color outside games, the game color during a session and the previous state when the app closes</li>
+          <li>In Preferences, "Maximum brightness per device" sets the maximum brightness of each smart lighting device. With that window open, each device lights up at exactly the set value, without the overall brightness. The overall brightness and each game's brightness are now applied proportionally on top of these values: with a device at 50%, a brightness of 50% lights it at 25%</li>
+          <li>The smart lighting setup wizard lists only devices that change color, leaving out switches, plugs, sensors and remotes</li>
+          <li>Completed Games now accepts games that never went through Cartridges: with the Add button, search for the game on Steam to bring in its data and cover, or add it by name only</li>
+          <li>A game that is already in Completed Games or in the library cannot be added again; an uninstalled game with the same name is marked as Completed, keeping its playtime and session history</li>
+          <li>The Completed Games menu item is always available on the main screen</li>
+          <li>Steam search results now show only the Steam ID, without the title match indicator</li>
+          <li>Steam data (developer, release date, description and genre) is fetched again. A Steam change on 09/24/2026 made the search fail for every game; to fill in games imported since then, use Update metadata in Preferences</li>
+          <li>When choosing a logo or cover from SteamGridDB, the app no longer jumps back to the results list while the other previews finish loading, which looked like a new search on every click</li>
+          <li>The release date now includes the day, in Steam's format (e.g. "Release date: Sep 2, 2026"), and sorting by release date takes the day into account. To show the day for games already imported, use Update metadata, with all games, in Preferences</li>
+          <li>The edit screen does not accept an invalid release date and shows the expected format</li>
+          <li>The version number on the About screen and the line on the hours chart are readable in the dark theme</li>
         </ul>
       </description>
     </release>
@@ -386,6 +673,30 @@
           <li>Remoção de código sem uso, herdado de versões anteriores e do projeto original</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>An installed game marked as Completed goes to Completed Games when it is removed, and the notification says so</li>
+          <li>A completed game with an update flagged no longer keeps the golden glow stuck on its cover, since that page does not let you dismiss the notice</li>
+          <li>The Play and menu buttons no longer stay stuck on the cover of a game that became Completed with the pointer over it, and the Remove option no longer appears for a completed game</li>
+          <li>A completed game's shortcut that was renamed or moved is recognized again, even when Windows keeps the original modified date when renaming or copying the file</li>
+          <li>Fixed a rare case where two operations happened at the same time during a batch import: a completed game deleted, reinstalled or marked while the import was running is no longer changed based on outdated information</li>
+          <li>The Play icon in Completed Games updates again when the "Cover starts the game" preference changes</li>
+          <li>A game in Completed Games is merged with the reinstalled game as soon as it gets the same Steam ID: playtime is added together, the session history moves to the library, and the status, rating and note move to the game when it does not have them yet</li>
+          <li>The Tuya account is saved only when the credentials actually work</li>
+          <li>A logo no longer stays blank when the best option found is a WebP image, which the app cannot display yet</li>
+          <li>Backups no longer mix data from uninstalled games with Completed Games, tell you when a game is left out and can really be canceled</li>
+          <li>Lights that a backup restore removes go back to their previous state instead of staying stuck on the app color</li>
+          <li>The "Do not change" wallpaper choice and the "Use the title" logo choice are now kept in backups</li>
+          <li>Restoring no longer brings over the shortcuts folder and monitor from another computer</li>
+          <li>The session history follows the game when it moves to another folder, is not lost to an interrupted file and loads quickly even with thousands of sessions</li>
+          <li>The session history summary (last 7 and 30 days) now matches the chart and shows "no sessions" when nothing was played in that period</li>
+          <li>"Remove all games" also deletes the session history</li>
+          <li>App texts were revised to be clearer and more formal</li>
+          <li>The app opens faster right after installation</li>
+          <li>Checking for new Cartridges versions works on any computer, without needing the GitHub CLI installed and signed in</li>
+          <li>Unused code inherited from earlier versions and from the original project was removed</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.23" date="2026-09-23">
       <description translate="no">
@@ -394,6 +705,14 @@
           <li>Os tempos do HowLongToBeat voltaram a ser encontrados: o site mudou a forma de autorizar a busca, e nenhum jogo novo recebia os tempos</li>
           <li>O brilho dourado das capas com atualização disponível só pulsa quando o aplicativo está em foco. Com outra janela em foco, o brilho permanece aceso, sem animação, e o aplicativo deixa de consumir processador redesenhando a tela</li>
           <li>A busca por atualizações do aplicativo passou a usar o novo endereço do repositório</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The installed app is now about half the size: from 296 MB to 157 MB, and from 6,348 to 2,659 files. The installer now carries only the components the app uses, and updating removes the ones left over from the previous version</li>
+          <li>HowLongToBeat times are found again: the site changed how it authorizes searches, and no new game was getting its times</li>
+          <li>The golden glow on covers with an update available pulses only while the app is in focus. With another window in focus, the glow stays on without animation, and the app no longer uses the processor redrawing the screen</li>
+          <li>Checking for app updates now uses the repository's new address</li>
         </ul>
       </description>
     </release>
@@ -407,6 +726,15 @@
           <li>O recurso de ocultar jogos foi removido</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>New "Completed Games" page in the main menu: uninstalled games marked as Completed stay in the app, with their cover, details, rating and session history — without Play or the launch options. The page's + button marks an already uninstalled game as Completed. Reinstalling a completed game does not take it off the page; removing the "Completed" mark returns the game to the library (if it is installed) with everything it had. The Delete option removes the game permanently</li>
+          <li>Completed Games are included in backups, and restoring recreates the ones that do not exist on this PC</li>
+          <li>A completed game keeps its logo for good, even after being renamed</li>
+          <li>Automatically downloaded logos are no longer replaced every 30 days: the logo on screen stays, and it only changes if you rename the game or choose another one manually. A game without a logo keeps trying to find one every 7 days</li>
+          <li>The option to hide games was removed</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.21" date="2026-09-21">
       <description translate="no">
@@ -415,6 +743,14 @@
           <li>O gráfico do histórico de sessões não mostra mais dias vazios antes da primeira sessão registrada quando "Semana" ou "Mês" está selecionado — um jogo com sessão só há 2 dias, por exemplo, não ganha mais 28 dias em branco no período "Mês"</li>
           <li>O backup agora leva as configurações do aplicativo (inclusive as chaves do SteamGridDB e do wallhaven, mas não a conta da Tuya) e, por jogo, nota, status, tempo de jogo, anotação, capa, logo e papel de parede escolhidos manualmente, cor da fita e o histórico de sessões. Restaurar não fecha mais o aplicativo: cada jogo do backup é associado a um jogo que já existe na biblioteca (pelo ID da Steam, ou pelo nome quando não há um), e somente a nota, o status, a anotação e o tempo de jogo são substituídos — nunca cria nem apaga jogo, então restaurar antes de reinstalar tudo não elimina a biblioteca atual. O formato de arquivo antigo não é mais aceito</li>
           <li>Ao abrir o aplicativo com a biblioteca já carregada, o aviso "Importando jogos… X%" não aparece mais; o resumo continua aparecendo quando algum jogo entra ou sai</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>New session history layout: the game's logo, now larger, and the summary of the last 7/30 days are centered at the top of the screen; below them, the session table and the chart panel sit side by side, at the same height. The screen follows the size of the table, and from about 8 sessions on the table scrolls. The top bar no longer repeats the "Session history" title, which used to sit right against the logo</li>
+          <li>The session history chart no longer shows empty days before the first recorded session when "Week" or "Month" is selected — a game first played only 2 days ago, for example, no longer gets 28 blank days in the "Month" view</li>
+          <li>Backups now include the app settings (including the SteamGridDB and wallhaven keys, but not the Tuya account) and, for each game, the rating, status, playtime, note, manually chosen cover, logo and wallpaper, lighting color and session history. Restoring no longer closes the app: each game in the backup is matched to a game already in the library (by Steam ID, or by name when there is none), and only the rating, status, note and playtime are replaced — it never creates or deletes a game, so restoring before reinstalling everything does not wipe the current library. The old file format is no longer accepted</li>
+          <li>When the app opens with the library already loaded, the "Importing games… X%" notice no longer appears; the summary still shows when a game is added or removed</li>
         </ul>
       </description>
     </release>
@@ -426,6 +762,15 @@
           <li>O tempo de jogo perto de uma hora não mostra mais "60 min": 59 min e 59 s agora aparece como "1 hora"</li>
           <li>O botão de abrir a pasta do jogo, na tela de editar detalhes, agora avisa quando a pasta não existe mais, em vez de não fazer nada visivelmente</li>
           <li>Uma falha ao ler os atalhos ou os aplicativos do menu Iniciar durante a importação agora aparece como aviso, em vez de ficar registrada apenas no arquivo de diagnóstico, com a importação seguindo como se nada tivesse acontecido</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The lighting wizard saves the Tuya account's Access ID and Access Secret (encrypted and tied to this Windows account) after a successful search, and no longer asks for them every time the wizard is reopened</li>
+          <li>Texts were revised throughout the app: shorter, more direct sentences in Preferences (lighting, metadata updates, SteamGridDB), in the lighting wizard, on the details screen, on the About screen and in the installer, plus two small language slips fixed</li>
+          <li>Playtime close to one hour no longer shows "60 min": 59 min and 59 s now shows as "1 hour"</li>
+          <li>The button that opens the game folder, on the edit details screen, now tells you when the folder no longer exists, instead of doing nothing visible</li>
+          <li>A failure to read the shortcuts or the Start menu apps during import now shows up as a notice, instead of being recorded only in the diagnostic file while the import carried on as if nothing had happened</li>
         </ul>
       </description>
     </release>
@@ -446,12 +791,34 @@
           <li>A busca de reserva pela lista completa de aplicativos da Steam foi removida: a Steam desativou essa lista, e a busca pela loja continua funcionando</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The session history now has a chart of hours played per day, next to the list, for the week, the month or all time; hover over a day to see how much was played. On the details screen, “Playtime” is underlined when you can click it to open the history</li>
+          <li>A game whose external drive was off when the app opened no longer loses its manually edited command, and a shortcut with quoted arguments (GOG Galaxy, Battle.net, emulators with ROMs like “Game (USA)”) now makes it into the library</li>
+          <li>“Update covers” no longer replaces a manually chosen animated cover, and the automatic SteamGridDB cover no longer picks the wrong game when the title has a colon</li>
+          <li>The lights no longer get stuck on the app color: closing the wizard or turning the feature back on with the app open does not make them flash or forget how they were before; a light that dropped off the network during a game is restored on close; and a light that did not respond when the app opened is not recolored without a way back. Turning off “Count playtime” no longer locks the lighting settings, and a color change no longer loses out to the end of a short session</li>
+          <li>The app's keyboard shortcuts (Ctrl+N, Ctrl+I, Delete, Ctrl+Z and the others) and the “Keyboard shortcuts” screen were removed. They took keys away from the search box, acted behind the game-running notice (Delete removed the game that was running) and Ctrl+Z could undo an import from hours earlier. During a session, Enter or Space also no longer open the game again behind the notice</li>
+          <li>Closing the app with a game open saves the session to the history, not just to the total time; a PC suspended with the game open no longer counts as playtime; and when the app switches to the manual time window, the session no longer flickers or brings the library in front of the game</li>
+          <li>Games in publisher folders (Epic Games, EA Games, Rockstar Games) are no longer confused with other games and launchers from the same publisher, and the session ends when the game closes</li>
+          <li>“Remove all games” also deletes the wallpapers and lighting colors chosen per game, and a cover search in progress no longer brings deleted games back</li>
+          <li>A manually edited game file with a wrong type no longer stops the window from opening: only the wrong field is discarded</li>
+          <li>App updates no longer prompt you in the middle of a game session; they wait for the session to end</li>
+          <li>Minor fixes: dates like “This month” and “Last year” at the turn of the month and year; “News updated” no longer appears when the search failed; the Windows Spotlight wallpaper is no longer replaced with a fixed image; huge images no longer freeze cover or wallpaper selection; temporary logo and cover files no longer pile up; the size of a game that left the disk is reset; and “Run as administrator” works with commands that have more than one quoted path</li>
+          <li>The fallback search through Steam's full app list was removed: Steam turned that list off, and the store search keeps working</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.18" date="2026-09-18">
       <description translate="no">
         <ul>
           <li>As fitas de LED trocam de cor deslizando, num degradê de dois segundos, e não mais de uma vez: ao abrir o aplicativo, ao dar play, ao sair do jogo e ao fechar o aplicativo. A fita que precisa apagar no fechamento escurece antes de desligar, sem a piscada rápida no brilho de antes que acontecia no fim, e religada por fora volta na cor e no brilho de antes, e não quase apagada; a que estava apagada acende direto. O controle de brilho nas Preferências e na tela do jogo continua respondendo na hora, sem degradê</li>
           <li>Cada comando para as fitas agora só vale quando a fita avisa que o aplicou, e é reenviado quando ela não avisa. De vez em quando a fita jogava um comando fora sem dizer nada, e ele se perdia</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The lights now change color with a smooth two-second fade instead of all at once: when the app opens, when you press play, when you leave the game and when the app closes. A light that needs to turn off on close dims before switching off, without the quick brightness flash that used to happen at the end, and one turned back on from outside comes back in its previous color and brightness, not almost off; one that was off turns on directly. The brightness control in Preferences and on the game screen still responds right away, without a fade</li>
+          <li>Each command sent to the lights now only counts once the light confirms it applied it, and it is sent again when no confirmation comes. Every now and then a light would silently drop a command, and it was lost</li>
         </ul>
       </description>
     </release>
@@ -470,12 +837,32 @@
           <li>O botão "Testar" não diz mais que todas as fitas estão sem resposta quando elas respondem, e ao fechar o aplicativo todas as fitas voltam à cor de antes, e não só uma ou duas. As duas coisas vinham de respostas das fitas que sobravam sem ser lidas na conexão aberta</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The LED lights behind your monitors now follow Cartridges: with the app open and no game running they stay in its purple, during a session they take on the game's color, and when the app closes they go back to how they were before — off, if they were off. If the app closes unexpectedly in the middle of a session, the next launch undoes the change before switching to purple</li>
+          <li>Each game's color comes from its cover, and on the game screen you can pick another color and brightness instead, with a button next to it to go back to the cover color. A game without a chosen brightness uses the default brightness from Preferences, which is low on purpose: the light sits behind the monitor, and strong light there washes out the blacks on screen</li>
+          <li>The lights are set up in Preferences, on the Personalization tab: a wizard asks for the keys of your Tuya developer account, finds the devices in it and lets you mark which ones are the monitor lights. A "Test" button turns them all on at once and tells you which ones responded. The option is off by default</li>
+          <li>The wizard finds each light's address on your home network during setup, and the app uses that address from then on, without searching the network again. If a light's address changes, the "Test" button tells you, and you just need to set up the lights again. An unplugged light does not get in the way: the others light up normally, and the app does not freeze or show any notice during a game</li>
+          <li>All the lights change color at the same time instead of one after another, and the change happens without a flash of the previous color: the color arrives before the light turns on</li>
+          <li>Brightness is shown as a percentage and responds right away: move the control and the lights follow, both in Preferences and on the game screen</li>
+          <li>The app keeps the connection to each light open while it is running, and color changes are now practically instant. A light that stops responding three times in a row is set aside until the "Test" button is used or the app opens again, so it no longer delays the others</li>
+          <li>On the game screen, the color picker opens right there in a popup, and each color you pick lights up on the lights immediately — you can try several colors without applying any</li>
+          <li>The lighting color outside games can be changed in Preferences, on the Personalization tab. Cartridges purple is the default, with a button next to it to go back to it; the chosen color also applies to games without a cover</li>
+          <li>The "Test" button no longer says that every light is unresponsive when they do respond, and when the app closes all the lights go back to their previous color, not just one or two. Both issues came from replies from the lights that were left unread on the open connection</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.13" date="2026-09-13">
       <description translate="no">
         <ul>
           <li>Ao abrir, o Cartridges confere se saiu uma versão nova. Se saiu, mostra as novidades dela e pergunta se quer atualizar; no Sim, baixa o instalador, confere que o arquivo é o original e instala sozinho, reabrindo o aplicativo ao final</li>
           <li>O instalador em modo silencioso, que é o que a atualização pelo aplicativo usa, não para mais na página do aviso da placa NVIDIA. Antes, em computadores com NVIDIA, ele desistia nessa página sem instalar nada</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>When it opens, Cartridges checks whether a new version is out. If so, it shows what's new and asks whether you want to update; if you say yes, it downloads the installer, checks that the file is the original and installs it on its own, reopening the app at the end</li>
+          <li>The installer in silent mode, which is what updating from the app uses, no longer stops on the NVIDIA graphics card notice page. Before, on computers with NVIDIA, it gave up on that page without installing anything</li>
         </ul>
       </description>
     </release>
@@ -490,6 +877,16 @@
           <li>A aba Sessão das Preferências virou Personalização, e os textos das opções de monitor e papel de parede ficaram mais diretos</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The session wallpaper now changes on every monitor other than the main one, portrait or landscape, not just on portrait monitors. If you have two landscape monitors, you now see the game's art on the second one</li>
+          <li>The wallpaper picker follows your monitors: images appear in portrait when all the other monitors are in portrait, and in landscape otherwise. With portrait and landscape monitors at the same time, the adjustment screen shows both crops side by side, each with its own slider, and the game keeps the area chosen for each format</li>
+          <li>A wallpaper picked from a file on your computer also goes through the adjustment screen, so you can choose the area of the image</li>
+          <li>Moving the window to another monitor and changing the wallpaper now require a second monitor. Without one, both options are locked and turned off; when a second monitor comes back, they stay off until you turn them on again in Preferences</li>
+          <li>The list of monitors the window can move to during a session no longer offers the main monitor, where the game runs. On a single-monitor computer, the window used to open maximized on top of the game</li>
+          <li>The Session tab in Preferences is now Personalization, and the monitor and wallpaper option texts are more direct</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.11" date="2026-09-11">
       <description translate="no">
@@ -498,6 +895,14 @@
           <li>A parede escolhida manualmente para um jogo, ou a marca "não trocar", se perdia quando o jogo mudava de identificação internamente (o que acontece, por exemplo, quando o atalho dele muda de lugar). Ela agora acompanha o jogo, como a capa e o logo já acompanhavam</li>
           <li>O aplicativo voltou a desenhar pelo Vulkan da própria placa de vídeo, e não mais pelo Vulkan da Microsoft. A moldura preta em volta da janela vinha de uma opção do driver da NVIDIA, o método de apresentação Vulkan/OpenGL: no modo automático, o driver entrega os quadros por um caminho que descarta a transparência da margem de sombra. Com "Preferir nativo" configurado para o Cartridges, a margem fica transparente — medido com e sem a configuração, no mesmo driver. Assim o aplicativo não depende mais de um pacote da Microsoft Store nem de uma camada de tradução, e as animações rodam no driver da placa</li>
           <li>O instalador ganhou uma página, logo depois da licença, com o passo a passo dessa configuração no Painel de Controle NVIDIA. Para continuar, é preciso marcar que você está ciente de que ela tem de ser feita depois de instalar. A página só aparece em computadores com placa de vídeo NVIDIA; nos outros, a instalação segue direto</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>If Windows refused to restore the wallpaper of a single monitor at the end of a session — an original stored on iCloud Drive with the network down, for example —, the reference to that original was discarded along with the others, and the monitor kept the game's art for good. Now only the reference for the monitor that actually went back to its original is removed; the refused one is tried again at the end of the next session or the next time the app starts</li>
+          <li>The wallpaper chosen manually for a game, or the "do not change" mark, was lost when the game's internal identification changed (which happens, for example, when its shortcut moves). It now follows the game, as the cover and logo already did</li>
+          <li>The app draws through the graphics card's own Vulkan again, no longer through Microsoft's Vulkan. The black frame around the window came from an NVIDIA driver option, the Vulkan/OpenGL present method: in automatic mode, the driver delivers frames through a path that discards the transparency of the shadow margin. With "Prefer native" set for Cartridges, the margin stays transparent — measured with and without the setting, on the same driver. This way the app no longer depends on a Microsoft Store package or a translation layer, and animations run on the card's driver</li>
+          <li>The installer has a new page, right after the license, with step-by-step instructions for this setting in the NVIDIA Control Panel. To continue, you need to confirm that you understand it has to be done after installing. The page only appears on computers with an NVIDIA graphics card; on others, installation goes straight ahead</li>
         </ul>
       </description>
     </release>
@@ -522,11 +927,36 @@
           <li>Os jogos continuam usando o driver da placa de vídeo: a escolha do Vulkan da Microsoft vale só para a janela do aplicativo e é removida do ambiente antes de qualquer jogo ser aberto, então nenhum jogo lançado pelo aplicativo a herda</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>A new "Session" tab in settings: when you start a game, instead of minimizing, the window can move maximized to another monitor and stay there for the whole session, with a clock counting playtime in hours, minutes and seconds. When the game ends, it goes back to the monitor it came from and to the size it had — maximized if it was maximized, 800x600 if it was 800x600. The option is off by default</li>
+          <li>The clock counts the same time that will be saved to the game, not the time since the click: it stays at 0:00:00 while the game is still opening and stops if the game closes, which is exactly the time that does not count. This way what the clock shows matches the end-of-session notice</li>
+          <li>The monitor is chosen by the same number the Windows display settings show, and an "Identify monitors" button flashes that number on each screen for three seconds — with two identical monitors, no written label would settle the question, and the answer is on the screens. If the chosen monitor is not on when it is time to play, the window minimizes as it always did, instead of disappearing to a screen that does not exist</li>
+          <li>The window gets out of the way before the game launches, not after: when the game creates its window, nothing is moving anymore that could steal focus from a full-screen game</li>
+          <li>Also in "Session": while the game runs, portrait monitors can show its art as wallpaper, and when the session ends each one goes back to the wallpaper it had. Only portrait monitors, because of the proportions — game art is vertical and would not fit a landscape monitor. If the app closes unexpectedly in the middle of a session, the next launch undoes the change on its own. The option is off by default</li>
+          <li>The image comes from wallhaven, searched by the game's name. Since portrait wallpapers are rare on the site, the search steps down: portrait first, then any format — and landscape images are cropped to the monitor's shape. With no results at all, the game's full cover is used, on top of a blurred copy of itself</li>
+          <li>Each game can also have its wallpaper chosen manually, on the edit screen, next to the logo: the results grid shows the candidates already cropped to the monitor's shape — what you see there is what goes on the wall —, and a slider moves the area of the image before saving. You can also point to a file on disk, or mark the game as "do not change". A manual choice stays locked: the automatic search no longer touches it, even if the game is renamed</li>
+          <li>The session clock without process tracking, the one in the "Playing" window, went back to 0:00:00 every minute, when the time was saved. It now adds up what has already been saved</li>
+          <li>A short session, with the game closed before the art finished downloading, left portrait monitors with the game's art after it ended, until the app was opened again. The art now only goes on the wall if the session is still running</li>
+          <li>A monitor showing only a background color, with no image, kept the game's art after the session. It now goes back to the color</li>
+          <li>If restoring the wallpaper fails, the reference to the original is no longer deleted: the next launch tries again, and the next session does not save the game's art over the original</li>
+          <li>With the Windows slideshow turned on, the session does not touch the wallpaper, because changing the image would turn the slideshow off for good</li>
+          <li>The search on the wallpaper picker downloads thumbnails six at a time instead of one by one: on a slow network, the grid took minutes to fill</li>
+          <li>A manually chosen wallpaper whose file disappeared from disk used to show as "Do not change". It now goes back to automatic and the search runs again. And the chosen image is no longer left behind in the Windows temporary folder</li>
+          <li>The black frame around the window, which showed up when it was not maximized, is gone. The app now draws through Microsoft's Vulkan, which runs on Direct3D 12 on the same graphics card, when the "OpenCL, OpenGL and Vulkan Compatibility Pack" from the Microsoft Store is installed. NVIDIA's Vulkan discarded the transparency of the window's shadow margin, and it came out black. Animations stay practically the same; only the first launch may stutter slightly while graphics resources are prepared. Without the package, nothing changes</li>
+          <li>Games keep using the graphics card's driver: the choice of Microsoft's Vulkan applies only to the app window and is removed from the environment before any game opens, so no game launched by the app inherits it</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.09.07" date="2026-09-07">
       <description translate="no">
         <ul>
           <li>Editar um jogo com a biblioteca no topo não desce mais a grade sozinho: ao fechar a tela de edição, o foco voltava para a capa do jogo editado e a lista deslizava até ela. A posição da rolagem já era guardada e devolvida, mas o caso de estar no topo ficava de fora justamente por estar valendo zero — que é onde o salto só podia ser para baixo</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Editing a game with the library scrolled to the top no longer scrolls the grid down on its own: when the edit screen closed, focus went back to the edited game's cover and the list slid down to it. The scroll position was already saved and restored, but the top position was left out precisely because its value was zero — which is where the jump could only go downward</li>
         </ul>
       </description>
     </release>
@@ -538,6 +968,15 @@
           <li>A anotação também alcança quem está jogando: a tela de "jogo em andamento" ganhou um botão "Onde eu parei" — sem ele, a janela ficava travada justamente enquanto a anotação faria mais falta. O que se escreve ali vai para o jogo da sessão, seja qual for o jogo que a tela de detalhes tenha aberto atrás</li>
           <li>E o aviso de fim de sessão ("3 horas de jogo") ganhou um botão "Anotar", que abre o jogo já com a caixa aberta — é quando você acabou de ver onde parou</li>
           <li>Com a capa maior, a tela de detalhes passou a trocar para o leiaute de coluna única já em janelas de até 850 pixels de largura, e não só nas bem estreitas — em larguras intermediárias o leiaute largo não cabia mais e a página ganhava uma barra de rolagem lateral</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>"Where I left off" moved from the edit screen to the details screen: for games with the "Playing" status, a button next to the status opens the note right there, to read or write without opening anything else. The text is saved when the popup closes. For games with other statuses, the button appears when there is already a note, so nothing is left written without a way to edit it. It is the same field as always, now in a single place — the same text on two screens would only mean looking in both. On the details screen the note shows up to three lines; beyond that, the rest can be read in the button</li>
+          <li>The cover on the details screen is larger, 420x630 instead of 280x420 — the text column next to it grew several times over time and the cover had become small for the size of the page. It is still a reduction of the stored file, with nothing stretched; in a narrow window it goes back to the previous size, which is what fits there</li>
+          <li>The note also reaches you while you play: the "game in progress" screen has a new "Where I left off" button — without it, the window was locked precisely when the note would be most useful. What you write there goes to the session's game, whatever game the details screen behind it has open</li>
+          <li>And the end-of-session notice ("3 hours played") has a new "Add note" button, which opens the game with the box already open — right when you have just seen where you stopped</li>
+          <li>With the larger cover, the details screen now switches to the single-column layout in windows up to 850 pixels wide, not just in very narrow ones — at intermediate widths the wide layout no longer fit and the page got a horizontal scrollbar</li>
         </ul>
       </description>
     </release>
@@ -558,11 +997,32 @@
           <li>Miudezas de robustez: respostas do HowLongToBeat agora têm um limite de tamanho, como o restante da comunicação com a internet; logos com dimensões absurdas são recusados antes de consumirem memória; jogos removidos liberam imediatamente a memória que ocupavam, em vez de mantê-la até o aplicativo ser fechado; e uma brecha teórica na exibição de novidades foi corrigida</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Closing the app with the window minimized — the normal state while a game runs — saved the Windows parking rectangle as the "remembered size", and the window reopened as a narrow strip in the corner. A minimized window is no longer measured, and an invalid size saved by an earlier version is recognized and discarded automatically</li>
+          <li>Size on disk no longer follows folder junctions: a folder with a junction measured the target twice — double the size, in the feature meant to help decide what to delete — and a junction pointing to its own folder ate up the disk in an endless loop</li>
+          <li>"Fetch only what is missing", in Update metadata, now lives up to its name: fields you edited manually (title, developer, publisher, date, genre) are only filled in when they are empty, instead of going back to Steam's values. The same rule as backup restore: what is filled in is yours</li>
+          <li>Resetting the app no longer makes games "come back to life": a time search or size measurement that finished after the reset wrote the just-deleted game back to disk. Scans now check that the game still exists in the library before saving anything — the same protection the metadata update already had</li>
+          <li>Pressing Enter in the executable field during a "Search" applied the edit in the middle of the search: data still arriving was discarded and, with a newly chosen cover, it appeared on screen but was never saved — it vanished on reopening. Enter now respects the same lock as the Apply button</li>
+          <li>Changing a game's cover now holds up against interruptions: the new one only takes its place after it has been fully copied (before, the old one was deleted first — a full disk midway left the game with no cover at all, and SteamGridDB did not search again). The same goes for game data rewritten when an identity is adopted. And each manually chosen cover left an orphaned temporary file in the Windows temporary folder, forever; not anymore</li>
+          <li>The cover, logo and Steam pickers no longer get stuck on the loading indicator: an unexpected response or a series of failed downloads now ends in "Could not search/load" instead of spinning forever. Opening a picker also ran the same search twice; now it runs once</li>
+          <li>Titles in Japanese, Cyrillic and other scripts now take part in the metadata search: before, they were erased in the comparison — a title without a digit never matched, and two different Japanese games with the same number could be treated as the same game</li>
+          <li>Folder-based playtime tracking is lighter: Windows' own processes (about a third of the list) are discarded by name before any query to the system — the same shortcut Microsoft Store game tracking already used</li>
+          <li>The About screen opens even when the diagnostic file from a previous session was cut short by a crash; the session history tolerates edited lines with impossible dates; a game file with the wrong type in a number field ("5h" in playtime) loses the field, not the game; and a Microsoft Store shortcut typed in lowercase is now recognized as a game, as Windows already accepted it</li>
+          <li>After a crash in the middle of rotating the diagnostic files, the next session had none of those files — exactly the session in which someone would look for one. Rotation now survives the crash, and if it still fails, the information goes to the console instead of disappearing</li>
+          <li>Small robustness fixes: HowLongToBeat responses now have a size limit, like the rest of the app's internet traffic; logos with absurd dimensions are rejected before they use up memory; removed games free the memory they used right away, instead of holding it until the app closes; and a theoretical gap in how news is shown was fixed</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.08.25" date="2026-08-25">
       <description translate="no">
         <ul>
           <li>As estimativas do HowLongToBeat voltaram a funcionar. O site trocou o endereço da busca de um dia para o outro, e o antigo parou de responder; como a consulta falha silenciosamente de propósito (a estimativa é um extra, não pode virar um erro na sua tela), a única pista ficava no arquivo de diagnóstico. Nada do que já estava gravado se perdeu: o que parou foi só a busca de jogos novos, o preenchimento automático da biblioteca e o botão de buscar na tela de edição</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>HowLongToBeat estimates work again. The site changed its search address overnight, and the old one stopped responding; since the query fails silently on purpose (the estimate is an extra and should not become an error on your screen), the only clue was in the diagnostic file. Nothing already saved was lost: only the search for new games, the automatic filling of the library and the search button on the edit screen had stopped</li>
         </ul>
       </description>
     </release>
@@ -580,6 +1040,19 @@
           <li>O histórico de sessões passa a ser encabeçado pelo logo do jogo, o mesmo da tela de detalhes, no lugar do nome escrito. Um jogo sem logo em cache continua mostrando o nome — a busca no SteamGridDB é da tela de detalhes, de onde o histórico é aberto, e o histórico não faz nenhuma consulta por conta própria</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Each game now has a free-form note, "Where I left off", on the edit details screen. It is a real text box, with several lines, not a single field: there is room for the chapter where you stopped, the safe code and what is left for the platinum, one per line. Whatever is written shows on the details screen right above the Steam synopsis — what is yours before what comes from others, as already happens with your rating and Metacritic. A game without a note does not show the section, and a box where only Enter was pressed counts as empty</li>
+          <li>The details screen now shows how much space the game takes on disk, next to the dates and playtime — the right company, because together they answer the same question: is it worth keeping this installed? "Completed, 90 GB, not opened since January" is now written on the same screen</li>
+          <li>New "Size" option in the "Sort by" menu, from largest to smallest, for when the question is direct: I need space, what do I delete? Games not yet measured go to the end of the list, not the beginning: zero there means unknown size, not a game that takes up no space</li>
+          <li>Size is measured on its own, in the background, one folder at a time and only after the import finishes — it is the heaviest thing the app does with the disk, so a game measured in the last seven days is skipped. The measured folder is the same one process tracking watches: if the app counts your playtime on its own, it knows the size; games opened through a store URL (Steam, Epic, GOG) still lack this information, because the launcher is what knows where they are. The number is calculated in base 1024, like File Explorer's, so the two can be compared. A folder that holds the whole library inside it — the Steam client's, for example, in the case of a manually made shortcut — gets no size instead of the size of all games added together</li>
+          <li>Backups no longer carry only playtime: they now also include each game's status, rating and note — which, along with playtime, are the only things in the app you filled in yourself. Reimporting the library brings back the cover, genre, Metacritic and HowLongToBeat times on its own; not these four. The group in preferences is now "Back up your library", and the saved file is now called "cartridges-backup.json"</li>
+          <li>When restoring, each field comes back by the rule that fits it. Playtime is added, as it always was — the backup is a portion of the total, and restoring another machine's backup into the same library has to give the sum of both. Status, rating and note only fill in what is empty: they are values, not portions, and what is in the library today is more recent than what is in the file. Restoring onto a new installation brings everything back; restoring onto a library in use deletes nothing</li>
+          <li>Backups saved by earlier versions are still valid, with the playtime they carry. A manually edited file can no longer save a value the app cannot display: an unknown status, a rating outside 1–5 or a negative time is discarded on the way in</li>
+          <li>Search now looks inside notes, along with the title, developer and publisher. If you wrote "safe code: 8815" six months ago, you remember the word, not which game it was</li>
+          <li>The session history now has the game's logo at the top, the same one as on the details screen, instead of the written name. A game without a cached logo still shows the name — the SteamGridDB search belongs to the details screen, where the history is opened from, and the history makes no queries of its own</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.08.20" date="2026-08-20">
       <description translate="no">
@@ -593,11 +1066,27 @@
           <li>O histórico de sessões fica junto do restante dos dados do aplicativo e é escrito uma linha por vez, de modo que terminar uma partida não reescreve o arquivo inteiro. Uma linha ilegível é ignorada em vez de interromper a leitura — é um histórico auxiliar, e perder uma linha dele nunca pode custar a biblioteca</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Each game now has a status: "Want to play", "Playing", "Completed" or "Dropped". It sits right below the dates on the details screen, and it is a button: changing the status of a game you just finished takes one click, without going through the edit screen. The status also appears on the edit details screen, along with the rest of what you fill in manually, and it is never guessed from playtime — thirty hours do not prove anyone finished it, and finishing does not stop anyone from playing on</li>
+          <li>The "Filter by" menu now has "Status", next to genre and release year. Unlike the other two, the list is fixed: all four statuses exist even if no game uses them at the moment, because a "Completed" option that only appears once there are completed games hides exactly the question you want to ask. The filter combines with the others and with search, and "Clear" resets all three at once</li>
+          <li>New personal rating, from one to five stars, on the edit details screen. Clicking the star that is already selected removes the rating, so "no rating" is still possible after giving one. The rating appears on the details screen above Metacritic and the Steam reviews — your rating before third-party ones — and "My rating" was added to the "Sort by" menu. Games without a rating go to the end of the list, not the beginning: zero there means no rating, not a rating of zero</li>
+          <li>Game sessions are now recorded one by one, not just added to the total. "Playtime", on the details screen, now opens the list of sessions: the total is their sum, so it is the total itself that breaks them down. It still looks like the labels next to it, with no link color or underline — what tells you it can be clicked is the hand cursor and the tooltip. The list shows the date, end time and length of each session, plus how much was played in the last 7 and 30 days. A game with no recorded session does not respond to the click — which is the case for the whole library until the first game played through the app, and also for time restored from a backup, which by nature is a total without sessions</li>
+          <li>A session can be deleted from the history, with confirmation, and its time is taken off the game's total — before, a session that counted wrong (the game left open all night, a process that took too long to close) could only be fixed by editing the total manually. The history starts being recorded for games played from this version on: the time added before it stays in the total, but without the sessions that made it up</li>
+          <li>The diagnostic file now records the moment a game's process is first seen, and says when a session ends without it ever appearing — ending the session from the locked window while the game is still in the launcher falls into this case. Before, a session that recorded nothing and one that did left the same trace, and the difference between the two is exactly what you want to know when a game does not build up time</li>
+          <li>The session history is kept with the rest of the app's data and is written one line at a time, so finishing a game session does not rewrite the whole file. An unreadable line is skipped instead of stopping the reading — it is a supporting history, and losing a line of it must never cost you the library</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.08.10" date="2026-08-10">
       <description translate="no">
         <ul>
           <li>Com uma caixa de diálogo aberta — a edição do jogo, as preferências, o seletor de capas —, arrastar a área escurecida em volta dela não move mais a janela inteira. A janela continua sendo movida pela barra de títulos, inclusive a do próprio diálogo, como qualquer janela do Windows</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>With a dialog open — game editing, preferences, the cover picker —, dragging the darkened area around it no longer moves the whole window. The window can still be moved by the title bar, including the dialog's own, like any Windows window</li>
         </ul>
       </description>
     </release>
@@ -606,6 +1095,12 @@
         <ul>
           <li>A linha "Executável", na edição do jogo, ganhou um botão de pasta que abre no Explorer a pasta onde o jogo está instalado. Ele só aparece quando é possível saber onde o jogo está: um executável (.exe, .bat) que ainda existe no disco, ou um jogo da Microsoft Store / Game Pass, cuja pasta é lida do cadastro de pacotes do Windows. Jogos iniciados pela Steam, Epic, GOG e afins não mostram o botão — quem sabe onde eles estão é o lançador, não o Cartridges</li>
           <li>Removido o botão de informações (o "i") da linha "Executável", para não sobrecarregar a linha. O texto de ajuda que ele mostrava explicava como montar o comando manualmente, algo que o seletor de arquivo ao lado já resolve</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The "Executable" row, in game editing, has a new folder button that opens the game's installation folder in File Explorer. It only appears when it is possible to know where the game is: an executable (.exe, .bat) that still exists on disk, or a Microsoft Store / Game Pass game, whose folder is read from the Windows package registry. Games started through Steam, Epic, GOG and the like do not show the button — the launcher is what knows where they are, not Cartridges</li>
+          <li>The information button (the "i") was removed from the "Executable" row, so the row is not overloaded. The help text it showed explained how to build the command manually, which the file picker next to it already takes care of</li>
         </ul>
       </description>
     </release>
@@ -626,6 +1121,21 @@
           <li>O logo da tela de detalhes agora também pode vir de um arquivo do computador, pelo novo botão na linha Logo — para jogos cujo logo não existe no SteamGridDB. Como as demais escolhas, só vale ao clicar em Aplicar</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Fixed the search filter staying active after closing the bar with the magnifier button or with Esc on the hidden games screen: the library kept saying "No games found" with no search visible. Closing the search, in any way, now clears the text</li>
+          <li>Opening the app while it is already open now brings the existing window to the front, instead of seeming to do nothing</li>
+          <li>The light/dark theme and the accent color now follow the Windows settings right away, without restarting the app</li>
+          <li>The first visit to each game's details screen no longer stutters: the background blur is prepared in the background and appears as soon as it is ready</li>
+          <li>Large imports are lighter: an internal check that ran once per imported game now runs once per batch</li>
+          <li>Manually edited game files with unknown fields no longer overwrite internal parts of the app; those fields are now ignored</li>
+          <li>The grid no longer stops at 10 columns: the number of columns now follows the window width, with no limit</li>
+          <li>New "Filter by" menu, above "Sort by": filter the library by genre or release year. The lists are built from what is in the library — genres in alphabetical order, years from newest to oldest — and the filters combine with each other and with search. If the last game of a genre leaves the library, the filter goes back to "All" on its own. With a filter active, the menu page gets a "Clear" option that resets both at once</li>
+          <li>Fixed the details screen background turning black when adding or changing the cover with the screen open: the background blur now follows the new cover as soon as it is saved</li>
+          <li>Also fixed the background flashing black for a frame when clicking Apply in game editing: with the cover unchanged the blur is reused, and on any change the current background stays on screen until the new one is ready</li>
+          <li>The details screen logo can now also come from a file on your computer, through the new button on the Logo row — for games whose logo does not exist on SteamGridDB. Like the other choices, it only takes effect when you click Apply</li>
+        </ul>
+      </description>
     </release>
 
     <release version="2026.08.07" date="2026-08-07">
@@ -637,6 +1147,14 @@
           <li>A animação se desliga sozinha quando as animações do sistema estão desativadas nas configurações do Windows, e a grade volta a saltar como antes</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Covers now slide to their new place when the grid rearranges, instead of jumping. Resizing the window until another column fits, collapsing or opening the sidebar and changing the sort order now show each cover traveling from its old position to the new one. The movement uses a spring with no bounce, the same kind mouse scrolling already used: it starts fast and settles slowly</li>
+          <li>Dragging the window border still follows the cursor with no delay. Only actual reflow is animated — the grid recentering while the window grows does not go through the animation, or the covers would be chasing the mouse</li>
+          <li>Importing, hiding and searching still change the grid instantly, without animation: in those cases the cover did not come from anywhere, and seeing it slide from a position it never held would look like a bug</li>
+          <li>The animation turns itself off when system animations are disabled in the Windows settings, and the grid jumps again as before</li>
+        </ul>
+      </description>
     </release>
 
     <release version="2026.08.05" date="2026-08-05">
@@ -645,6 +1163,13 @@
           <li>A capa na tela de detalhes voltou a ficar nítida. Ela havia sido ampliada de 200x300 para 280x420 para acompanhar a coluna de texto ao lado, mas a imagem continuava sendo preparada no tamanho da grade e era esticada para preencher o espaço. Agora a tela de detalhes prepara a própria cópia, no tamanho em que realmente desenha. Só a capa aberta no momento recebe esse tratamento, então as miniaturas da biblioteca não ficaram mais pesadas</li>
           <li>Corrigido o botão "Atualizar metadados" não responder quando algum jogo tinha um arquivo editado manualmente com um valor inválido no campo de controle de versão. Um único arquivo assim impedia a janela de escolha de abrir</li>
           <li>Trocar de jogo na tela de detalhes logo depois de editar a capa não interrompe mais a troca</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The cover on the details screen is sharp again. It had been enlarged from 200x300 to 280x420 to match the text column next to it, but the image was still prepared at grid size and stretched to fill the space. The details screen now prepares its own copy, at the size it actually draws it. Only the cover currently open gets this treatment, so the library thumbnails did not get any heavier</li>
+          <li>Fixed the "Update metadata" button not responding when a game had a manually edited file with an invalid value in the version control field. A single file like that kept the selection window from opening</li>
+          <li>Switching games on the details screen right after editing the cover no longer interrupts the change</li>
         </ul>
       </description>
     </release>
@@ -676,6 +1201,32 @@
           <li>Jogos que a Steam marca como "Gamepad Recomendado" passam a exibir, abaixo da compatibilidade com controle, o aviso "Os desenvolvedores recomendam jogar este jogo com um controle.", com o ícone de estrela usado na própria loja. É uma afirmação diferente da compatibilidade total: esta diz que o jogo funciona com controle, aquela diz que é assim que ele foi pensado. Nenhuma das duas é deduzida da outra — Elden Ring e God of War têm compatibilidade total sem a recomendação, enquanto Black Myth Wukong e Hollow Knight: Silksong têm as duas</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Fixed games being lost when a shortcut's target changed. Installing an update, moving the installation folder or changing the executable the shortcut points to made the app treat it as two events: a missing game and a new one. As a result, the old game was marked as removed and a blank copy took its place, taking with it playtime, history, cover, logo and update tracking. The shortcut file is now recognized as the same game even when its target changes, and the game's data is kept and pointed to the new executable</li>
+          <li>The same recognition applies to internet shortcuts, such as Steam and Epic ones, if the launch address changes shape</li>
+          <li>Libraries already affected by this problem are protected again. The orphaned data left behind blocked recognition precisely in the games that had already been hit once, so the next update cost yet another loss. A removed game no longer competes for space with the data of the active game from the same shortcut. Note: this protects from now on and does not recover history already lost</li>
+          <li>The details screen now shows the game's genre, right below the reviews. The genre comes from Steam's own tags, not from the store's category field: by category, Call of Duty, Doom and Hades would all be "Action", while the tags give "First-Person Shooter (FPS)", "Metroidvania" and "Action Roguelike". When no known tag applies, the store category is used as a fallback</li>
+          <li>The details screen also shows controller support, saying whether it is full or partial. Games that Steam does not classify either way simply do not show the line, instead of being declared incompatible: many older games work with a controller without ever getting the badge</li>
+          <li>New "Update metadata" option, on the Import tab in preferences, to fetch data for games already in the library. When you click it, the app asks whether to fetch only what is missing or reread everything: the first option fills in new fields, such as genre and controller support, without redoing work already done during import; the second rereads the whole library</li>
+          <li>The update shows a progress bar and the number of games done, and it can be canceled at any time. Canceling respects the game being fetched at that moment, so a game's data is not left half done</li>
+          <li>The update does not belong to the preferences screen: closing the window midway neither stops nor hides anything. When you reopen preferences, the bar reappears exactly where the search is, with the cancel button available. The completion notice appears in the main window, since a long search usually ends with preferences closed</li>
+          <li>The tags used to set the genre are now fetched for hundreds of games in a single request, instead of one per game. This cuts the time of a full library update by a third and saves Steam's request limit</li>
+          <li>The edit details screen has a new genre field and a list for controller support, which accepts "Not specified", "Full" and "Partial". Both are filled in by the Steam search button and can be corrected manually, as was already the case with developer, publisher and date</li>
+          <li>Fetching Steam data from the details screen now also brings in the genre and controller support. Before, these two fields were queried and thrown away, wasting a request with nothing showing up — fixing a game manually never gave it a genre, and it kept counting as pending in the metadata update</li>
+          <li>Resetting the app during a metadata update no longer brings games back. The update kept saving the queued games after the cleanup, and they reappeared on the next launch. It is now stopped along with game sessions, and no data is saved for a game that left the library</li>
+          <li>An unexpected network failure during the metadata update no longer locks the button. Certain errors left the search marked as running forever, with no queue behind it, and only closing the app gave the button back</li>
+          <li>Canceling an update now also works during the initial tag search, instead of waiting for all the requests already scheduled</li>
+          <li>The cover on the details screen grew from 200x300 to 280x420. The text column next to it gained four new lines in this version, and the cover no longer balanced the page. There is no loss of sharpness: covers were already stored at 600x900, so even enlarged the image uses less than half the available resolution</li>
+          <li>The installer texts were rewritten. The translation that comes with Inno Setup is informal ("pra" instead of "para") and repeated the same sentence twice on every screen — on the license screen, it asked you to read the agreement right below asking you to read the information. Now each screen says one thing in each field, and the uninstall question has proper accents</li>
+          <li>The details screen now shows the game's description, between controller support and the HowLongToBeat times. It is the store's own short summary — promotional text, one or two sentences —, not the long "About this game" section: that one is made of HTML with images and video, and in some games it has no text at all. Cyberpunk 2077's, for example, is 3665 characters without a single word</li>
+          <li>Steam data is now requested in Portuguese, so the description comes translated without costing any extra request. Nothing else changes: the app type and the category and genre identifiers are the same in both languages, and the date, which changes format, is still shown the same way because the app already knew how to read the Portuguese format</li>
+          <li>"Fetch all" now also fetches HowLongToBeat times again, which were previously queried only once and never again. They can change: the number is a running average of times submitted by players, so a game imported near its launch relies on a small sample that is still moving. The option takes longer, but it now does what its name says, with no exceptions to remember later</li>
+          <li>The "Only what is missing" option now queries each source separately, instead of treating the game as a block. A game missing only its HowLongToBeat times now costs a single query there, without the three Steam requests it used to make for nothing; a game missing only its genre or developer queries Steam and not HowLongToBeat</li>
+          <li>Pending status no longer means a missing field. Most fields can legitimately be empty — of 30 games just queried, 29 have no controller recommendation and 5 have no declared support —, so treating an empty field as pending would put almost the whole library in the queue on every run. Each game now keeps track of which metadata version it was last queried with, and goes back to the queue only once when a new field comes into existence</li>
+          <li>Games that Steam marks as "Gamepad Recommended" now show, below controller support, the notice "The developers recommend playing this game with a controller.", with the star icon used on the store itself. It is a different claim from full support: that one says the game works with a controller, this one says that is how it was meant to be played. Neither is inferred from the other — Elden Ring and God of War have full support without the recommendation, while Black Myth Wukong and Hollow Knight: Silksong have both</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.08.02" date="2026-08-02">
       <description translate="no">
@@ -684,6 +1235,14 @@
           <li>Removidos os itens "Site" e "Relatar um problema", que apontavam para o projeto original</li>
           <li>A tela de créditos agora mostra os direitos autorais e os agradecimentos do autor original em texto simples, sem links, e o título dos agradecimentos quebra linha em vez de ser cortado</li>
           <li>Removido o aviso sobre a marca Steam da tela de aviso legal, que não se aplica mais ao projeto</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>The "About" screen is now entirely in Portuguese, including the What's New, troubleshooting, debugging information, credits and legal pages</li>
+          <li>Removed the "Website" and "Report an issue" items, which pointed to the original project</li>
+          <li>The credits screen now shows the original author's copyright and acknowledgments as plain text, without links, and the acknowledgments title wraps instead of being cut off</li>
+          <li>Removed the notice about the Steam trademark from the legal screen, which no longer applies to the project</li>
         </ul>
       </description>
     </release>
@@ -715,6 +1274,33 @@
           <li>Um logo de jogo errado não fica mais em cache para sempre</li>
         </ul>
       </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Session diagnostic files are no longer saved in the browser's temporary files folder, where Disk Cleanup and Storage Sense deleted them by default — the file from a run that went wrong was usually already gone when someone went looking for it. These files and the Steam app list cache now live with the rest of the app's data</li>
+          <li>Fixed the shortcut library disappearing: when it was not possible to ask Windows to resolve the shortcut files — PowerShell missing, blocked by policy or simply too slow —, the scan seemed to have found nothing, and every game imported from a shortcut was marked as removed. It could not be undone either, because going back required the shortcut file to change and nothing had touched it. A scan that cannot look now warns you, reports the problem and leaves the library alone</li>
+          <li>Fixed the same loss happening with Microsoft Store and Game Pass games, for a subtler reason: a game's identity came from a query that could time out, so a moment of slowness renamed the game, and the app then saw a new game and a missing one. The identity no longer depends on anything that can fail, and games saved under the old scheme are adopted instead of duplicated — playtime, cover, logo and update tracking included</li>
+          <li>Games searched by a title made only of digits or common words ("7", "300", "1917") no longer break the Steam query. The search window used to get stuck on the loading indicator forever</li>
+          <li>A Store or Game Pass shortcut that the Start menu cannot resolve now launches the shortcut itself, instead of silently opening the apps folder</li>
+          <li>Playtime tracking for Store and Game Pass games now also accepts the executable name and installation folder, instead of relying only on the package, and it costs much less while watching — the library no longer freezes every few seconds during a session</li>
+          <li>A Store game that never actually starts no longer opens a manual session window counting time that was never played</li>
+          <li>Fixed the library search filtering the wrong grid, which could leave newly imported or unhidden games invisible until something was typed in the search box again</li>
+          <li>Fixed the Apply button staying permanently grayed out after dismissing the Steam match picker, or after fetching metadata and changing the cover at the same time</li>
+          <li>The "track process" option now follows the executable as it is edited, instead of being decided only once when the window opens</li>
+          <li>Fixed a direction held down on the controller scrolling the library on its own after returning from a game to the app</li>
+          <li>Fixed the controller selecting a game hidden by the current search, which made the D-pad seem to do nothing</li>
+          <li>An unreadable image chosen as a cover no longer leaves the editor loading forever</li>
+          <li>Import errors, folder paths and other texts containing "&amp;" now show up, instead of being blank</li>
+          <li>Games played shortly before midnight no longer show as played today</li>
+          <li>The session log no longer grows without limit, and a large log from a previous session no longer has to be read entirely into memory before the app opens</li>
+          <li>An invalid SteamGridDB key is now identified as such, instead of retrying and reporting a generic failure</li>
+          <li>A failure to download the Steam app list is no longer repeated once per game, which could hold up an import for a long time</li>
+          <li>Cartridges no longer keeps insisting with HowLongToBeat after it starts refusing</li>
+          <li>A local cover is no longer overwritten by one fetched online</li>
+          <li>A corrupted game file no longer keeps the app from opening</li>
+          <li>Fixed the Steam request limit being reset when the app restarted, which could exceed the quota and leave metadata missing</li>
+          <li>A wrong game logo no longer stays cached forever</li>
+        </ul>
+      </description>
     </release>
     <release version="2026.07.31" date="2026-07-31">
       <description translate="no">
@@ -724,6 +1310,15 @@
           <li>A janela de sessão manual agora é usada apenas para jogos iniciados por um link de loja, e como alternativa quando um jogo nunca é detectado</li>
           <li>A janela agora reabre no monitor em que foi fechada, em vez de sempre no principal</li>
           <li>Corrigida a janela encolhendo um pouco toda vez que o aplicativo era aberto</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Microsoft Store and Game Pass games now track playtime automatically, without the manual session window</li>
+          <li>Games started from an executable now also track playtime automatically, by watching the installation folder — there is no need to point to the executable, and games that hand over to a second executable or that are split into a launcher and a game are tracked correctly</li>
+          <li>The manual session window is now used only for games started from a store link, and as a fallback when a game is never detected</li>
+          <li>The window now reopens on the monitor where it was closed, instead of always on the main one</li>
+          <li>Fixed the window shrinking a little every time the app opened</li>
         </ul>
       </description>
     </release>
@@ -738,6 +1333,18 @@
           <li>Os arquivos dos jogos são gravados de forma atômica, evitando corrupção em caso de travamento</li>
           <li>Capas animadas obsoletas agora são limpas na reinstalação</li>
           <li>A interface agora é somente em português do Brasil</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Fixed the keyboard shortcuts window that never opened from the menu</li>
+          <li>Added "Recently played" and "Added longest ago" to the sort menu</li>
+          <li>A missing or disconnected shortcuts folder no longer removes all imported games</li>
+          <li>Fixed crashes when undoing after a reset and when opening preferences from the import notice</li>
+          <li>Network errors while downloading metadata and covers are now retried correctly</li>
+          <li>Game files are written atomically, preventing corruption in case of a crash</li>
+          <li>Outdated animated covers are now cleaned up on reinstall</li>
+          <li>The interface is now in Brazilian Portuguese only</li>
         </ul>
       </description>
     </release>

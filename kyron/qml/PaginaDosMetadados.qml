@@ -9,17 +9,17 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoMetadados"
-        titulo: "Metadados"
+        titulo: qsTr("Metadados")
 
         InterruptorDaPreferencia {
             chave: "steam-metadata"
-            titulo: "Buscar metadados da Steam"
-            subtitulo: "Busca na Steam título, desenvolvedora, publicadora, lançamento, gênero, descrição, avaliações e compatibilidade com controle"
+            titulo: qsTr("Buscar metadados da Steam")
+            subtitulo: qsTr("Busca na Steam título, desenvolvedora, publicadora, lançamento, gênero, descrição, avaliações e compatibilidade com controle")
         }
         InterruptorDaPreferencia {
             chave: "hltb-metadata"
-            titulo: "Buscar tempos do HowLongToBeat"
-            subtitulo: "Busca as estimativas de história principal, extras e completista"
+            titulo: qsTr("Buscar tempos do HowLongToBeat")
+            subtitulo: qsTr("Busca as estimativas de história principal, extras e completista")
         }
     }
 
@@ -33,8 +33,8 @@ Column {
             LinhaDeAtualizacao {
                 buscavel: true
                 objectName: "linhaDosMetadados"
-                titulo: "Atualizar metadados"
-                subtitulo: "Busca dados para jogos já na biblioteca"
+                titulo: qsTr("Atualizar metadados")
+                subtitulo: qsTr("Busca dados para jogos já na biblioteca")
                 // Sem nenhuma das duas fontes ligadas a busca não faria nada.
                 enabled: preferencias.biblioteca.metadadosAtivos
                 emAndamento: preferencias.biblioteca.rodando
@@ -67,27 +67,27 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoSteamGridDB"
-        titulo: "SteamGridDB"
+        titulo: qsTr("SteamGridDB")
         // Texto nosso, com o único link (só http/https chega ao navegador, em `abrirEndereco`).
-        descricao: 'É necessária uma chave da API para usar o SteamGridDB. <a href="https://www.steamgriddb.com/profile/preferences/api">Obtenha aqui</a>.'
+        descricao: qsTr('É necessária uma chave da API para usar o SteamGridDB. <a href="https://www.steamgriddb.com/profile/preferences/api">Obtenha aqui</a>.')
         descricaoRica: true
         onLinkAcionado: endereco => preferencias.abrirEndereco(endereco)
 
         LinhaDeTexto {
             buscavel: true
             objectName: "campoDaChaveDoSgdb"
-            titulo: "Chave da API"
+            titulo: qsTr("Chave da API")
             text: preferencias.valores["sgdb-key"] || ""
             onEditado: preferencias.definirTexto("sgdb-key", text)
         }
         InterruptorDaPreferencia {
             chave: "sgdb"
-            titulo: "Usar o SteamGridDB"
-            subtitulo: "Baixa imagens ao adicionar ou importar jogos"
+            titulo: qsTr("Usar o SteamGridDB")
+            subtitulo: qsTr("Baixa imagens ao adicionar ou importar jogos")
             enabled: preferencias.estado.sgdbAtivo === true
         }
-        InterruptorDaPreferencia { chave: "sgdb-prefer"; titulo: "Priorizar o SteamGridDB às imagens oficiais" }
-        InterruptorDaPreferencia { chave: "sgdb-animated"; titulo: "Preferir imagens animadas" }
+        InterruptorDaPreferencia { chave: "sgdb-prefer"; titulo: qsTr("Priorizar o SteamGridDB às imagens oficiais") }
+        InterruptorDaPreferencia { chave: "sgdb-animated"; titulo: qsTr("Preferir imagens animadas") }
     }
 
     GrupoDePreferencias {
@@ -96,8 +96,8 @@ Column {
         LinhaDeAtualizacao {
             buscavel: true
             objectName: "linhaDasCapas"
-            titulo: "Atualizar capas"
-            subtitulo: "Busca capas para jogos já na biblioteca"
+            titulo: qsTr("Atualizar capas")
+            subtitulo: qsTr("Busca capas para jogos já na biblioteca")
             enabled: preferencias.valores["sgdb"] === true
             emAndamento: preferencias.biblioteca.baixandoCapas
             onAcionada: preferencias.biblioteca.atualizarCapas()

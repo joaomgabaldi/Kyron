@@ -64,6 +64,7 @@ _FICHA_GTK = {
     "status": "",
     "steam_appid": None,
     "steam_checked": 0,
+    "steam_idioma": "",
     "steam_review": None,
     "track_process": False,
     "track_updates": False,

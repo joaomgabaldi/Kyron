@@ -38,7 +38,7 @@ ModalDaRestauracao {
             id: botaoProcurar
             objectName: "botaoProcurarOutro"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Procurar outro atalho…"
+            text: qsTr("Procurar outro atalho…")
             onClicked: restauracao.procurar()
         }
     }
@@ -47,7 +47,7 @@ ModalDaRestauracao {
         active: false
         visible: false  // sem isto a `Column` soma um espaço vazio por Loader
         sourceComponent: FileDialog {
-            nameFilters: ["Atalhos (*.lnk *.url)"]
+            nameFilters: [qsTr("Atalhos (*.lnk *.url)")]
             onAccepted: restauracao.procurado(selectedFile)
         }
         onLoaded: item.open()

@@ -13,11 +13,11 @@ MolduraDoDialogo {
     aberto: !!modelo
     largura: 420
     focoInicial: botaoCancelar
-    nomeAcessivel: "Brilho máximo por dispositivo"
+    nomeAcessivel: qsTr("Brilho máximo por dispositivo")
     onFecharPedido: if (modelo) modelo.cancelar()
 
     CabecalhoDoDialogo {
-        titulo: "Brilho máximo por dispositivo"
+        titulo: qsTr("Brilho máximo por dispositivo")
         comFechar: false
         sombra: rolagem.contentY > 0
         inicio: [
@@ -25,7 +25,7 @@ MolduraDoDialogo {
                 id: botaoCancelar
                 objectName: "botaoCancelarDoBrilho"
                 estilo: "plano"
-                text: "Cancelar"
+                text: qsTr("Cancelar")
                 onClicked: dialogo.modelo.cancelar()
             }
         ]
@@ -33,7 +33,7 @@ MolduraDoDialogo {
             Botao {
                 objectName: "botaoSalvarDoBrilho"
                 estilo: "sugestao"
-                text: "Salvar"
+                text: qsTr("Salvar")
                 onClicked: dialogo.modelo.salvar()
             }
         ]
@@ -63,7 +63,7 @@ MolduraDoDialogo {
                 width: parent.width
                 active: dialogo.visible
                 sourceComponent: GrupoDePreferencias {
-                    descricao: "Brilho máximo de cada dispositivo, em porcentagem. O brilho definido nas Preferências e em cada jogo é aplicado proporcionalmente sobre estes valores."
+                    descricao: qsTr("Brilho máximo de cada dispositivo, em porcentagem. O brilho definido nas Preferências e em cada jogo é aplicado proporcionalmente sobre estes valores.")
 
                     Repeater {
                         model: dialogo.modelo ? dialogo.modelo.linhas : []

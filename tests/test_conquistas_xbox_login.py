@@ -57,7 +57,7 @@ def test_codigo_certo_conecta(monkeypatch, navegador, flush_idle):
     resultados = []
     pedido = login.entrar(resultados.append, abrir=navegador.append)
     p = _parametros(navegador[0])
-    assert _voltar(pedido, {"code": "COD", "state": p["state"]}).find(login.TEXTO_OK) >= 0
+    assert _voltar(pedido, {"code": "COD", "state": p["state"]}).find(login._texto(True)) >= 0
     assert _esperar(pedido, resultados, flush_idle) == [login.Resultado.OK]
     desafio = base64.urlsafe_b64encode(hashlib.sha256(recebido["v"].encode()).digest()).rstrip(b"=").decode()
     assert recebido["c"] == "COD" and desafio == p["code_challenge"]
@@ -79,7 +79,7 @@ def test_erro_na_volta_cancela(navegador, flush_idle):
     resultados = []
     pedido = login.entrar(resultados.append, abrir=navegador.append)
     estado = _parametros(navegador[0])["state"]
-    assert login.TEXTO_FALHOU in _voltar(pedido, {"error": "access_denied", "state": estado})
+    assert login._texto(False) in _voltar(pedido, {"error": "access_denied", "state": estado})
     assert _esperar(pedido, resultados, flush_idle) == [login.Resultado.CANCELADO]
 
 
@@ -100,7 +100,7 @@ def test_falha_na_troca(monkeypatch, navegador, flush_idle, erro, esperado):
     resultados = []
     pedido = login.entrar(resultados.append, abrir=navegador.append)
     estado = _parametros(navegador[0])["state"]
-    assert login.TEXTO_FALHOU in _voltar(pedido, {"code": "C", "state": estado})
+    assert login._texto(False) in _voltar(pedido, {"code": "C", "state": estado})
     assert _esperar(pedido, resultados, flush_idle) == [esperado]
 
 
@@ -128,7 +128,7 @@ def test_conexao_ociosa_nao_segura_a_volta_real(monkeypatch, navegador, flush_id
     pedido = login.entrar(resultados.append, abrir=navegador.append)
     estado = _parametros(navegador[0])["state"]
     with socket.create_connection(("127.0.0.1", pedido.porta), timeout=5):
-        assert login.TEXTO_OK in _voltar(pedido, {"code": "COD", "state": estado})
+        assert login._texto(True) in _voltar(pedido, {"code": "COD", "state": estado})
         assert _esperar(pedido, resultados, flush_idle) == [login.Resultado.OK]
     assert chamadas == ["COD"]
 

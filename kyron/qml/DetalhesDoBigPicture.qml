@@ -102,7 +102,7 @@ Item {
         objectName: "botaoIniciar"
         y: dados.height + 24
         unidade: coluna.unidade
-        texto: "Iniciar"
+        texto: qsTr("Iniciar")
         ativo: coluna.mostrar && !bigPicture.ocupada
         onAcionado: bigPicture.ativar()
     }
@@ -128,11 +128,11 @@ Item {
             }
             Destaque {
                 objectName: "resumoDeConquistas"
-                rotulo: "Conquistas"
+                rotulo: qsTr("Conquistas")
                 valor: coluna.conquistas.visivel === true ? coluna.conquistas.contagem : ""
             }
             Destaque {
-                rotulo: "Status"
+                rotulo: qsTr("Status")
                 valor: detalhes.status
             }
         }
@@ -146,7 +146,7 @@ Item {
         }
         Linha {
             objectName: "controleRecomendado"
-            text: detalhes.controleRecomendado ? "★ Os desenvolvedores recomendam o uso de um controle." : ""
+            text: detalhes.controleRecomendado ? qsTr("★ Os desenvolvedores recomendam o uso de um controle.") : ""
         }
         Linha {
             objectName: "linhaDoHltb"

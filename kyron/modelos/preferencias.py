@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QLocale, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 
-from kyron import conquista_aviso, metadata_refresh, shared
+from kyron import conquista_aviso, idioma, metadata_refresh, shared
 from kyron.calibracao_janela import AssistenteDeCalibracao
 from kyron.emuladores import idiomas, ini
 from kyron.errors.friendly_error import FriendlyError
@@ -66,7 +66,7 @@ CHAVES_GRAVAVEIS = frozenset(
 )
 # Chaves com regra própria (`definirTexto`): só lidas por `valores`.
 CHAVES_DE_TEXTO = frozenset(
-    {"sgdb-key", "wallhaven-key", "conquistas-chave-steam", "nome-do-jogador", "idioma-do-jogador"}
+    {"sgdb-key", "wallhaven-key", "conquistas-chave-steam", "nome-do-jogador", "idioma-do-jogador", "idioma-do-app"}
 )
 CHAVES_DA_TELA = (
     CHAVES_GRAVAVEIS
@@ -81,7 +81,7 @@ PAGINAS = (
 )
 # Os estilos do alerta na ordem da lista da tela (os rótulos ficam no QML).
 ESTILOS_NA_TELA = ("piscar", "respirar", "rapido", "longo")
-SEM_3D = "Requer uma placa de vídeo com aceleração 3D."
+SEM_3D = _("Requer uma placa de vídeo com aceleração 3D.")
 
 _log = logging.getLogger(__name__)
 
@@ -517,6 +517,7 @@ class BrilhoPorDispositivo(QObject):
 
 class Preferencias(QObject):
     alterado = Signal()
+    reinicioPedido = Signal()  # noqa: N815  # o idioma do app mudou: a tela pergunta se reinicia agora
 
     def __init__(self, avisos: Any, tem_3d: Callable[[], bool], parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -699,6 +700,19 @@ class Preferencias(QObject):
             session_fita.reacender()
 
     opcoesDeIdioma = Property("QVariantList", lambda _self: idiomas.para_qml(), constant=True)  # noqa: N815
+    # Cada idioma na própria língua: estes nomes não passam pelo tradutor.
+    opcoesDeIdiomaDoApp = Property(  # noqa: N815
+        "QVariantList",
+        lambda _self: [{"codigo": "pt-BR", "nome": "Português (Brasil)"}, {"codigo": "en", "nome": "English"}],
+        constant=True,
+    )
+
+    @Slot()
+    def reiniciar(self) -> None:
+        """Sai e reabre o app (o `main()` chama `relancar()` depois do `exec()`)."""
+        aplicativo = getattr(shared, "aplicativo", None)
+        if aplicativo is not None:
+            aplicativo.pedir_reinicio()
 
     @Slot(str, result=bool)
     def nomeDoJogadorValido(self, texto: str) -> bool:  # noqa: N802
@@ -717,7 +731,11 @@ class Preferencias(QObject):
             return
         if chave == "idioma-do-jogador" and texto and texto not in idiomas.IDIOMAS:
             return
+        if chave == "idioma-do-app" and texto and texto not in idioma.IDIOMAS:
+            return
         shared.schema[chave] = texto
+        if chave == "idioma-do-app" and idioma.resolver(texto, list(QLocale.system().uiLanguages())) != idioma.atual():
+            self.reinicioPedido.emit()
         if chave == "sgdb-key" and not texto:
             shared.schema["sgdb"] = False
 
@@ -815,7 +833,7 @@ class Preferencias(QObject):
             "alertaAtivo": shared.schema.get_boolean("session-fita") and shared.schema.get_boolean("conquistas-iluminacao"),
             # O valor guardado já vem como o Windows escreve, menos a barra que o seletor às vezes devolve.
             "pastaDosAtalhos": shared.schema.get_string("shortcuts-location").replace("/", "\\")
-            or "Nenhuma pasta selecionada",
+            or _("Nenhuma pasta selecionada"),
         }
         self.alterado.emit()
         self._fitas.alterado.emit()

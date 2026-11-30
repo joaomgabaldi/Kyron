@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from kyron import idioma
 from kyron.utils import relative_date as rd
 
 
@@ -102,13 +103,12 @@ def test_b27_mes_e_ano_pelo_calendario(at, hoje, data, esperado):
     assert rd.relative_date(stamp(*data)) == esperado
 
 
-def test_the_day_and_month_tables_line_up_with_python():
-    """The tables are indexed by weekday()/month, so their order is load-bearing."""
-    assert rd.WEEKDAYS[datetime(2026, 6, 15).weekday()] == "segunda-feira"
-    assert rd.WEEKDAYS[datetime(2026, 6, 21).weekday()] == "domingo"
-    assert rd.MONTHS[datetime(2026, 1, 1).month - 1] == "janeiro"
-    assert rd.MONTHS[datetime(2026, 12, 1).month - 1] == "dezembro"
-    assert len(rd.WEEKDAYS) == 7 and len(rd.MONTHS) == 12
+def test_the_day_and_month_names_line_up_with_python():
+    """The names are indexed by weekday()/month, so their order is load-bearing."""
+    assert idioma.nome_do_dia(datetime(2026, 6, 15).weekday()) == "segunda-feira"
+    assert idioma.nome_do_dia(datetime(2026, 6, 21).weekday()) == "domingo"
+    assert idioma.nome_do_mes(datetime(2026, 1, 1).month) == "janeiro"
+    assert idioma.nome_do_mes(datetime(2026, 12, 1).month) == "dezembro"
 
 
 def test_every_hour_of_yesterday_reads_as_yesterday(at):

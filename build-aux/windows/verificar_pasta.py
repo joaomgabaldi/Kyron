@@ -62,6 +62,7 @@ from kyron.saves import ludusavi  # noqa: E402
 from kyron.utils import capa_video  # noqa: E402
 
 assert Path(shared.__file__).is_relative_to(destino), shared.__file__
+assert (pacote / "i18n" / "kyron_en.qm").stat().st_size > 0, "falta kyron/i18n/kyron_en.qm na pasta montada"
 assert ludusavi.executavel() == destino / "bin" / "ludusavi.exe", ludusavi.executavel()
 assert ludusavi.executavel().stat().st_size > 0, "ludusavi.exe vazio"
 ffmpeg = capa_video.executavel()

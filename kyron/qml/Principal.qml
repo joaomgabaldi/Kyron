@@ -40,7 +40,7 @@ Window {
     readonly property Item barraDeTitulo: barra
 
     color: usarMica ? "transparent" : Tema.fundo
-    title: "Kyron"
+    title: qsTr("Kyron")
 
     // Tamanho e limites só depois do setup: antes, o QWindowKit os sobrescreve.
     Component.onCompleted: {

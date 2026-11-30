@@ -109,7 +109,7 @@ LinhaDoGrupo {
             enabled: linha.checked
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.name: linha.aberta ? "Recolher" : "Expandir"
+            Accessible.name: linha.aberta ? qsTr("Recolher") : qsTr("Expandir")
             onActiveFocusChanged: if (!activeFocus) visualFocus = false
             Keys.onPressed: event => {
                 visualFocus = true

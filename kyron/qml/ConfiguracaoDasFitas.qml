@@ -17,7 +17,7 @@ MolduraDoDialogo {
     largura: 480
     altura: 520
     focoInicial: campoDoId
-    nomeAcessivel: "Configurar a iluminação inteligente"
+    nomeAcessivel: qsTr("Configurar a iluminação inteligente")
     onFecharPedido: if (assistente) assistente.fechar()
 
     // Na busca o foco fica no próprio diálogo, para o Esc seguir valendo.
@@ -32,7 +32,7 @@ MolduraDoDialogo {
     onAbertoChanged: if (aberto) { paginaAnterior = ""; segredoVisivel = false }
 
     CabecalhoDoDialogo {
-        titulo: "Configurar a iluminação inteligente"
+        titulo: qsTr("Configurar a iluminação inteligente")
         sombra: rolagem.contentY > 0
         onFechar: dialogo.assistente.fechar()
     }
@@ -63,8 +63,8 @@ MolduraDoDialogo {
 
                 GrupoDePreferencias {
                     objectName: "grupoDaContaDaTuya"
-                    titulo: "Conta de desenvolvedor da Tuya"
-                    descricao: "O Access ID e o Access Secret são obtidos em uma conta de desenvolvedor da Tuya vinculada ao app Smart Life. Após uma busca bem-sucedida, as credenciais são salvas de forma criptografada e não serão solicitadas novamente."
+                    titulo: qsTr("Conta de desenvolvedor da Tuya")
+                    descricao: qsTr("O Access ID e o Access Secret são obtidos em uma conta de desenvolvedor da Tuya vinculada ao app Smart Life. Após uma busca bem-sucedida, as credenciais são salvas de forma criptografada e não serão solicitadas novamente.")
 
                     sufixo: Button {
                         id: botaoDoPainel
@@ -75,7 +75,7 @@ MolduraDoDialogo {
                         Keys.onEnterPressed: click()
                         onClicked: dialogo.assistente.abrirPainel()
                         contentItem: Text {
-                            text: "Abrir o painel da Tuya"
+                            text: qsTr("Abrir o painel da Tuya")
                             textFormat: Text.PlainText
                             color: Tema.destaqueTexto
                             font { family: Tema.fonte; pixelSize: Tema.corpo; underline: true }
@@ -90,13 +90,13 @@ MolduraDoDialogo {
                     LinhaDeTexto {
                         id: campoDoId
                         objectName: "campoDoAccessId"
-                        titulo: "Access ID (Client ID)"
+                        titulo: qsTr("Access ID (Client ID)")
                         text: dialogo.assistente ? dialogo.assistente.chave : ""
                         onEditado: dialogo.assistente.chave = text
                     }
                     LinhaDeTexto {
                         objectName: "campoDoAccessSecret"
-                        titulo: "Access Secret (Client Secret)"
+                        titulo: qsTr("Access Secret (Client Secret)")
                         echoMode: dialogo.segredoVisivel ? TextInput.Normal : TextInput.Password
                         text: dialogo.assistente ? dialogo.assistente.segredo : ""
                         onEditado: dialogo.assistente.segredo = text
@@ -104,14 +104,14 @@ MolduraDoDialogo {
                             objectName: "botaoMostrarOSegredo"
                             estilo: "plano"
                             icone: dialogo.segredoVisivel ? "view-conceal" : "view-reveal"
-                            dica: dialogo.segredoVisivel ? "Ocultar o texto" : "Mostrar o texto"
+                            dica: dialogo.segredoVisivel ? qsTr("Ocultar o texto") : qsTr("Mostrar o texto")
                             onClicked: dialogo.segredoVisivel = !dialogo.segredoVisivel
                         }
                     }
                     LinhaDeEscolha {
                         objectName: "regiaoDasFitas"
-                        titulo: "Região"
-                        model: ["Américas (us)", "Europa (eu)", "China (cn)", "Índia (in)"]
+                        titulo: qsTr("Região")
+                        model: [qsTr("Américas (us)"), qsTr("Europa (eu)"), qsTr("China (cn)"), qsTr("Índia (in)")]
                         currentIndex: dialogo.assistente ? dialogo.assistente.regiao : 0
                         onEscolhido: indice => dialogo.assistente.regiao = indice
                     }
@@ -125,7 +125,7 @@ MolduraDoDialogo {
                         objectName: "avisoSemResultado"
                         Layout.fillWidth: true
                         visible: dialogo.assistente ? dialogo.assistente.semResultado : false
-                        text: "Nenhum dispositivo encontrado. Confira as credenciais e a região."
+                        text: qsTr("Nenhum dispositivo encontrado. Confira as credenciais e a região.")
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         horizontalAlignment: Text.AlignHCenter
@@ -138,7 +138,7 @@ MolduraDoDialogo {
                         Layout.alignment: Qt.AlignHCenter
                         estilo: "sugestao"
                         pilula: true
-                        text: "Buscar dispositivos"
+                        text: qsTr("Buscar dispositivos")
                         onClicked: dialogo.assistente.buscar()
                     }
                 }
@@ -151,8 +151,8 @@ MolduraDoDialogo {
 
                 GrupoDePreferencias {
                     objectName: "grupoDosDispositivos"
-                    titulo: "Selecione os dispositivos"
-                    descricao: "Ao aplicar, somente os dispositivos marcados são mantidos. Desmarcar um dispositivo o remove."
+                    titulo: qsTr("Selecione os dispositivos")
+                    descricao: qsTr("Ao aplicar, somente os dispositivos marcados são mantidos. Desmarcar um dispositivo o remove.")
 
                     // Pela contagem, e não pela lista: marcar um dispositivo refaz a lista, e as linhas (com o foco) têm
                     // de ficar onde estão.
@@ -179,7 +179,7 @@ MolduraDoDialogo {
                     anchors.horizontalCenter: parent.horizontalCenter
                     estilo: "sugestao"
                     pilula: true
-                    text: "Aplicar"
+                    text: qsTr("Aplicar")
                     onClicked: dialogo.assistente.salvar()
                 }
             }
@@ -200,7 +200,7 @@ MolduraDoDialogo {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: "Buscando os dispositivos…"
+                text: qsTr("Buscando os dispositivos…")
                 textFormat: Text.PlainText
                 color: Tema.texto
                 font { family: Tema.fonte; pixelSize: Tema.titulo1; weight: Tema.pesoTitulo1 }
@@ -217,7 +217,7 @@ MolduraDoDialogo {
                     width: 32
                     height: 32
                     running: parent.visible
-                    Accessible.name: "Buscando"
+                    Accessible.name: qsTr("Buscando")
                 }
             }
         }

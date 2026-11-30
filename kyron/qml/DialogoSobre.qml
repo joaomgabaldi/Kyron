@@ -24,7 +24,7 @@ MolduraDoDialogo {
     setasMovemOFoco: true
     rolagemDasSetas: rolagem
     focoInicial: linhaNovidades.aparece ? linhaNovidades.botaoDaLinha : linhaProblemas.botaoDaLinha
-    nomeAcessivel: "Sobre o Kyron"
+    nomeAcessivel: qsTr("Sobre o Kyron")
     onFecharPedido: pagina === "principal" ? modelo.fechar() : modelo.voltar()
     onAbertoChanged: if (aberto) { paginaAnterior = "principal"; rolagem.contentY = 0 }
     onPaginaChanged: {
@@ -55,7 +55,7 @@ MolduraDoDialogo {
         active: false
         visible: false
         sourceComponent: FileDialog {
-            title: "Salvar como…"
+            title: qsTr("Salvar como…")
             fileMode: FileDialog.SaveFile
             selectedFile: StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/" + dialogo.modelo.nomeDoLog
             onAccepted: dialogo.modelo.salvar(selectedFile)
@@ -102,7 +102,7 @@ MolduraDoDialogo {
 
     CabecalhoDoDialogo {
         id: cabecalho
-        titulo: dialogo.pagina === "principal" ? "Kyron" : (dialogo.modelo ? dialogo.modelo.titulos[dialogo.pagina] : "")
+        titulo: dialogo.pagina === "principal" ? qsTr("Kyron") : (dialogo.modelo ? dialogo.modelo.titulos[dialogo.pagina] : "")
         objetoDoTitulo: "tituloDaPaginaDoSobre"
         opacidadeDoTitulo: dialogo.pagina !== "principal" || rolagem.contentY > nomeDoApp.y + nomeDoApp.height ? 1 : 0
         sombra: rolagem.contentY > 0
@@ -114,7 +114,7 @@ MolduraDoDialogo {
                 visible: dialogo.pagina !== "principal"
                 estilo: "plano"
                 icone: "go-previous"
-                dica: "Voltar"
+                dica: qsTr("Voltar")
                 onClicked: dialogo.modelo.voltar()
             }
         ]
@@ -174,7 +174,7 @@ MolduraDoDialogo {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: "Kyron"
+                    text: qsTr("Kyron")
                     textFormat: Text.PlainText
                     color: Tema.texto
                     font { family: Tema.fonte; pixelSize: Tema.titulo1; weight: Tema.pesoTitulo1 }
@@ -203,7 +203,7 @@ MolduraDoDialogo {
                     leftPadding: 18
                     rightPadding: 18
                     implicitHeight: Math.max(24, selo.implicitHeight) + topPadding + bottomPadding
-                    Accessible.name: "Copiar a versão"
+                    Accessible.name: qsTr("Copiar a versão")
                     Keys.onReturnPressed: click()
                     Keys.onEnterPressed: click()
                     onClicked: dialogo.modelo.copiarVersao()
@@ -260,7 +260,7 @@ MolduraDoDialogo {
                     Layout.topMargin: 18
                     readOnly: true
                     selectByMouse: true
-                    text: "Versão " + (dialogo.modelo ? dialogo.modelo.versao : "")
+                    text: qsTr("Versão %1").arg(dialogo.modelo ? dialogo.modelo.versao : "")
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     color: Tema.texto
@@ -367,7 +367,7 @@ MolduraDoDialogo {
                     readOnly: true
                     selectByMouse: true
                     activeFocusOnTab: true
-                    Accessible.name: "Informações de depuração"
+                    Accessible.name: qsTr("Informações de depuração")
                     text: dialogo.modelo ? dialogo.modelo.depuracao : ""
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
@@ -393,7 +393,7 @@ MolduraDoDialogo {
             id: botaoCopiar
             objectName: "botaoCopiarTexto"
             anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-            text: "Copiar texto"
+            text: qsTr("Copiar texto")
             sublinharPrimeira: dialogo.altSegurado
             onClicked: dialogo.modelo.copiar()
             Shortcut { sequence: "Alt+C"; enabled: barraDeAcoes.visible && dialogo.aberto && !dialogo.avisoAberto; onActivated: botaoCopiar.click() }
@@ -402,7 +402,7 @@ MolduraDoDialogo {
             id: botaoSalvar
             objectName: "botaoSalvarComo"
             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            text: "Salvar como…"
+            text: qsTr("Salvar como…")
             sublinharPrimeira: dialogo.altSegurado
             onClicked: { if (cargaDoSalvar.item) cargaDoSalvar.item.open(); else cargaDoSalvar.active = true }
             Shortcut { sequence: "Alt+S"; enabled: barraDeAcoes.visible && dialogo.aberto && !dialogo.avisoAberto; onActivated: botaoSalvar.click() }

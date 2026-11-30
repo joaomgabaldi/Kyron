@@ -300,6 +300,7 @@ PERSISTED_METADATA = {
     "description": "Forje seu caminho em Hollow Knight!",
     "steam_appid": "367520",
     "steam_checked": 1,
+    "steam_idioma": "en",
     "hltb_id": 26286,
     "hltb_main": 90000,
     "hltb_main_extra": 140000,

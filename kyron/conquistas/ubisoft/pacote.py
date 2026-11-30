@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 from typing import Optional
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.conquistas import catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.ubisoft import locais
@@ -29,7 +29,6 @@ _ID_MAXIMO = 2**31
 _LOC = re.compile(r"([A-Za-z]{2}(?:-[A-Za-z0-9]{2,4})?)_loc\.txt")
 _PNG = re.compile(r"([0-9]{1,10})\.png", re.IGNORECASE)
 _ID = re.compile(r"[0-9]{1,10}")
-_PREFERIDOS = ("pt-br", "en-us")
 _ERROS_DO_ZIP = (
     OSError,
     zipfile.BadZipFile,
@@ -76,7 +75,7 @@ def _linhas_do_loc(dados: bytes) -> dict[int, tuple[str, str]]:
 
 def _escolher(idiomas: dict[str, dict[int, tuple[str, str]]]) -> dict[int, tuple[str, str]]:
     por_nome = {nome.casefold(): conquistas for nome, conquistas in idiomas.items()}
-    for preferido in _PREFERIDOS:
+    for preferido in idioma.preferidos_ubisoft():
         if por_nome.get(preferido):
             return por_nome[preferido]
     for nome in sorted(por_nome):

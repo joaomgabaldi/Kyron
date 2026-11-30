@@ -16,7 +16,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.modelos.ordem import _url_da_capa  # noqa: PLC2701
 from kyron.utils import restauracao
 from kyron.utils.format_playtime import format_playtime
@@ -30,7 +30,7 @@ def _sessoes(numero: int) -> str:
 
 def _cartao(jogo: Any) -> dict[str, str]:
     segundos, sessoes, ultima = restauracao.resumo(jogo)
-    data = datetime.fromtimestamp(ultima).strftime("%d/%m/%Y") if ultima else ""
+    data = idioma.data_curta(datetime.fromtimestamp(ultima)) if ultima else ""
     return {
         "tempo": format_playtime(segundos),
         "sessoes": _sessoes(sessoes),

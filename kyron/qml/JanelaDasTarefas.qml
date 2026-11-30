@@ -15,7 +15,7 @@ Window {
     property real larguraDoConteudo: 0
     readonly property real larguraPedida: Math.max(360, larguraDoConteudo + 48)
 
-    title: "Tarefas em andamento"
+    title: qsTr("Tarefas em andamento")
     width: larguraPedida
     minimumWidth: larguraPedida
     maximumWidth: larguraPedida
@@ -97,7 +97,7 @@ Window {
         anchors { top: parent.top; left: parent.left; right: parent.right }
         janela: raiz
         agente: raiz.agente
-        titulo: "Tarefas em andamento"
+        titulo: qsTr("Tarefas em andamento")
         comMaximizar: false
     }
 
@@ -138,7 +138,7 @@ Window {
                 }
                 Text {
                     objectName: "contagemDaTarefa"
-                    text: bloco.feitos + " de " + bloco.total
+                    text: qsTr("%1 de %2").arg(bloco.feitos).arg(bloco.total)
                     textFormat: Text.PlainText
                     color: Tema.textoSecundario
                     font { family: Tema.fonte; pixelSize: Tema.corpo }
@@ -160,7 +160,7 @@ Window {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: painelDasTarefas.quantas === 0
-            text: "Nenhuma tarefa em andamento"
+            text: qsTr("Nenhuma tarefa em andamento")
             textFormat: Text.PlainText
             color: Tema.textoSecundario
             font { family: Tema.fonte; pixelSize: Tema.corpo }

@@ -34,7 +34,7 @@ LinhaDoGrupo {
             visible: !linha.padrao
             estilo: "plano"
             icone: "edit-undo"
-            dica: "Voltar à cor padrão"
+            dica: qsTr("Voltar à cor padrão")
             onClicked: linha.voltar()
         }
         AmostraDeCor {

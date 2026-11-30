@@ -19,7 +19,7 @@ Window {
     readonly property QtObject agente: carga.item
     readonly property real topo: semAgente ? 0 : barra.altura
 
-    title: "Kyron"
+    title: qsTr("Kyron")
     width: 640
     height: 640
     minimumWidth: 640
@@ -86,7 +86,7 @@ Window {
         active: false
         sourceComponent: FileDialog {
             fileMode: FileDialog.OpenFile
-            nameFilters: ["Backup do Kyron (*.zip)"]
+            nameFilters: [qsTr("Backup do Kyron (*.zip)")]
             onAccepted: raiz.modelo.restaurarBackup(selectedFile)
         }
         onLoaded: item.open()
@@ -189,7 +189,7 @@ Window {
         visible: !raiz.semAgente
         janela: raiz
         agente: raiz.agente
-        titulo: "Kyron"
+        titulo: qsTr("Kyron")
         comMaximizar: false
     }
 
@@ -237,8 +237,8 @@ Window {
                 Pagina {
                     nome: "boas_vindas"
                     imagem: raiz.modelo.imagens.logo
-                    titulo: "Boas-vindas ao Kyron"
-                    descricao: "Reúna os seus jogos em uma única biblioteca, com capas, tempo de jogo e conquistas. Configure o essencial em poucos passos."
+                    titulo: qsTr("Boas-vindas ao Kyron")
+                    descricao: qsTr("Reúna os seus jogos em uma única biblioteca, com capas, tempo de jogo e conquistas. Configure o essencial em poucos passos.")
                     primeiro: botaoComecar
 
                     Column {
@@ -251,21 +251,21 @@ Window {
                             id: botaoComecar
                             objectName: "botaoComecar"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Começar"
+                            text: qsTr("Começar")
                             destaque: true
                             onClicked: raiz.modelo.avancar()
                         }
                         BotaoDoModal {
                             objectName: "botaoRestaurar"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Restaurar um backup"
+                            text: qsTr("Restaurar um backup")
                             onClicked: cargaDoBackup.active ? cargaDoBackup.item.open() : cargaDoBackup.active = true
                         }
                         Botao {
                             objectName: "botaoPularConfiguracao"
                             anchors.horizontalCenter: parent.horizontalCenter
                             estilo: "plano"
-                            text: "Pular configuração"
+                            text: qsTr("Pular configuração")
                             onClicked: raiz.modelo.concluir()
                         }
                     }
@@ -274,8 +274,8 @@ Window {
                 Pagina {
                     nome: "jogos"
                     icone: "folder"
-                    titulo: "Seus jogos"
-                    descricao: "O Kyron adiciona à biblioteca os jogos cujos atalhos estão em uma pasta. Escolha a pasta onde estão, ou onde ficarão, os atalhos dos seus jogos. Novos atalhos colocados nela aparecem na biblioteca sempre que o aplicativo é aberto."
+                    titulo: qsTr("Seus jogos")
+                    descricao: qsTr("O Kyron adiciona à biblioteca os jogos cujos atalhos estão em uma pasta. Escolha a pasta onde estão, ou onde ficarão, os atalhos dos seus jogos. Novos atalhos colocados nela aparecem na biblioteca sempre que o aplicativo é aberto.")
                     primeiro: linhaDaPasta.botaoDaLinha
 
                     GrupoDeLinhas {
@@ -283,9 +283,9 @@ Window {
                         LinhaDeAcao {
                             id: linhaDaPasta
                             objectName: "linhaDaPasta"
-                            titulo: "Pasta"
+                            titulo: qsTr("Pasta")
                             subtitulo: raiz.modelo.subtituloDaPasta
-                            rotulo: "Escolher"
+                            rotulo: qsTr("Escolher")
                             onAcionada: cargaDaPasta.active ? cargaDaPasta.item.open() : cargaDaPasta.active = true
                         }
                     }
@@ -294,24 +294,24 @@ Window {
                 Pagina {
                     nome: "idioma"
                     icone: "avatar-default"
-                    titulo: "Idioma e nome do jogador"
-                    descricao: "Aplicados automaticamente aos jogos que guardam essas informações em arquivos de configuração."
+                    titulo: qsTr("Idioma e nome do jogador")
+                    descricao: qsTr("Aplicados automaticamente aos jogos que guardam essas informações em arquivos de configuração.")
 
                     GrupoDeLinhas {
                         width: parent.width
                         LinhaDeTexto {
                             objectName: "campoDoNomeDoJogadorNoAssistente"
-                            titulo: "Nome do jogador"
-                            subtitulo: erro ? "Use até 32 caracteres, sem acentos nem símbolos especiais." : "Até 32 caracteres, sem acentos."
+                            titulo: qsTr("Nome do jogador")
+                            subtitulo: erro ? qsTr("Use até 32 caracteres, sem acentos nem símbolos especiais.") : qsTr("Até 32 caracteres, sem acentos.")
                             erro: !raiz.modelo.nomeDoJogadorValido(text)
                             Component.onCompleted: text = raiz.modelo.nomeDoJogador
                             onTerminado: raiz.modelo.definirNomeDoJogador(text)
                         }
                         LinhaDeEscolha {
                             objectName: "linhaDoIdiomaNoAssistente"
-                            titulo: "Idioma dos jogos"
-                            model: ["Não alterar"].concat(raiz.modelo.opcoesDeIdioma.map(i => i.nome))
-                            currentIndex: 1 + raiz.modelo.opcoesDeIdioma.findIndex(i => i.codigo === raiz.modelo.idiomaDoJogador)
+                            titulo: qsTr("Idioma dos jogos")
+                            model: [qsTr("Não alterar")].concat(raiz.modelo.opcoesDeIdioma.map(i => i.nome))
+                            currentIndex: 1 + raiz.modelo.opcoesDeIdioma.findIndex(i => i.codigo === raiz.modelo.idiomaMarcado)
                             onEscolhido: indice => raiz.modelo.definirIdiomaDoJogador(indice === 0 ? "" : raiz.modelo.opcoesDeIdioma[indice - 1].codigo)
                         }
                     }
@@ -319,8 +319,8 @@ Window {
 
                 Pagina {
                     nome: "capas"
-                    titulo: "Capas e logos"
-                    descricao: "O SteamGridDB fornece capas e logos para os seus jogos. Para usá-lo, informe uma chave da API."
+                    titulo: qsTr("Capas e logos")
+                    descricao: qsTr("O SteamGridDB fornece capas e logos para os seus jogos. Para usá-lo, informe uma chave da API.")
                     primeiro: linhaDaChaveSgdb
 
                     Item {
@@ -377,21 +377,21 @@ Window {
                     GrupoDePreferencias {
                         objectName: "grupoDaChaveSgdb"
                         topPadding: 34
-                        descricao: 'É necessária uma chave da API para usar o SteamGridDB. <a href="https://www.steamgriddb.com/profile/preferences/api">Obtenha aqui</a>.'
+                        descricao: qsTr('É necessária uma chave da API para usar o SteamGridDB. <a href="https://www.steamgriddb.com/profile/preferences/api">Obtenha aqui</a>.')
                         descricaoRica: true
                         onLinkAcionado: endereco => raiz.modelo.abrirEndereco(endereco)
 
                         LinhaDeTexto {
                             id: linhaDaChaveSgdb
                             objectName: "linhaDaChaveSgdb"
-                            titulo: "Chave da API"
+                            titulo: qsTr("Chave da API")
                             // Lido uma vez: com a ligação, o espaço digitado sumiria antes da letra seguinte.
                             Component.onCompleted: text = raiz.modelo.chaveSgdb
                             onEditado: raiz.modelo.definirChaveSgdb(text)
                         }
                         LinhaDeAlternancia {
                             objectName: "linhaCapasAnimadas"
-                            titulo: "Capas animadas"
+                            titulo: qsTr("Capas animadas")
                             aparece: raiz.modelo.chaveSgdb !== ""
                             checked: raiz.modelo.capasAnimadas
                             onAlternado: raiz.modelo.definirCapasAnimadas(checked)
@@ -402,8 +402,8 @@ Window {
                 Pagina {
                     nome: "conquistas"
                     compacta: true
-                    titulo: "Conquistas"
-                    descricao: "Entre com as contas das lojas para acompanhar as conquistas dos seus jogos."
+                    titulo: qsTr("Conquistas")
+                    descricao: qsTr("Entre com as contas das lojas para acompanhar as conquistas dos seus jogos.")
 
                     CartaoDoAviso {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -423,14 +423,14 @@ Window {
                     GrupoDePreferencias {
                         objectName: "grupoDaChaveDaSteam"
                         topPadding: 23
-                        titulo: "Steam Web API"
-                        descricao: 'Informe a chave da Steam Web API. <a href="https://steamcommunity.com/dev/apikey">Obtenha aqui</a>.'
+                        titulo: qsTr("Steam Web API")
+                        descricao: qsTr('Informe a chave da Steam Web API. <a href="https://steamcommunity.com/dev/apikey">Obtenha aqui</a>.')
                         descricaoRica: true
                         onLinkAcionado: endereco => raiz.modelo.abrirEndereco(endereco)
 
                         LinhaDeTexto {
                             objectName: "linhaDaChaveDaSteam"
-                            titulo: "Chave da API"
+                            titulo: qsTr("Chave da API")
                             Component.onCompleted: text = raiz.modelo.chaveSteam
                             onEditado: raiz.modelo.definirChaveSteam(text)
                         }
@@ -440,15 +440,15 @@ Window {
                 Pagina {
                     nome: "iluminacao"
                     icone: "display-brightness"
-                    titulo: "Iluminação inteligente"
-                    descricao: "O Kyron pode mudar a cor dos seus dispositivos de iluminação compatíveis com a Tuya de acordo com o jogo em execução."
+                    titulo: qsTr("Iluminação inteligente")
+                    descricao: qsTr("O Kyron pode mudar a cor dos seus dispositivos de iluminação compatíveis com a Tuya de acordo com o jogo em execução.")
                     primeiro: botaoConfigurar
 
                     BotaoDoModal {
                         id: botaoConfigurar
                         objectName: "botaoConfigurar"
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Configurar"
+                        text: qsTr("Configurar")
                         onClicked: raiz.modelo.configurarIluminacao()
                     }
                 }
@@ -456,15 +456,15 @@ Window {
                 Pagina {
                     nome: "controle"
                     icone: "input-gaming"
-                    titulo: "Controle"
-                    descricao: "O Kyron pode abrir o Big Picture automaticamente quando um controle é conectado."
+                    titulo: qsTr("Controle")
+                    descricao: qsTr("O Kyron pode abrir o Big Picture automaticamente quando um controle é conectado.")
 
                     GrupoDeLinhas {
                         width: parent.width
                         LinhaDeAlternancia {
                             objectName: "linhaBigPicture"
-                            titulo: "Abrir o Big Picture ao conectar um controle"
-                            subtitulo: "Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca"
+                            titulo: qsTr("Abrir o Big Picture ao conectar um controle")
+                            subtitulo: qsTr("Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca")
                             checked: raiz.modelo.bigPictureAoConectar
                             onAlternado: raiz.modelo.definir("big-picture-ao-conectar", checked)
                         }
@@ -474,20 +474,20 @@ Window {
                 Pagina {
                     nome: "monitores"
                     icone: "video-joined-displays"
-                    titulo: "Outros monitores"
-                    descricao: "Escolha o que o Kyron faz com os demais monitores ao iniciar um jogo."
+                    titulo: qsTr("Outros monitores")
+                    descricao: qsTr("Escolha o que o Kyron faz com os demais monitores ao iniciar um jogo.")
 
                     GrupoDeLinhas {
                         width: parent.width
                         LinhaDeAlternancia {
                             objectName: "linhaMover"
-                            titulo: "Mover o aplicativo para outro monitor ao iniciar um jogo"
+                            titulo: qsTr("Mover o aplicativo para outro monitor ao iniciar um jogo")
                             checked: raiz.modelo.moverJanela
                             onAlternado: raiz.modelo.definir("session-move-window", checked)
                         }
                         LinhaDeEscolha {
                             objectName: "linhaMonitor"
-                            titulo: "Monitor"
+                            titulo: qsTr("Monitor")
                             enabled: raiz.modelo.moverJanela
                             model: raiz.modelo.monitores
                             currentIndex: raiz.modelo.monitorEscolhido
@@ -495,12 +495,12 @@ Window {
                         }
                         LinhaDeBotao {
                             objectName: "linhaIdentificar"
-                            titulo: "Identificar monitores"
+                            titulo: qsTr("Identificar monitores")
                             onAcionada: raiz.modelo.identificarMonitores()
                         }
                         LinhaDeAlternancia {
                             objectName: "linhaPapelDeParede"
-                            titulo: "Trocar o papel de parede dos outros monitores"
+                            titulo: qsTr("Trocar o papel de parede dos outros monitores")
                             checked: raiz.modelo.papelDeParede
                             onAlternado: raiz.modelo.definir("session-wallpaper", checked)
                         }
@@ -510,15 +510,15 @@ Window {
                 Pagina {
                     nome: "pronto"
                     icone: "object-select"
-                    titulo: "Tudo pronto"
-                    descricao: "Você pode alterar estas opções a qualquer momento em Preferências."
+                    titulo: qsTr("Tudo pronto")
+                    descricao: qsTr("Você pode alterar estas opções a qualquer momento em Preferências.")
                     primeiro: botaoAbrirBiblioteca
 
                     BotaoDoModal {
                         id: botaoAbrirBiblioteca
                         objectName: "botaoAbrirBiblioteca"
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Abrir a biblioteca"
+                        text: qsTr("Abrir a biblioteca")
                         destaque: true
                         onClicked: raiz.modelo.concluir()
                     }
@@ -567,7 +567,7 @@ Window {
                 Botao {
                     objectName: "botaoVoltar"
                     anchors.left: parent.left
-                    text: "Voltar"
+                    text: qsTr("Voltar")
                     onClicked: raiz.modelo.voltar()
                 }
                 Row {
@@ -575,12 +575,12 @@ Window {
                     spacing: 6
                     Botao {
                         objectName: "botaoPular"
-                        text: "Pular"
+                        text: qsTr("Pular")
                         onClicked: raiz.modelo.avancar()
                     }
                     Botao {
                         objectName: "botaoContinuar"
-                        text: "Continuar"
+                        text: qsTr("Continuar")
                         estilo: "sugestao"
                         enabled: raiz.modelo.podeContinuar
                         onClicked: raiz.modelo.avancar()

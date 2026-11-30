@@ -153,7 +153,7 @@ MolduraDoDialogo {
                 running: visible
                 implicitWidth: 16
                 implicitHeight: 16
-                Accessible.name: "Conectando"
+                Accessible.name: qsTr("Conectando")
             }
             Botao {
                 objectName: "botaoDaPaginaDoLogin"
@@ -163,12 +163,12 @@ MolduraDoDialogo {
             }
             Botao {
                 objectName: "botaoCancelarLogin"
-                text: "Cancelar"
+                text: qsTr("Cancelar")
                 onClicked: if (janela.login) janela.login.fechar()
             }
             Botao {
                 objectName: "botaoConectarLogin"
-                text: "Conectar"
+                text: qsTr("Conectar")
                 estilo: "sugestao"
                 enabled: janela.login !== null && janela.login.podeConectar
                 onClicked: if (janela.login) janela.login.conectar()

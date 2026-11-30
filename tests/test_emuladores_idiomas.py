@@ -64,3 +64,13 @@ def test_texto_sem_nenhum_nome_conhecido_e_desconhecido(monkeypatch):
     h = steam.SteamAPIHelper(contextlib.nullcontext())
     monkeypatch.setattr(h, "get_review_summary", lambda _a: None)
     assert "idiomas_steam" not in h.get_api_data("1", skip_genre=True)
+
+
+def test_appdetails_em_portugues_le_com_o_app_em_ingles(monkeypatch):
+    """A chave de busca é o nome em português que a Steam devolve (l=brazilian), qualquer que seja o idioma do app."""
+    import builtins  # noqa: PLC0415
+
+    monkeypatch.setattr(builtins, "_", lambda texto: "TRADUZIDO " + texto)
+    assert idiomas.do_appdetails(CYBERPUNK) is not None
+    assert len(idiomas.do_appdetails(CYBERPUNK)) == 19
+    assert idiomas.para_qml()[1]["nome"] == "TRADUZIDO Alemão"

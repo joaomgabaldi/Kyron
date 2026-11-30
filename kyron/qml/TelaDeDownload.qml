@@ -15,7 +15,7 @@ Column {
 
     Text {
         width: parent.width
-        text: "Baixando…"
+        text: qsTr("Baixando…")
         textFormat: Text.PlainText
         horizontalAlignment: Text.AlignHCenter
         color: Tema.texto

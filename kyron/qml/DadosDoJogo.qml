@@ -6,7 +6,7 @@ ModalDaRestauracao {
     objectName: "dialogoDosDadosDoJogo"
 
     aberto: restauracao.conflitoAberto
-    titulo: "Dados do jogo"
+    titulo: qsTr("Dados do jogo")
     largura: 620
     inicial: botaoBackup
     onSaiu: restauracao.cancelarConflito()
@@ -79,19 +79,19 @@ ModalDaRestauracao {
     Row {
         width: parent.width
         spacing: 12
-        Cartao { rotulo: "Backup"; objeto: "Backup"; icone: "drive-harddisk"; dados: restauracao.conflito.backup || ({}) }
+        Cartao { rotulo: qsTr("Backup"); objeto: "Backup"; icone: "drive-harddisk"; dados: restauracao.conflito.backup || ({}) }
         Item {
             width: 24
             height: 24
             anchors.verticalCenter: parent.verticalCenter
             Icone { anchors.centerIn: parent; nome: "dialog-warning"; cor: Tema.avisoIcone }
         }
-        Cartao { rotulo: "Este PC"; objeto: "EstePc"; icone: "computer"; dados: restauracao.conflito.estePc || ({}) }
+        Cartao { rotulo: qsTr("Este PC"); objeto: "EstePc"; icone: "computer"; dados: restauracao.conflito.estePc || ({}) }
     }
     Text {
         objectName: "textoDoConflito"
         width: parent.width
-        text: "Este jogo já possui dados locais. Escolha qual versão deseja manter ou mescle as duas fontes."
+        text: qsTr("Este jogo já possui dados locais. Escolha qual versão deseja manter ou mescle as duas fontes.")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
@@ -104,17 +104,17 @@ ModalDaRestauracao {
         BotaoDoModal {
             id: botaoBackup
             objectName: "botaoManterBackup"
-            text: "Manter backup"
+            text: qsTr("Manter backup")
             onClicked: restauracao.decidir("backup")
         }
         BotaoDoModal {
             objectName: "botaoMesclar"
-            text: "Mesclar dados"
+            text: qsTr("Mesclar dados")
             onClicked: restauracao.decidir("mesclar")
         }
         BotaoDoModal {
             objectName: "botaoManterEstePc"
-            text: "Manter este PC"
+            text: qsTr("Manter este PC")
             onClicked: restauracao.decidir("este_pc")
         }
     }

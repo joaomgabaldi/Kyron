@@ -154,27 +154,27 @@ MenuDoTema {
         }
     }
 
-    Entrada { alvo: "filtrar"; text: "Filtrar por" }
-    Entrada { alvo: "ordenar"; text: "Ordenar por" }
+    Entrada { alvo: "filtrar"; text: qsTr("Filtrar por") }
+    Entrada { alvo: "ordenar"; text: qsTr("Ordenar por") }
     SeparadorDaPagina {}
     ItemDaPagina {
         objectName: "itemPreferencias"
-        text: "Preferências"
+        text: qsTr("Preferências")
         enabled: naPagina && !aplicativo.importando
         onTriggered: preferencias.abrir()
     }
     ItemDaPagina {
         objectName: "itemSobre"
         exibido: menu.servicoDoSobre !== null
-        text: "Sobre o Kyron"
+        text: qsTr("Sobre o Kyron")
         onTriggered: menu.servicoDoSobre.abrir()
     }
 
-    Cabecalho { pagina: "filtrar"; text: "Filtrar por"; volta: "raiz" }
+    Cabecalho { pagina: "filtrar"; text: qsTr("Filtrar por"); volta: "raiz" }
     SeparadorDaPagina { pagina: "filtrar" }
-    Entrada { pagina: "filtrar"; alvo: "genero"; text: "Gêneros" }
-    Entrada { pagina: "filtrar"; alvo: "ano"; text: "Ano de lançamento" }
-    Entrada { pagina: "filtrar"; alvo: "status"; text: "Status" }
+    Entrada { pagina: "filtrar"; alvo: "genero"; text: qsTr("Gêneros") }
+    Entrada { pagina: "filtrar"; alvo: "ano"; text: qsTr("Ano de lançamento") }
+    Entrada { pagina: "filtrar"; alvo: "status"; text: qsTr("Status") }
     SeparadorDaPagina {
         objectName: "limparSeparador"
         pagina: "filtrar"
@@ -186,13 +186,13 @@ MenuDoTema {
         pagina: "filtrar"
         readonly property bool temFiltro: filtros.genero !== "" || filtros.ano !== "" || filtros.status !== ""
         exibido: temFiltro
-        text: "Limpar"
+        text: qsTr("Limpar")
         onTriggered: filtros.limpar()
     }
 
-    Cabecalho { pagina: "genero"; text: "Gêneros"; volta: "filtrar" }
+    Cabecalho { pagina: "genero"; text: qsTr("Gêneros"); volta: "filtrar" }
     SeparadorDaPagina { pagina: "genero" }
-    Escolha { pagina: "genero"; grupo: "genero"; rotulo: "Todos"; atual: filtros.genero === ""; onEscolhido: filtros.genero = "" }
+    Escolha { pagina: "genero"; grupo: "genero"; rotulo: qsTr("Todos"); atual: filtros.genero === ""; onEscolhido: filtros.genero = "" }
     Repeater {
         model: filtros.generos
         Escolha {
@@ -205,9 +205,9 @@ MenuDoTema {
         }
     }
 
-    Cabecalho { pagina: "ano"; text: "Ano de lançamento"; volta: "filtrar" }
+    Cabecalho { pagina: "ano"; text: qsTr("Ano de lançamento"); volta: "filtrar" }
     SeparadorDaPagina { pagina: "ano" }
-    Escolha { pagina: "ano"; grupo: "ano"; rotulo: "Todos"; atual: filtros.ano === ""; onEscolhido: filtros.ano = "" }
+    Escolha { pagina: "ano"; grupo: "ano"; rotulo: qsTr("Todos"); atual: filtros.ano === ""; onEscolhido: filtros.ano = "" }
     Repeater {
         model: filtros.anos
         Escolha {
@@ -220,9 +220,9 @@ MenuDoTema {
         }
     }
 
-    Cabecalho { pagina: "status"; text: "Status"; volta: "filtrar" }
+    Cabecalho { pagina: "status"; text: qsTr("Status"); volta: "filtrar" }
     SeparadorDaPagina { pagina: "status" }
-    Escolha { pagina: "status"; grupo: "status"; rotulo: "Todos"; atual: filtros.status === ""; onEscolhido: filtros.status = "" }
+    Escolha { pagina: "status"; grupo: "status"; rotulo: qsTr("Todos"); atual: filtros.status === ""; onEscolhido: filtros.status = "" }
     Repeater {
         model: filtros.opcoesDeStatus
         Escolha {
@@ -235,20 +235,20 @@ MenuDoTema {
         }
     }
 
-    Cabecalho { pagina: "ordenar"; text: "Ordenar por"; volta: "raiz" }
+    Cabecalho { pagina: "ordenar"; text: qsTr("Ordenar por"); volta: "raiz" }
     SeparadorDaPagina { pagina: "ordenar" }
     Repeater {
         model: [
-            { rotulo: "Jogados recentemente", valor: "last_played" },
-            { rotulo: "Título (A–Z)", valor: "a-z" },
-            { rotulo: "Título (Z–A)", valor: "z-a" },
-            { rotulo: "Lançamento (mais recente)", valor: "released_newest" },
-            { rotulo: "Lançamento (mais antigo)", valor: "released_oldest" },
-            { rotulo: "Adicionados recentemente", valor: "newest" },
-            { rotulo: "Adicionados há mais tempo", valor: "oldest" },
-            { rotulo: "Mais jogados", valor: "playtime" },
-            { rotulo: "Minha nota", valor: "rating" },
-            { rotulo: "Tamanho", valor: "install_size" }
+            { rotulo: qsTr("Jogados recentemente"), valor: "last_played" },
+            { rotulo: qsTr("Título (A–Z)"), valor: "a-z" },
+            { rotulo: qsTr("Título (Z–A)"), valor: "z-a" },
+            { rotulo: qsTr("Lançamento (mais recente)"), valor: "released_newest" },
+            { rotulo: qsTr("Lançamento (mais antigo)"), valor: "released_oldest" },
+            { rotulo: qsTr("Adicionados recentemente"), valor: "newest" },
+            { rotulo: qsTr("Adicionados há mais tempo"), valor: "oldest" },
+            { rotulo: qsTr("Mais jogados"), valor: "playtime" },
+            { rotulo: qsTr("Minha nota"), valor: "rating" },
+            { rotulo: qsTr("Tamanho"), valor: "install_size" }
         ]
         Escolha {
             required property var modelData

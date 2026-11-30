@@ -12,35 +12,35 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoControle"
-        titulo: "Controle"
+        titulo: qsTr("Controle")
 
         InterruptorDaPreferencia {
             chave: "gamepad"
-            titulo: "Usar controle Xbox"
-            subtitulo: "Permite navegar no aplicativo com um controle"
+            titulo: qsTr("Usar controle Xbox")
+            subtitulo: qsTr("Permite navegar no aplicativo com um controle")
         }
         InterruptorDaPreferencia {
             chave: "gamepad-rumble"
-            titulo: "Vibração"
-            subtitulo: "Vibra ao mover a seleção, ao chegar ao fim da lista e ao iniciar um jogo"
+            titulo: qsTr("Vibração")
+            subtitulo: qsTr("Vibra ao mover a seleção, ao chegar ao fim da lista e ao iniciar um jogo")
             enabled: preferencias.estado.rumbleAtivo === true
         }
     }
 
     GrupoDePreferencias {
         objectName: "grupoBigPicture"
-        titulo: "Big Picture"
+        titulo: qsTr("Big Picture")
 
         InterruptorDaPreferencia {
             chave: "big-picture-ao-conectar"
-            titulo: "Abrir o Big Picture ao usar um controle"
-            subtitulo: pagina.sem3d !== "" ? pagina.sem3d : "Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca"
+            titulo: qsTr("Abrir o Big Picture ao usar um controle")
+            subtitulo: pagina.sem3d !== "" ? pagina.sem3d : qsTr("Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca")
             enabled: preferencias.estado.bigPictureAtivo === true
         }
         InterruptorDaPreferencia {
             chave: "big-picture-som"
-            titulo: "Som ao trocar de capa"
-            subtitulo: pagina.sem3d !== "" ? pagina.sem3d : "Toca um clique curto a cada capa no Big Picture"
+            titulo: qsTr("Som ao trocar de capa")
+            subtitulo: pagina.sem3d !== "" ? pagina.sem3d : qsTr("Toca um clique curto a cada capa no Big Picture")
             enabled: preferencias.estado.somDoBigPictureAtivo === true
         }
     }

@@ -15,13 +15,16 @@ from typing import Any
 
 from kyron.utils import session_log
 from kyron.utils.format_playtime import format_playtime
-from kyron.utils.relative_date import MONTHS
+from kyron import idioma
 
 
 def format_session_date(timestamp: int) -> str:
     """"12 de agosto de 2026": a data por extenso, em pt-BR, sempre absoluta (a lista é lida de cima a baixo e "Hoje"/"Ontem" não deixaria comparar linhas)."""
     date = datetime.fromtimestamp(timestamp)
-    return f"{date.day} de {MONTHS[date.month - 1].lower()} de {date.year}"
+    mes = idioma.nome_do_mes(date.month)
+    if idioma.atual() == "pt-BR":
+        return f"{date.day} de {mes.lower()} de {date.year}"
+    return f"{mes} {date.day}, {date.year}"
 
 
 # Nome do período no seletor → quantos dias ele cobre; None é "desde a primeira sessão".
@@ -129,7 +132,10 @@ def _por_mes(dias: list[tuple[date, int]]) -> bool:
 
 
 def _rotulo_do_dia(dia: date, por_mes: bool) -> str:
-    return f"{MONTHS[dia.month - 1][:3].lower()} {dia.year % 100:02d}" if por_mes else f"{dia.day:02d}/{dia.month:02d}"
+    if por_mes:
+        mes = idioma.nome_do_mes(dia.month)[:3]
+        return f"{mes.lower() if idioma.atual() == 'pt-BR' else mes} {dia.year % 100:02d}"
+    return f"{dia.day:02d}/{dia.month:02d}" if idioma.atual() == "pt-BR" else f"{dia.month:02d}/{dia.day:02d}"
 
 
 def _sem_encostar(indices: list[int], posicoes: list[int], dias: list[tuple[date, int]]) -> list[int]:

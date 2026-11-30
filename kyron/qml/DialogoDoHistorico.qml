@@ -54,7 +54,7 @@ Item {
         aberto: historico.aberto
         largura: 1040
         focoInicial: cabecalho.botaoFechar
-        nomeAcessivel: "Histórico de sessões"
+        nomeAcessivel: qsTr("Histórico de sessões")
         onFecharPedido: historico.fechar()
         onAbertoChanged: if (aberto) {
             rolagem.contentY = 0
@@ -225,7 +225,7 @@ Item {
                                             anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                                             estilo: "plano"
                                             icone: "user-trash"
-                                            dica: "Excluir esta sessão"
+                                            dica: qsTr("Excluir esta sessão")
                                             onClicked: dialogo.pedirExclusao(linha.modelData)
                                             Keys.onUpPressed: dialogo.irParaLinha(linha.index - 1)
                                             Keys.onDownPressed: dialogo.irParaLinha(linha.index + 1)
@@ -244,7 +244,7 @@ Item {
                                 visible: historico.haMais
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 estilo: "plano"
-                                text: "Mostrar mais sessões"
+                                text: qsTr("Mostrar mais sessões")
                                 onClicked: {
                                     historico.mostrarMais()
                                     Qt.callLater(dialogo.garantirFoco)
@@ -271,19 +271,19 @@ Item {
                                 anchors.centerIn: parent
                                 BotaoDoPeriodo {
                                     objectName: "botaoSemana"
-                                    text: "Semana"
+                                    text: qsTr("Semana")
                                     checked: historico.periodo === "week"
                                     onClicked: historico.definirPeriodo("week")
                                 }
                                 BotaoDoPeriodo {
                                     objectName: "botaoMes"
-                                    text: "Mês"
+                                    text: qsTr("Mês")
                                     checked: historico.periodo === "month"
                                     onClicked: historico.definirPeriodo("month")
                                 }
                                 BotaoDoPeriodo {
                                     objectName: "botaoTodoOPeriodo"
-                                    text: "Todo o período"
+                                    text: qsTr("Todo o período")
                                     checked: historico.periodo === "all"
                                     onClicked: historico.definirPeriodo("all")
                                 }
@@ -316,11 +316,11 @@ Item {
     DialogoDeConfirmacao {
         id: confirmacao
         objectName: "dialogoExcluirSessao"
-        titulo: "Excluir esta sessão?"
-        corpo: "Tem certeza que deseja excluir a sessão de %1, em %2? O tempo será descontado do total do jogo. Esta ação é irreversível."
+        titulo: qsTr("Excluir esta sessão?")
+        corpo: qsTr("Tem certeza que deseja excluir a sessão de %1, em %2? O tempo será descontado do total do jogo. Esta ação é irreversível.")
             .arg(dialogo.excluindo.duracao).arg(dialogo.excluindo.titulo)
-        rotuloConfirmar: "Excluir"
-        rotuloCancelar: "Cancelar"
+        rotuloConfirmar: qsTr("Excluir")
+        rotuloCancelar: qsTr("Cancelar")
         destrutivo: true
         onConfirmado: {
             historico.excluir(dialogo.excluindo.fim, dialogo.excluindo.segundos)

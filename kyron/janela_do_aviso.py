@@ -39,7 +39,7 @@ class JanelaDoAviso(QQuickView):
         self.titulo = aviso.titulo
         self._destruida = False
         self._ao_terminar: Optional[Callable[[], None]] = None
-        self.setTitle("Kyron — aviso")
+        self.setTitle(_("Kyron — aviso"))
         self.setFlags(_FLAGS)
         opaco = not janela_por_cima.FUNDO_TRANSPARENTE
         if opaco:

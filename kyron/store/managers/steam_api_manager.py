@@ -23,7 +23,7 @@ from typing import Optional
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError, SSLError, Timeout
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.jogo import Jogo
 from kyron.store.managers.async_manager import AsyncManager
 from kyron.store.managers.emulador_manager import EmuladorManager
@@ -49,10 +49,12 @@ def _keep_user_edits(game: Jogo, online_data: dict, additional_data: dict) -> di
     """
     if not additional_data.get("only_missing"):
         return online_data
+    # O gênero gravado está no idioma da busca anterior: com o idioma trocado, o novo o substitui.
+    trocou_de_idioma = (game.steam_idioma or "pt-BR") != idioma.atual()
     return {
         key: value
         for key, value in online_data.items()
-        if key not in _USER_EDITED_KEYS or not getattr(game, key, None)
+        if key not in _USER_EDITED_KEYS or not getattr(game, key, None) or (key == "genre" and trocou_de_idioma)
     }
 
 

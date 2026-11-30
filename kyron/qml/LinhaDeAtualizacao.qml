@@ -58,7 +58,7 @@ LinhaDoGrupo {
             objectName: linha.objectName + "Botao"
             anchors.verticalCenter: parent.verticalCenter
             visible: !linha.emAndamento
-            text: "Atualizar"
+            text: qsTr("Atualizar")
             onClicked: linha.acionada()
         }
 
@@ -70,7 +70,7 @@ LinhaDoGrupo {
             enabled: !linha.paradaPedida
             estilo: "plano"
             icone: "process-stop"
-            dica: "Cancelar"
+            dica: qsTr("Cancelar")
             onClicked: linha.parada()
         }
 
@@ -82,7 +82,7 @@ LinhaDoGrupo {
             running: visible
             width: 16
             height: 16
-            Accessible.name: "Em andamento"
+            Accessible.name: qsTr("Em andamento")
         }
     }
 }

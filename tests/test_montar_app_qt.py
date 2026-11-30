@@ -456,3 +456,17 @@ def test_lancador_recebe_o_nome_da_dll_do_build(monkeypatch, tmp_path):
     fonte = (Path(montar_app_qt.RAIZ) / "build-aux" / "windows" / "lancador" / "cartridges.c").read_text(encoding="utf-8")
     assert "#ifndef PYTHON_DLL" in fonte and "#error" in fonte
     assert not re.search(r"python3\d+\.dll", fonte)
+
+
+def test_compila_as_traducoes_com_o_pyside6_da_lib(insumos, tmp_path, monkeypatch):
+    # O Python da CI não tem PySide6: a ferramenta só o acha pela `lib` do pip, via PYTHONPATH.
+    ferramenta = _tocar(insumos["raiz"] / "tools" / "atualizar_traducoes.py")
+    chamadas = []
+    monkeypatch.setattr(montar_app_qt.subprocess, "run", lambda cmd, **kw: chamadas.append((cmd, kw)))
+    monkeypatch.setenv("PYTHONPATH", "")
+    montar_app_qt.montar(tmp_path / "saida", "desenvolvimento", **insumos)
+
+    assert [c[1:] for c, _ in chamadas] == [[str(ferramenta), "--conferir"], [str(ferramenta), "--compilar"]]
+    for _cmd, kw in chamadas:
+        assert kw["check"] is True
+        assert kw["env"]["PYTHONPATH"] == str(insumos["lib"])

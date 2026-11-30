@@ -13,7 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.utils.open_uri import abrir_url
 
@@ -21,22 +21,22 @@ METAINFO = Path(__file__).resolve().parent.parent.parent / "data" / f"{shared.AP
 ICONE = Path(__file__).resolve().parent.parent.parent / "data" / "icons" / "hicolor" / "scalable" / "apps" / f"{shared.APP_ID}.svg"
 
 TITULOS = {
-    "principal": "Sobre",
-    "novidades": "Novidades",
-    "legal": "Aviso legal",
-    "problemas": "Solução de problemas",
-    "depuracao": "Informações de depuração",
+    "principal": _("Sobre"),
+    "novidades": _("Novidades"),
+    "legal": _("Aviso legal"),
+    "problemas": _("Solução de problemas"),
+    "depuracao": _("Informações de depuração"),
 }
 DESENVOLVEDOR = "joaomgabaldi"
 # A GPLv3 (seção 5d) pede o aviso de copyright na interface, por isso os autores do projeto original ficam aqui.
 COPYRIGHT = "© 2022-2024 kramo\n© 2023 Geoffrey Coulaud\n© 2026 joaomgabaldi"
 URL_DA_LICENCA = "https://www.gnu.org/licenses/gpl-3.0.html"
-ABOUT_LICENSE = (
+ABOUT_LICENSE = _(
     "Este aplicativo é fornecido sem nenhuma garantia. Veja a "
-    f'<a href="{URL_DA_LICENCA}">Licença Pública '
+    '<a href="{}">Licença Pública '
     "Geral GNU, versão 3 ou posterior</a> para mais detalhes."
-)
-TEXTO_DE_SUPORTE = "As informações de depuração abaixo ajudam a diagnosticar problemas. Inclua-as ao solicitar suporte."
+).format(URL_DA_LICENCA)
+TEXTO_DE_SUPORTE = _("As informações de depuração abaixo ajudam a diagnosticar problemas. Inclua-as ao solicitar suporte.")
 NOME_DO_LOG = "cartridges.log"
 
 
@@ -71,16 +71,22 @@ def _raiz(metainfo: Path) -> ET.Element | None:
         return None
 
 
-def novidades_da_versao(metainfo: Path, versao: str) -> list[dict]:
-    """Os parágrafos (`p`) e os itens (`li`) da `<release version=versao>`; vazio se ela não existe."""
+_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+
+
+def novidades_da_versao(metainfo: Path, versao: str, idioma_ativo: str | None = None) -> list[dict]:
+    """Os parágrafos (`p`) e os itens (`li`) da `<release version=versao>`, no idioma do app; vazio se ela não
+    existe. Em português, ou sem a `description` no idioma, vale a sem `xml:lang`."""
     raiz = _raiz(metainfo)
     if raiz is None:
         return []
+    idioma_ativo = idioma_ativo or idioma.atual()
     for release in raiz.findall("releases/release"):
         if release.get("version") != versao:
             continue
         itens: list[dict] = []
-        descricao = release.find("description")
+        descricoes = {d.get(_LANG): d for d in release.findall("description")}
+        descricao = descricoes.get(idioma_ativo, descricoes.get(None))
         for filho in () if descricao is None else descricao:
             if filho.tag == "p":
                 itens.append({"tipo": "p", "texto": _texto(filho)})
@@ -207,7 +213,7 @@ class Sobre(QObject):
 
     def _avisar_copia(self) -> None:
         if self._avisos is not None:
-            self._avisos.adicionar("Copiado para a área de transferência")
+            self._avisos.adicionar(_("Copiado para a área de transferência"))
 
     @Slot(QUrl)
     def salvar(self, url: QUrl) -> None:
@@ -219,7 +225,7 @@ class Sobre(QObject):
         except OSError:
             logging.exception("Sobre: não foi possível salvar %s", url.toString())
             if self._avisos is not None:
-                self._avisos.adicionar("Não foi possível salvar o arquivo")
+                self._avisos.adicionar(_("Não foi possível salvar o arquivo"))
 
     @Slot(str)
     def abrirLicenca(self, url: str) -> None:  # noqa: N802

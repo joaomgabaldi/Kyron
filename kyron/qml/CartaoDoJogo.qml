@@ -234,7 +234,7 @@ Rectangle {
                 objectName: "botaoJogar"
                 x: 6; y: 6
                 icone: "media-playback-start"
-                dica: "Iniciar"
+                dica: qsTr("Iniciar")
                 onClicado: if (cartao.modelo) cartao.modelo.iniciar(cartao.jogoId)
             }
             BotaoRedondo {
@@ -242,7 +242,7 @@ Rectangle {
                 objectName: "botaoMais"
                 x: ancoraDoMenu.x; y: ancoraDoMenu.y
                 icone: "view-more"
-                dica: "Mais opções"
+                dica: qsTr("Mais opções")
                 onClicado: cartao.abrirMenu()
             }
         }

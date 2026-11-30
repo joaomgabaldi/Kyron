@@ -131,6 +131,7 @@ class Assistente(QObject):
         self._ao_terminar = ao_terminar
         self._ao_restaurar = ao_restaurar
         self._indice = 0
+        self._idioma_tocado = False  # o jogador já escolheu na linha de idioma (inclusive "Não alterar")
         self._preparando = False
         self._saindo = False
         self._aviso_da_restauracao: int | None = None
@@ -214,8 +215,15 @@ class Assistente(QObject):
             if animar != self._animar:
                 self._animar = animar
                 self.animarMudou.emit()
+            if indice > self._indice and self._paginas[self._indice] == "idioma":
+                self._gravar_idioma_marcado()
             self._indice = indice
             self.alterado.emit()
+
+    def _gravar_idioma_marcado(self) -> None:
+        """Avançar da página grava o que a linha mostra marcado (o idioma do app, se nada foi tocado)."""
+        if not self._idioma_tocado and not shared.schema.get_string("idioma-do-jogador"):
+            shared.schema.set_string("idioma-do-jogador", self.idiomaMarcado)
 
     @Slot()
     def avancar(self) -> None:
@@ -327,6 +335,12 @@ class Assistente(QObject):
     idiomaDoJogador = Property(str, lambda _self: shared.schema.get_string("idioma-do-jogador"), notify=alterado)  # noqa: N815
     opcoesDeIdioma = Property("QVariantList", lambda _self: idiomas.para_qml(), constant=True)  # noqa: N815
 
+    @Property(str, notify=alterado)
+    def idiomaMarcado(self) -> str:  # noqa: N802
+        """O que a linha mostra: o gravado; sem nada gravado e sem escolha, o idioma do app (o primeiro da lista)."""
+        guardado = shared.schema.get_string("idioma-do-jogador")
+        return guardado if guardado or self._idioma_tocado else idiomas.para_qml()[0]["codigo"]
+
     @Slot(str, result=bool)
     def nomeDoJogadorValido(self, texto: str) -> bool:  # noqa: N802
         return ini.nome_aceito(texto)
@@ -341,6 +355,7 @@ class Assistente(QObject):
     @Slot(str)
     def definirIdiomaDoJogador(self, codigo: str) -> None:  # noqa: N802
         if codigo == "" or codigo in idiomas.IDIOMAS:
+            self._idioma_tocado = True
             shared.schema.set_string("idioma-do-jogador", codigo)
             self.alterado.emit()
 

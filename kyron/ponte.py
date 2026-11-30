@@ -72,8 +72,8 @@ class Ponte(QObject):
                     return
                 p._preparo = (ref_jogo, jogar, cancelar)  # noqa: SLF001
                 p.preparoPedido.emit(
-                    f"Preparando {j.name}",
-                    "Procurando os arquivos de configuração do jogo para aplicar o idioma e o nome do jogador.",
+                    _("Preparando {}").format(j.name),
+                    _("Procurando os arquivos de configuração do jogo para aplicar o idioma e o nome do jogador."),
                 )
 
         def preparado() -> None:
@@ -105,17 +105,17 @@ class Ponte(QObject):
                 j.save()
                 j.update()
 
-        self.fila.adicionar(texto, "Desfazer", desfazer, chave=(jogo.game_id, acao))
+        self.fila.adicionar(texto, _("Desfazer"), desfazer, chave=(jogo.game_id, acao))
 
     def _pedir(self, jogo: Jogo, lancar: Callable[[], Any]) -> None:
         self._pendente = lancar
-        corpo = (
+        corpo = _(
             "Este jogo foi restaurado de um backup. Antes de iniciá-lo pela primeira vez, "
-            f"confira se o comando abaixo é o esperado:\n\n{jogo.comando_visivel}"
-        )
+            "confira se o comando abaixo é o esperado:\n\n{}"
+        ).format(jogo.comando_visivel)
         if jogo.run_as_admin:
-            corpo += "\n\nO jogo será executado como administrador."
-        self.confirmacaoPedida.emit(f"Iniciar {jogo.name}?", corpo)
+            corpo += _("\n\nO jogo será executado como administrador.")
+        self.confirmacaoPedida.emit(_("Iniciar {}?").format(jogo.name), corpo)
 
     @Slot()
     def confirmar(self) -> None:

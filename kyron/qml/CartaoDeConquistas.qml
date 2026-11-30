@@ -14,7 +14,7 @@ ColumnLayout {
 
     Text {
         Layout.leftMargin: 3
-        text: "Conquistas"
+        text: qsTr("Conquistas")
         textFormat: Text.PlainText
         color: Tema.textoSecundario
         font { family: Tema.fonte; pixelSize: Tema.legenda; weight: Tema.pesoForte }
@@ -29,7 +29,7 @@ ColumnLayout {
         topPadding: 12
         bottomPadding: 12
         implicitWidth: leftPadding + Math.max(260, contentItem.implicitWidth) + rightPadding
-        Accessible.name: "Conquistas, " + (bloco.dados.contagem || "")
+        Accessible.name: qsTr("Conquistas, %1").arg(bloco.dados.contagem || "")
         hoverEnabled: true
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
@@ -105,6 +105,6 @@ ColumnLayout {
             }
             AnelDeFoco { ativo: cartao.visualFocus; raio: 12; afastamento: -1 }
         }
-        Dica { texto: "Ver todas as conquistas"; ativa: cartao.hovered }
+        Dica { texto: qsTr("Ver todas as conquistas"); ativa: cartao.hovered }
     }
 }

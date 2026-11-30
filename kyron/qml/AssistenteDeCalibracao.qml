@@ -14,7 +14,7 @@ MolduraDoDialogo {
     aberto: !!assistente
     largura: 520
     altura: 620
-    nomeAcessivel: "Calibrar as cores"
+    nomeAcessivel: qsTr("Calibrar as cores")
     onFecharPedido: if (assistente) assistente.cancelar()
 
     // O foco acompanha a página: o Qt perderia o foco ao esconder a página e o Esc deixaria de chegar ao diálogo.
@@ -59,12 +59,12 @@ MolduraDoDialogo {
     TextMetrics {
         id: medidaDaIntensidade
         font { family: Tema.fonte; pixelSize: Tema.corpo }
-        text: "Intensidade"
+        text: qsTr("Intensidade")
     }
     TextMetrics {
         id: medidaDaTemperatura
         font { family: Tema.fonte; pixelSize: Tema.corpo }
-        text: "Temperatura"
+        text: qsTr("Temperatura")
     }
     readonly property real larguraDosRotulos: Math.ceil(Math.max(medidaDaIntensidade.width, medidaDaTemperatura.width))
 
@@ -173,7 +173,7 @@ MolduraDoDialogo {
 
             LinhaDeControle {
                 visible: !controles.dado.branco
-                rotulo: "Tom"
+                rotulo: qsTr("Tom")
                 nomeDoControle: "tomDaCalibracao-" + controles.dado.id
                 de: dialogo.assistente ? -dialogo.assistente.tomMaximo : 0
                 ate: dialogo.assistente ? dialogo.assistente.tomMaximo : 0
@@ -183,7 +183,7 @@ MolduraDoDialogo {
             }
             LinhaDeControle {
                 visible: !controles.dado.branco
-                rotulo: "Intensidade"
+                rotulo: qsTr("Intensidade")
                 nomeDoControle: "intensidadeDaCalibracao-" + controles.dado.id
                 de: dialogo.assistente ? dialogo.assistente.intensidadeMinima : 0
                 ate: dialogo.assistente ? dialogo.assistente.intensidadeMaxima : 0
@@ -193,7 +193,7 @@ MolduraDoDialogo {
             }
             LinhaDeControle {
                 visible: controles.dado.branco
-                rotulo: "Temperatura"
+                rotulo: qsTr("Temperatura")
                 nomeDoControle: "temperaturaDaCalibracao-" + controles.dado.id
                 de: -100
                 ate: 100
@@ -208,14 +208,14 @@ MolduraDoDialogo {
                 Text {
                     id: quente
                     x: dialogo.larguraDosRotulos + 12
-                    text: "Mais quente"
+                    text: qsTr("Mais quente")
                     textFormat: Text.PlainText
                     color: Tema.textoSecundario
                     font { family: Tema.fonte; pixelSize: Tema.corpo }
                 }
                 Text {
                     anchors.right: parent.right
-                    text: "Mais frio"
+                    text: qsTr("Mais frio")
                     textFormat: Text.PlainText
                     color: Tema.textoSecundario
                     font { family: Tema.fonte; pixelSize: Tema.corpo }
@@ -225,13 +225,13 @@ MolduraDoDialogo {
     }
 
     CabecalhoDoDialogo {
-        titulo: "Calibrar as cores"
+        titulo: qsTr("Calibrar as cores")
         comFechar: false
         inicio: [
             Botao {
                 objectName: "botaoCancelarCalibracao"
                 estilo: "plano"
-                text: "Cancelar"
+                text: qsTr("Cancelar")
                 onClicked: dialogo.assistente.cancelar()
             }
         ]
@@ -246,7 +246,7 @@ MolduraDoDialogo {
 
             Text {
                 Layout.fillWidth: true
-                text: "Escolha o dispositivo a calibrar. Em cada etapa, ajuste os controles até a cor do dispositivo ficar igual à da tela. Para um resultado melhor, deixe o ambiente com pouca luz."
+                text: qsTr("Escolha o dispositivo a calibrar. Em cada etapa, ajuste os controles até a cor do dispositivo ficar igual à da tela. Para um resultado melhor, deixe o ambiente com pouca luz.")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Tema.texto
@@ -283,7 +283,7 @@ MolduraDoDialogo {
             FilaDeBotoes {
                 Botao {
                     objectName: "botaoTestarCalibracao"
-                    text: "Testar calibração"
+                    text: qsTr("Testar calibração")
                     onClicked: dialogo.assistente.testar()
                 }
             }
@@ -304,12 +304,12 @@ MolduraDoDialogo {
                 Controles { required property int index; indice: index }
             }
             FilaDeBotoes {
-                Botao { objectName: "botaoRestaurarCalibracao"; text: "Restaurar"; onClicked: dialogo.assistente.restaurar() }
-                Botao { objectName: "botaoVoltarCalibracao"; text: "Voltar"; onClicked: dialogo.assistente.anterior() }
+                Botao { objectName: "botaoRestaurarCalibracao"; text: qsTr("Restaurar"); onClicked: dialogo.assistente.restaurar() }
+                Botao { objectName: "botaoVoltarCalibracao"; text: qsTr("Voltar"); onClicked: dialogo.assistente.anterior() }
                 Botao {
                     id: botaoProxima
                     objectName: "botaoProximaCalibracao"
-                    text: "Próximo"
+                    text: qsTr("Próximo")
                     estilo: "sugestao"
                     onClicked: dialogo.assistente.proxima()
                 }
@@ -367,12 +367,12 @@ MolduraDoDialogo {
                 }
             }
             FilaDeBotoes {
-                Botao { objectName: "botaoRestaurarTodosCalibracao"; text: "Restaurar"; onClicked: dialogo.assistente.restaurar() }
-                Botao { objectName: "botaoVoltarTodosCalibracao"; text: "Voltar"; onClicked: dialogo.assistente.anterior() }
+                Botao { objectName: "botaoRestaurarTodosCalibracao"; text: qsTr("Restaurar"); onClicked: dialogo.assistente.restaurar() }
+                Botao { objectName: "botaoVoltarTodosCalibracao"; text: qsTr("Voltar"); onClicked: dialogo.assistente.anterior() }
                 Botao {
                     id: botaoProximaDeTodos
                     objectName: "botaoProximaTodosCalibracao"
-                    text: "Próximo"
+                    text: qsTr("Próximo")
                     estilo: "sugestao"
                     onClicked: dialogo.assistente.proxima()
                 }
@@ -389,15 +389,15 @@ MolduraDoDialogo {
                 Layout.minimumHeight: 240
             }
             FilaDeBotoes {
-                Botao { objectName: "botaoVoltarAosAjustes"; text: "Voltar aos ajustes"; onClicked: dialogo.assistente.voltarAosAjustes() }
+                Botao { objectName: "botaoVoltarAosAjustes"; text: qsTr("Voltar aos ajustes"); onClicked: dialogo.assistente.voltarAosAjustes() }
                 Botao {
                     id: botaoPausar
                     objectName: "botaoPausarCalibracao"
-                    text: dialogo.assistente && dialogo.assistente.pausado ? "Continuar" : "Pausar"
+                    text: dialogo.assistente && dialogo.assistente.pausado ? qsTr("Continuar") : qsTr("Pausar")
                     onClicked: dialogo.assistente.pausar()
                 }
-                Botao { objectName: "botaoAvancarTeste"; text: "Avançar"; onClicked: dialogo.assistente.avancarTeste() }
-                Botao { objectName: "botaoConcluirCalibracao"; text: "Concluir"; estilo: "sugestao"; onClicked: dialogo.assistente.concluir() }
+                Botao { objectName: "botaoAvancarTeste"; text: qsTr("Avançar"); onClicked: dialogo.assistente.avancarTeste() }
+                Botao { objectName: "botaoConcluirCalibracao"; text: qsTr("Concluir"); estilo: "sugestao"; onClicked: dialogo.assistente.concluir() }
             }
         }
     }

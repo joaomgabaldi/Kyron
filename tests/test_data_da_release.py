@@ -109,9 +109,11 @@ def test_proxima_patch_recusa_fora_do_formato(ruim):
 
 def test_abrir_proxima_poe_release_vazia_acima_do_topo():
     novo = data_da_release.abrir_proxima(_metainfo(), "2.0.2", "2026-11-29")
-    esperado = _metainfo().replace(
-        "  <releases>\n",
-        '  <releases>\n    <release version="2.0.2" date="2026-11-29">\n    </release>\n', 1)
+    vazia = ('    <release version="2.0.2" date="2026-11-29">\n'
+             '      <description translate="no">\n        <ul>\n        </ul>\n      </description>\n'
+             '      <description xml:lang="en">\n        <ul>\n        </ul>\n      </description>\n'
+             "    </release>\n")
+    esperado = _metainfo().replace("  <releases>\n", "  <releases>\n" + vazia, 1)
     assert novo == esperado
     assert data_da_release.versao_do_topo(novo) == "2.0.2"
     assert not data_da_release.topo_tem_itens(novo)
@@ -121,7 +123,7 @@ def test_abrir_proxima_poe_release_vazia_acima_do_topo():
 def test_abrir_proxima_mantem_crlf():
     texto = _metainfo().replace("\n", "\r\n")
     novo = data_da_release.abrir_proxima(texto, "2.0.2", "2026-11-29")
-    assert '    <release version="2.0.2" date="2026-11-29">\r\n    </release>\r\n' in novo
+    assert '    <release version="2.0.2" date="2026-11-29">\r\n      <description translate="no">\r\n' in novo
     assert "\n" not in novo.replace("\r\n", "")
 
 

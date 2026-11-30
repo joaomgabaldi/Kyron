@@ -11,21 +11,21 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoAtualizacoes"
-        titulo: "Atualizações"
+        titulo: qsTr("Atualizações")
 
         LinhaDeBotoes {
             buscavel: true
             objectName: "linhaBuscarAtualizacoes"
-            titulo: "Buscar atualizações"
-            subtitulo: "Versão atual: " + (pagina.servicoDeAtualizacao ? pagina.servicoDeAtualizacao.versao : "")
+            titulo: qsTr("Buscar atualizações")
+            subtitulo: qsTr("Versão atual: %1").arg(pagina.servicoDeAtualizacao ? pagina.servicoDeAtualizacao.versao : "")
 
             Botao {
                 objectName: "linhaBuscarAtualizacoesBotao"
-                text: "Buscar"
+                text: qsTr("Buscar")
                 enabled: !pagina.servicoDeAtualizacao || !pagina.servicoDeAtualizacao.buscando
                 onClicked: {
                     if (pagina.servicoDeAtualizacao) pagina.servicoDeAtualizacao.buscarAgora()
-                    else aplicativo.avisar("Não foi possível buscar atualizações")
+                    else aplicativo.avisar(qsTr("Não foi possível buscar atualizações"))
                 }
             }
         }
@@ -33,13 +33,13 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoZonaDePerigo"
-        titulo: "Zona de perigo"
+        titulo: qsTr("Zona de perigo")
         separada: true
 
         LinhaDeBotao {
             buscavel: true
             objectName: "linhaRedefinir"
-            titulo: "Redefinir Kyron"
+            titulo: qsTr("Redefinir Kyron")
             destrutivo: true
             onAcionada: preferencias.backup.redefinir()
         }

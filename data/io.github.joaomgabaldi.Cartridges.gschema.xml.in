@@ -87,6 +87,10 @@
     <key name="library-rows" type="u">
       <default>0</default>
     </key>
+    <!-- Idioma da interface: vazio segue o Windows; pt-BR ou en. -->
+    <key name="idioma-do-app" type="s">
+      <default>""</default>
+    </key>
     <key name="gamepad" type="b">
       <default>false</default>
     </key>

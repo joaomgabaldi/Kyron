@@ -57,6 +57,7 @@ def make_game(genre=None, appid=None):
         game_id=f"imported_{next(_counter)}",
         genre=genre,
         steam_appid=appid,
+        steam_idioma="",
         saved=0,
         updated=0,
     )
@@ -645,6 +646,7 @@ def test_only_missing_mode_fills_gaps_without_reverting_edits() -> None:
         publisher=None,
         release_date="",
         genre=None,
+        steam_idioma="",
     )
     online = {
         "name": "The Witcher 3: Wild Hunt",

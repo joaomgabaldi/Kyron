@@ -48,7 +48,7 @@ Item {
         }
         function onDialogoPedido(titulo, corpo, itens) {
             camada.subir(dialogoDeErros)
-            dialogoDeErros.abrir(titulo, corpo, itens, camada.app.dialogoComPreferencias ? "Preferências" : "")
+            dialogoDeErros.abrir(titulo, corpo, itens, camada.app.dialogoComPreferencias ? qsTr("Preferências") : "")
         }
     }
 
@@ -119,7 +119,7 @@ Item {
                 afastamentoDoAnel: 1
                 icone: "window-close"
                 focusPolicy: Qt.NoFocus
-                Accessible.name: "Fechar"
+                Accessible.name: qsTr("Fechar")
                 onClicked: camada.fila.fechar()
             }
         }
@@ -129,8 +129,8 @@ Item {
     DialogoDeAlerta {
         id: confirmacao
         objectName: "confirmacaoDoComando"
-        respostas: [{ id: "dispensar", rotulo: "Dispensar", objeto: "botaoDispensarComando" },
-                    { id: "iniciar", rotulo: "Iniciar", objeto: "botaoIniciarComando" }]
+        respostas: [{ id: "dispensar", rotulo: qsTr("Dispensar"), objeto: "botaoDispensarComando" },
+                    { id: "iniciar", rotulo: qsTr("Iniciar"), objeto: "botaoIniciarComando" }]
         respostaDeEscape: "dispensar"
         respostaInicial: "dispensar"
         onRespondido: resposta => resposta === "iniciar" ? camada.ponte.confirmar() : camada.ponte.cancelar()
@@ -139,8 +139,8 @@ Item {
     DialogoDeAlerta {
         id: preparo
         objectName: "dialogoDoPreparo"
-        respostas: [{ id: "cancelar", rotulo: "Cancelar", objeto: "botaoCancelarPreparo" },
-                    { id: "jogar", rotulo: "Iniciar mesmo assim", objeto: "botaoJogarMesmoAssim" }]
+        respostas: [{ id: "cancelar", rotulo: qsTr("Cancelar"), objeto: "botaoCancelarPreparo" },
+                    { id: "jogar", rotulo: qsTr("Iniciar mesmo assim"), objeto: "botaoJogarMesmoAssim" }]
         respostaDeEscape: "cancelar"
         respostaInicial: "cancelar"
         onRespondido: resposta => resposta === "jogar" ? camada.ponte.jogarMesmoAssim() : camada.ponte.cancelarPreparo()

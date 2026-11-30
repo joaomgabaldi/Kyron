@@ -9,7 +9,7 @@ ModalDaRestauracao {
     objectName: "dialogoDosPendentes"
 
     aberto: restauracao.pendentesAbertos
-    titulo: "Jogos sem atalho"
+    titulo: qsTr("Jogos sem atalho")
     largura: 560
     inicial: botaoDepois
     onSaiu: restauracao.lembrarDepois()
@@ -17,7 +17,7 @@ ModalDaRestauracao {
     Text {
         objectName: "textoDosPendentes"
         width: parent.width
-        text: "Os atalhos dos jogos abaixo não foram encontrados."
+        text: qsTr("Os atalhos dos jogos abaixo não foram encontrados.")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
@@ -35,7 +35,7 @@ ModalDaRestauracao {
         Text {
             objectName: "recomendacaoDosPendentes"
             width: parent.width - iconeDaNota.width - parent.spacing
-            text: "Escolha o atalho de cada jogo por esta janela. Um atalho importado de outra forma pode entrar como um jogo novo, sem o tempo de jogo e o histórico de sessões do backup."
+            text: qsTr("Escolha o atalho de cada jogo por esta janela. Um atalho importado de outra forma pode entrar como um jogo novo, sem o tempo de jogo e o histórico de sessões do backup.")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: Tema.textoSecundario
@@ -124,13 +124,13 @@ ModalDaRestauracao {
                         Botao {
                             objectName: "botaoEscolherAtalho"
                             Layout.alignment: Qt.AlignVCenter
-                            text: "Escolher atalho…"
+                            text: qsTr("Escolher atalho…")
                             onClicked: restauracao.escolherAtalho(linha.modelData.id)
                         }
                         Botao {
                             objectName: "botaoExcluirPendente"
                             Layout.alignment: Qt.AlignVCenter
-                            text: "Excluir"
+                            text: qsTr("Excluir")
                             estilo: "destrutivo"
                             onClicked: restauracao.excluir(linha.modelData.id)
                         }
@@ -146,7 +146,7 @@ ModalDaRestauracao {
             id: botaoDepois
             objectName: "botaoLembrarDepois"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Lembrar mais tarde"
+            text: qsTr("Lembrar mais tarde")
             onClicked: restauracao.lembrarDepois()
         }
     }

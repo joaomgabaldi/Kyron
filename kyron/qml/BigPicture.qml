@@ -561,7 +561,7 @@ Item {
         id: dicasDoBigPicture
         objectName: "dicasDoBigPicture"
         readonly property bool soVoltar: bigPicture.etapa === "detalhes"
-        readonly property var textos: bigPicture.etapa === "sessao" ? [] : soVoltar ? ["Voltar"] : ["Selecionar", "Voltar"]
+        readonly property var textos: bigPicture.etapa === "sessao" ? [] : soVoltar ? [qsTr("Voltar")] : [qsTr("Selecionar"), qsTr("Voltar")]
         readonly property var letras: soVoltar ? ["B"] : ["A", "B"]
         visible: (bigPicture.etapa === "carrossel" || soVoltar) && !bigPicture.vazia && controle.temControle  // as dicas são dos botões do controle
         opacity: tela.opacidadeDosTextos
@@ -590,8 +590,8 @@ Item {
         objectName: "estadoVazioDoBigPicture"
         visible: bigPicture.vazia
         anchors.fill: parent
-        titulo: "Nenhum jogo"
-        descricao: "Pressione B ou Esc para voltar à biblioteca."
+        titulo: qsTr("Nenhum jogo")
+        descricao: qsTr("Pressione B ou Esc para voltar à biblioteca.")
         corDoTitulo: "white"
         corDaDescricao: "white"
     }

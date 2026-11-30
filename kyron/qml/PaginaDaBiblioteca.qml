@@ -119,7 +119,7 @@ Item {
             y: 6
             width: Math.min(500, parent.width - 12)
             height: 34
-            placeholderText: "Buscar"
+            placeholderText: qsTr("Buscar")
             ContextMenu.menu: MenuDeTexto { campo: campo }
             placeholderTextColor: Tema.textoSecundario
             color: Tema.texto
@@ -157,7 +157,7 @@ Item {
                 nome: "edit-clear"
                 opacity: toqueDoLimpar.pressed ? 0.8 : toqueDoLimpar.containsMouse ? 1 : 0.7
                 Accessible.role: Accessible.Button
-                Accessible.name: "Limpar"
+                Accessible.name: qsTr("Limpar")
                 MouseArea {
                     id: toqueDoLimpar
                     anchors.fill: parent
@@ -247,11 +247,11 @@ Item {
         // Busca sem resultado, `system-search`; Zerados vazio, `object-select`; "Nenhum jogo" não tem ícone.
         iconeDoApp: raiz.pagina.vazia && raiz.comBusca
         icone: raiz.pagina.vazia ? (raiz.comBusca ? "" : "object-select") : "system-search"
-        titulo: raiz.pagina.vazia ? (raiz.comBusca ? "Nenhum jogo" : "Nenhum jogo zerado") : "Nenhum jogo encontrado"
+        titulo: raiz.pagina.vazia ? (raiz.comBusca ? qsTr("Nenhum jogo") : qsTr("Nenhum jogo zerado")) : qsTr("Nenhum jogo encontrado")
         descricao: raiz.pagina.vazia
-            ? (raiz.comBusca ? "Use o botão + para adicionar jogos." : "Os jogos desinstalados marcados como Zerado são exibidos aqui.")
-            : (raiz.comBusca ? "Tente outra busca ou outro filtro." : "Tente outro filtro.")
-        rotuloDoBotao: raiz.pagina.vazia && raiz.comBusca ? "Importar" : ""
+            ? (raiz.comBusca ? qsTr("Use o botão + para adicionar jogos.") : qsTr("Os jogos desinstalados marcados como Zerado são exibidos aqui."))
+            : (raiz.comBusca ? qsTr("Tente outra busca ou outro filtro.") : qsTr("Tente outro filtro."))
+        rotuloDoBotao: raiz.pagina.vazia && raiz.comBusca ? qsTr("Importar") : ""
         botaoHabilitado: !aplicativo.importando
         onBotaoClicado: aplicativo.importar()
     }

@@ -18,12 +18,18 @@ import time
 import urllib.parse
 from typing import Callable, Optional
 
+from kyron import idioma
 from kyron.conquistas.xbox import conta
 from kyron.utils.thread_principal import na_thread_principal
 
-TEXTO_OK = "Login concluído. Pode fechar esta aba e voltar ao Kyron."
-TEXTO_FALHOU = "O login não foi concluído. Pode fechar esta aba."
 _TEMPO_DA_CONEXAO = 5
+
+
+def _texto(ok: bool) -> str:
+    """Página de retorno do login no idioma ativo (literais aqui para o extrator de traduções achá-los)."""
+    if ok:
+        return _("Login concluído. Pode fechar esta aba e voltar ao Kyron.")
+    return _("O login não foi concluído. Pode fechar esta aba.")
 
 
 class Resultado(enum.Enum):
@@ -45,7 +51,7 @@ _pendente: Optional["Pedido"] = None
 
 def _pagina(texto: str) -> bytes:
     return (
-        '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Kyron</title>'
+        f'<!doctype html><html lang="{idioma.atual()}"><meta charset="utf-8"><title>Kyron</title>'
         f'<body style="font-family:sans-serif;margin:3em"><p>{html.escape(texto)}</p></body></html>'
     ).encode("utf-8")
 
@@ -135,21 +141,21 @@ class Pedido:
         if self._terminou.is_set() or not secrets.compare_digest(
             valor.get("state", "").encode("utf-8"), self._estado.encode("utf-8")
         ):
-            self._responder(pedido_http, 400, TEXTO_FALHOU)
+            self._responder(pedido_http, 400, _texto(False))
             return
         with self._fim:
             # Com uma thread por conexão, só a primeira volta válida troca o código.
             repetida = self._trocando
             self._trocando = True
         if repetida:
-            self._responder(pedido_http, 400, TEXTO_FALHOU)
+            self._responder(pedido_http, 400, _texto(False))
             return
         resultado = Resultado.CANCELADO
         try:
             if "code" in valor:
                 resultado = self._trocar(valor["code"])
         finally:
-            self._responder(pedido_http, 200, TEXTO_OK if resultado is Resultado.OK else TEXTO_FALHOU)
+            self._responder(pedido_http, 200, _texto(resultado is Resultado.OK))
             # Cancelar durante a troca já entregou o CANCELADO, mas a conta ficou conectada: o OK que chega depois
             # também é entregue (quem ouve decide pelo estado da conta). Falha depois do cancelar não entrega nada.
             if not self._terminar(resultado) and resultado is Resultado.OK:

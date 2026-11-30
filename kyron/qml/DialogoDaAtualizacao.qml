@@ -23,12 +23,12 @@ DialogoDeAlerta {
     objetoDoTitulo: "tituloDaAtualizacao"
     objetoDoCorpo: "corpoDaAtualizacao"
     largo: true
-    titulo: baixando ? "Baixando atualização…" : "Nova versão disponível: " + (pergunta.versao || "")
-    corpo: baixando ? "" : "Deseja baixar e instalar a atualização agora? O aplicativo será fechado durante a instalação."
+    titulo: baixando ? qsTr("Baixando atualização…") : qsTr("Nova versão disponível: %1").arg(pergunta.versao || "")
+    corpo: baixando ? "" : qsTr("Deseja baixar e instalar a atualização agora? O aplicativo será fechado durante a instalação.")
     respostas: baixando
-        ? [{ id: "cancelar", rotulo: "Cancelar", objeto: "botaoCancelarAtualizacao" }]
-        : [{ id: "agora-nao", rotulo: "Agora não", objeto: "botaoAgoraNao" },
-           { id: "atualizar", rotulo: "Atualizar", objeto: "botaoAtualizar", aparencia: "sugestao" }]
+        ? [{ id: "cancelar", rotulo: qsTr("Cancelar"), objeto: "botaoCancelarAtualizacao" }]
+        : [{ id: "agora-nao", rotulo: qsTr("Agora não"), objeto: "botaoAgoraNao" },
+           { id: "atualizar", rotulo: qsTr("Atualizar"), objeto: "botaoAtualizar", aparencia: "sugestao" }]
     respostaDeEscape: baixando ? "cancelar" : "agora-nao"
     onRespondido: resposta => {
         if (resposta === "atualizar") atualizador.responder(true)

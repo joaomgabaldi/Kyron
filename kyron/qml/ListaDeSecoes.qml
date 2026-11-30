@@ -60,7 +60,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.rightMargin: 12
             Layout.leftMargin: 8
-            text: "Preferências"
+            text: qsTr("Preferências")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: Tema.texto
@@ -74,8 +74,8 @@ Rectangle {
             objectName: "campoDeBuscaDasPreferencias"
             Layout.fillWidth: true
             Layout.rightMargin: 12
-            placeholderText: "Buscar nas Preferências"
-            Accessible.name: "Buscar nas Preferências"
+            placeholderText: qsTr("Buscar nas Preferências")
+            Accessible.name: qsTr("Buscar nas Preferências")
             Keys.onDownPressed: lista.focarSecao(lista.secao)
             // Sem texto o Esc segue para a moldura e fecha o diálogo.
             Keys.onEscapePressed: event => {

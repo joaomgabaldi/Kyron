@@ -19,7 +19,7 @@ BEGIN
       VALUE "FileDescription", "Kyron"
       VALUE "FileVersion", TEXTO(VERSAO)
       VALUE "InternalName", "Kyron"
-      VALUE "LegalCopyright", "Copyright \251 2026 joaomgabaldi. Licenciado sob a GPL-3.0-or-later."
+      VALUE "LegalCopyright", "Copyright \251 2026 joaomgabaldi. GPL-3.0-or-later."
       VALUE "OriginalFilename", "Kyron.exe"
       VALUE "ProductName", "Kyron"
       VALUE "ProductVersion", TEXTO(VERSAO)

@@ -23,6 +23,7 @@ import fontes_de_versao as fontes  # noqa: E402
 ARQUIVOS = [
     ".python-version",
     "README.md",
+    "README.pt-BR.md",
     "requirements.in",
     "requirements-dev.in",
     "requirements.txt",
@@ -210,7 +211,8 @@ def repo_tmp(tmp_path):
     for nome, valores in BASE.items():
         for constante, valor in valores.items():
             reescrever(nome, lambda t: av.trocar_constante(t, constante, valor))
-    reescrever("README.md", lambda t: re.sub(r"Python \d+\.\d+ com PySide6 \d+(\.\d+)*", "Python 3.15 com PySide6 6.12.0", t))
+    for leia_me, conector in (("README.md", "with"), ("README.pt-BR.md", "com")):
+        reescrever(leia_me, lambda t: re.sub(r"Python \d+\.\d+ (com|with) PySide6 \d+(\.\d+)*", f"Python 3.15 {conector} PySide6 6.12.0", t))
     reescrever("build-aux/windows/instalar_inno.ps1", lambda t: re.sub(
         r"(\$InnoVersao = ')[0-9.]+'", r"\g<1>7.1.0'",
         re.sub(r"(\$InnoSha256 = ')[0-9A-Fa-f]{64}'", rf"\g<1>{SHA_INNO_ATUAL.upper()}'", t)))
@@ -299,7 +301,7 @@ def test_python_menor_novo_sobe_tudo_junto(repo_tmp):
     assert f'QTBASE_SHA256 = "{hashlib.sha256(b"qtbase-W.7z").hexdigest()}"' in qt
     _confere_fim_de_linha(repo_tmp, antes)  # CRLF no PC (core.autocrlf), LF na CI: vale o do original
     _confere_fim_de_linha(repo_tmp, antes)
-    assert "Python 3.16 com PySide6 6.13.0" in (repo_tmp / "README.md").read_text(encoding="utf-8")
+    assert "Python 3.16 with PySide6 6.13.0" in (repo_tmp / "README.md").read_text(encoding="utf-8")
     assert "PySide6==6.13.0" in (repo_tmp / "requirements.txt").read_text(encoding="utf-8")
 
 
@@ -557,7 +559,7 @@ def test_pyside6_de_quatro_partes_com_qt_novo_sobe_o_sdk(repo_tmp):
     r = av.atualizar(repo_tmp, gravar=True, **mundo.para_kwargs())
     assert av.Troca("qt-sdk", "6.12.0", "6.13.0") in r.trocas and av.Troca("pyside6", "6.12.0", "6.13.0.1") in r.trocas
     assert 'QT_VERSAO = "6.13.0"' in (repo_tmp / "tools/baixar_qt_sdk.py").read_text(encoding="utf-8")
-    assert "Python 3.15 com PySide6 6.13.0 (" in (repo_tmp / "README.md").read_text(encoding="utf-8")
+    assert "Python 3.15 with PySide6 6.13.0 (" in (repo_tmp / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_nao_engole_o_ponto_final():
@@ -607,6 +609,12 @@ def test_changelog_release_nova_sem_lista_ganha_a_lista():
         <ul>
           <li>Python atualizado para 2.</li>
           <li>tinytuya atualizada para 2.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Python updated to 2.</li>
+          <li>tinytuya updated to 2.</li>
         </ul>
       </description>
     </release>

@@ -147,14 +147,14 @@ Item {
         y: lugarDoBotao.y
         enabled: raiz.aVista && raiz.pode
         visible: x + width > 0
-        Accessible.name: "Tarefas em andamento"
+        Accessible.name: qsTr("Tarefas em andamento")
         HoverHandler {
             id: sobreOBotao
             enabled: raiz.vigiarMouse
             onHoveredChanged: raiz.aoPassarNoBotao(hovered)
         }
         Dica {
-            texto: "Tarefas em andamento"
+            texto: qsTr("Tarefas em andamento")
             ativa: circulo.hovered
             y: -height - 6
         }

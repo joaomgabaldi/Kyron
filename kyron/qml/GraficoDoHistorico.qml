@@ -22,7 +22,7 @@ Item {
     }
 
     Accessible.role: Accessible.Graphic
-    Accessible.name: "Horas jogadas por dia"
+    Accessible.name: qsTr("Horas jogadas por dia")
     Accessible.description: historico.totalDoPeriodo
 
     onGeometriaChanged: tela.requestPaint()

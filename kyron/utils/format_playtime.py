@@ -17,6 +17,8 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+from kyron import idioma
+
 
 def format_playtime(seconds: int) -> str:
     """Minutos inteiros abaixo de uma hora ("45 min"); depois, horas com vírgula ("10,5 horas"), nunca dias."""
@@ -29,7 +31,7 @@ def format_playtime(seconds: int) -> str:
     hours = round(seconds / 3600, 1)
     if hours == 1:
         return _("1 hora")
-    text = str(int(hours)) if hours.is_integer() else str(hours).replace(".", ",")
+    text = str(int(hours)) if hours.is_integer() else idioma.decimal(hours)
     return _("{} horas").format(text)
 
 
@@ -59,7 +61,7 @@ def format_size(size: int) -> str:
         return f"{round(value)} {_UNITS[unit]}"
 
     rounded = round(value, 1)
-    text = str(int(rounded)) if rounded.is_integer() else str(rounded).replace(".", ",")
+    text = str(int(rounded)) if rounded.is_integer() else idioma.decimal(rounded)
     return f"{text} {_UNITS[unit]}"
 
 

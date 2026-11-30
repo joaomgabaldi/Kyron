@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 import requests
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.conquistas import catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.contas import Leitura
@@ -34,17 +34,24 @@ PREFIXO = "EA:"
 JUNO = "https://service-aggregation-layer.juno.ea.com/graphql"
 ANTIGA = "https://achievements.gameservices.ea.com/achievements/personas"
 _PSD = "query { me { player { psd } } }"
+# Os títulos da biblioteca só identificam o jogo (nunca aparecem): o idioma é fixo, igual em qualquer idioma do app.
 _BIBLIOTECA = (
     'query { me { ownedGameProducts(locale: "pt-BR", entitlementEnabled: true, storefronts: [EA], '
     "platforms: [PC], type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME], paging: {limit: 9999}) "
     "{ items { originOfferId product { id name gameSlug } } } } }"
 )
-# Oferta e psd vão como variáveis, nunca dentro do texto da consulta.
-_CONJUNTO = (
-    "query ($o: String!, $p: String!) { achievements(offerId: $o, playerPsd: $p, "
-    'showHidden: true, locale: "pt-BR") { id } }'
-)
-_ESCONDIDA = "Conquista Escondida"
+
+
+def _conjunto() -> str:
+    """Oferta e psd vão como variáveis, nunca dentro do texto; o idioma, só da tabela fixa de `idioma`."""
+    locale = idioma.para_loja("ea")
+    assert locale in ("pt-BR", "en-US")
+    return (
+        "query ($o: String!, $p: String!) { achievements(offerId: $o, playerPsd: $p, "
+        f'showHidden: true, locale: "{locale}") {{ id }} }}'
+    )
+
+
 _UM_DIA = 24 * 3600
 _DESDE_1971 = 365 * 2 * 24 * 3600
 _TEMPO = 15
@@ -209,7 +216,7 @@ def conjunto_da_oferta(oferta: str) -> Optional[str]:
     psd = _psd_da_conta()
     if psd is None:
         return None
-    dados = _juno(_CONJUNTO, {"o": oferta, "p": psd})
+    dados = _juno(_conjunto(), {"o": oferta, "p": psd})
     lista = dados.get("achievements") if dados is not None else None
     if not isinstance(lista, list):
         if dados is not None:
@@ -352,7 +359,7 @@ def _conquista(chave: Any, item: Any) -> Optional[tuple[ConquistaInfo, Optional[
     if not (isinstance(nome, str) and isinstance(desc, str) and isinstance(feita, bool) and isinstance(oculta, bool)):
         return None
     if oculta and not feita:
-        titulo, descricao = _ESCONDIDA, ""
+        titulo, descricao = _("Conquista Escondida"), ""
     else:
         titulo, descricao = limpo(nome).strip() or chave, limpo(desc)
     info = ConquistaInfo(
@@ -377,7 +384,7 @@ def _antiga(conjunto: str) -> Optional[tuple[list[ConquistaInfo], list[Desbloque
         lambda token: {
             "AuthToken": token, "X-Api-Version": "2", "X-Application-Key": "Origin", "User-Agent": conta.UA,
         },
-        params={"lang": "pt_BR", "metadata": "true", "fullset": "true"},
+        params={"lang": idioma.para_loja("ea_lang"), "metadata": "true", "fullset": "true"},
     )
     itens = corpo.get("achievements") if isinstance(corpo, dict) else None
     if not isinstance(itens, dict):

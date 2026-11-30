@@ -186,7 +186,7 @@ class Aplicativo(QObject):
         destrutivo: bool = False,
     ) -> None:
         """Pergunta com dois botões; ``ao_responder(True)`` se confirmou. Sair é "Cancelar" se ``destrutivo``, senão "Dispensar"."""
-        sair = "Cancelar" if destrutivo else "Dispensar"
+        sair = _("Cancelar") if destrutivo else _("Dispensar")
         self._empilhar(_Pedido("confirmacao", (titulo, corpo, rotulo, sair, destrutivo), ao_responder))
 
     @Slot(bool)
@@ -251,7 +251,7 @@ class Aplicativo(QObject):
         textos, importar = soltar_atalhos.ao_soltar(caminhos, self._importando)
         if importar:
             # A varredura leva segundos; até lá este aviso fica na tela e os outros esperam na fila.
-            aguarde = self._avisos.adicionar("Importando atalhos…", segundos=0)
+            aguarde = self._avisos.adicionar(_("Importando atalhos…"), segundos=0)
             self.importar(varrer_atalhos=True, ao_terminar=lambda: self._avisos.dispensar(aguarde))
         for texto in textos:
             self._avisos.adicionar(texto)

@@ -32,7 +32,10 @@ typedef int (*PyMainFn)(int, wchar_t **);
 
 static int falha(void)
 {
-    MessageBoxW(NULL, L"Não foi possível abrir o Kyron. Reinstale o aplicativo.",
+    int portugues = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_PORTUGUESE;
+    MessageBoxW(NULL,
+                portugues ? L"Não foi possível abrir o Kyron. Reinstale o aplicativo."
+                          : L"Kyron could not be opened. Please reinstall the application.",
                 L"Kyron", MB_OK | MB_ICONERROR);
     return 1;
 }

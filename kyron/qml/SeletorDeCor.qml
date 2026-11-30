@@ -15,7 +15,7 @@ FocusScope {
     implicitHeight: 160
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
-    Accessible.name: "Cor da iluminação inteligente"
+    Accessible.name: qsTr("Cor da iluminação inteligente")
 
     function mover(novoMatiz, novaSaturacao) {
         matiz = Math.max(0, Math.min(360, novoMatiz))

@@ -14,9 +14,9 @@ SeletorBase {
     aberto: seletor.aberto
     largura: 860
     altura: 700
-    titulo: "Escolher papel de parede"
-    placeholder: "Buscar no wallhaven…"
-    nomeDaBusca: "Buscar no wallhaven"
+    titulo: qsTr("Escolher papel de parede")
+    placeholder: qsTr("Buscar no wallhaven…")
+    nomeDaBusca: qsTr("Buscar no wallhaven")
     comBusca: !seletor.soArquivo
     rolado: grade.contentY > -grade.topMargin + 1
     // O primeiro foco do diálogo: "Não trocar" na grade do wallhaven; nada, com arquivo do disco; nada forçado depois.
@@ -41,8 +41,8 @@ SeletorBase {
             id: botaoNaoTrocar
             objectName: seletorDePapel.objectName + "NaoTrocar"
             visible: !seletorDePapel.seletor.soArquivo
-            text: "Não trocar"
-            dica: "Não alterar o papel de parede quando este jogo rodar"
+            text: qsTr("Não trocar")
+            dica: qsTr("Não alterar o papel de parede quando este jogo rodar")
             Accessible.name: dica
             onClicked: seletorDePapel.seletor.naoTrocar()
         }
@@ -136,7 +136,7 @@ SeletorBase {
                         hoverEnabled: false
                         focus: true
                         focusPolicy: Qt.StrongFocus
-                        Accessible.name: "Papel de parede " + (celula.index + 1)
+                        Accessible.name: qsTr("Papel de parede %1").arg(celula.index + 1)
                         Accessible.role: Accessible.Button
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()
@@ -266,14 +266,14 @@ SeletorBase {
                     Botao {
                         id: botaoVoltar
                         objectName: seletorDePapel.objectName + "Voltar"
-                        text: "Voltar"
+                        text: qsTr("Voltar")
                         onClicked: seletorDePapel.seletor.voltar()
                     }
                     Botao {
                         id: botaoUsar
                         objectName: seletorDePapel.objectName + "Usar"
                         estilo: "sugestao"
-                        text: "Usar esta imagem"
+                        text: qsTr("Usar esta imagem")
                         onClicked: seletorDePapel.seletor.usarEstaImagem()
                     }
                 }

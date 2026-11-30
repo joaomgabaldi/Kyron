@@ -52,7 +52,7 @@ def test_as_chaves_gravadas_sao_as_da_versao_gtk():
         "saves_local_desconhecido_avisado", "backup_dos_saves_desligado",
         "comando_a_conferir", "inis", "idioma_proprio", "nome_proprio", "appid_manual",
         "idiomas_steam",
-        "aviso_dos_inis_ligado",
+        "aviso_dos_inis_ligado", "steam_idioma",
     )  # fmt: skip
 
 

@@ -29,10 +29,10 @@ AppVerName={#MyAppName}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-AppCopyright=Copyright © 2026 {#MyAppPublisher}. Licenciado sob a GPL-3.0-or-later.
+AppCopyright=Copyright © 2026 {#MyAppPublisher}. GPL-3.0-or-later.
 VersionInfoVersion={#MyAppVersion}
 VersionInfoTextVersion={#MyAppVersion}
-VersionInfoDescription=Instalador do {#MyAppName}
+VersionInfoDescription=Kyron Setup
 VersionInfoOriginalFileName=Kyron Windows.exe
 #ifdef DESENVOLVIMENTO
 DefaultDirName={autopf64}\Kyron (desenvolvimento)
@@ -55,8 +55,12 @@ SolidCompression=yes
 WizardStyle=modern
 ; O Qt 6 exige o Windows 10 1809 (build 17763) ou mais novo; o README promete o mesmo.
 MinVersion=10.0.17763
+; Sem tela de escolha: o instalador segue o idioma do Windows (português ou, nos demais, inglês).
+ShowLanguageDialog=no
 
+; O inglês vem primeiro: o Inno usa o primeiro idioma como reserva para um Windows em outro idioma.
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 ; A tradução padrão é informal ("pra", "Aonde") e repete frases entre os três textos de cada página.
@@ -95,11 +99,52 @@ brazilianportuguese.FinishedLabel=O [name] foi instalado e já pode ser aberto p
 brazilianportuguese.FinishedLabelNoIcons=O [name] foi instalado no seu computador.
 brazilianportuguese.ClickFinish=Clique em Concluir para sair.
 
+; English counterparts of the messages above (same structure, formal tone).
+english.WelcomeLabel1=Welcome to the [name] Setup
+english.WelcomeLabel2=[name/ver] will be installed on your computer.%n%nWe recommend closing other applications before continuing.
+
+english.WizardLicense=License Agreement
+english.LicenseLabel=[name] is free software, distributed under the GPL-3.0 license.
+english.LicenseLabel3=Please read the agreement below. You must accept it to continue.
+english.LicenseAccepted=&I accept the agreement
+english.LicenseNotAccepted=I &do not accept the agreement
+
+english.WizardSelectDir=Installation Location
+english.SelectDirDesc=Where should [name] be installed?
+english.SelectDirLabel3=[name] will be installed in the folder below.
+english.SelectDirBrowseLabel=Click Next to continue or Browse to choose a different folder.
+english.DiskSpaceGBLabel=At least [gb] GB of free disk space is required.
+english.DiskSpaceMBLabel=At least [mb] MB of free disk space is required.
+
+english.WizardSelectTasks=Additional Tasks
+english.SelectTasksDesc=What else should be done during installation?
+english.SelectTasksLabel2=Select the options you want and click Next.
+
+english.WizardReady=Ready to Install
+english.ReadyLabel1=Everything is ready to install [name] on your computer.
+english.ReadyLabel2a=Click Install to begin or Back to review the options.
+english.ReadyLabel2b=Click Install to begin.
+
+english.WizardInstalling=Installing
+english.InstallingLabel=Please wait while [name] is installed.
+
+english.FinishedHeadingLabel=Installation Complete
+english.FinishedLabel=[name] has been installed and can now be opened from the shortcuts created.
+english.FinishedLabelNoIcons=[name] has been installed on your computer.
+english.ClickFinish=Click Finish to exit.
+
 ; Seção à parte: em [Messages] o Inno rejeitaria estes nomes como desconhecidos.
 [CustomMessages]
 brazilianportuguese.AdditionalIcons=Atalhos:
 brazilianportuguese.CreateDesktopIcon=Criar atalho na &área de trabalho
 brazilianportuguese.LaunchProgram=Iniciar o %1
+brazilianportuguese.RemoverDadosDev=Remover também a cópia de desenvolvimento dos dados (biblioteca, capas e preferências do Kyron de desenvolvimento)? Os dados do Kyron instalado normalmente não são afetados.
+brazilianportuguese.RemoverDados=Remover também a biblioteca do Kyron (lista de jogos, capas, histórico de sessões e os backups dos saves dos jogos guardados na pasta padrão) e as configurações? Os jogos instalados no computador não serão afetados.
+english.AdditionalIcons=Shortcuts:
+english.CreateDesktopIcon=Create a shortcut on the &desktop
+english.LaunchProgram=Launch %1
+english.RemoverDadosDev=Also remove the development copy of the data (library, covers and preferences of the development Kyron)? The data of the regularly installed Kyron is not affected.
+english.RemoverDados=Also remove the Kyron library (game list, covers, session history and the save backups stored in the default folder) and the settings? The games installed on the computer will not be affected.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -314,16 +359,9 @@ begin
     // A pasta dos saves só sai se for a padrão (dentro de {localappdata}); uma
     // pasta escolhida em Preferências fica onde está, e o texto diz isso.
 #ifdef DESENVOLVIMENTO
-    if MsgBox('Remover também a cópia de desenvolvimento dos dados (biblioteca, capas e ' +
-              'preferências do Kyron de desenvolvimento)? Os dados do Kyron ' +
-              'instalado normalmente não são afetados.',
-              mbConfirmation, MB_YESNO) = IDYES then
+    if MsgBox(CustomMessage('RemoverDadosDev'), mbConfirmation, MB_YESNO) = IDYES then
 #else
-    if MsgBox('Remover também a biblioteca do Kyron (lista de jogos, capas, ' +
-              'histórico de sessões e os backups dos saves dos jogos guardados na ' +
-              'pasta padrão) e as configurações? Os jogos instalados no ' +
-              'computador não serão afetados.',
-              mbConfirmation, MB_YESNO) = IDYES then
+    if MsgBox(CustomMessage('RemoverDados'), mbConfirmation, MB_YESNO) = IDYES then
 #endif
     begin
       // Limite conhecido: numa instalacao para todos os usuarios o desinstalador

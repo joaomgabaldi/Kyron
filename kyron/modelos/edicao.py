@@ -39,7 +39,7 @@ from kyron.utils import capa_video, game_logo, session_fita, session_wallpaper
 from kyron.utils.game_folder import game_folder, open_folder
 from kyron.utils.hltb import fetch_times, has_times
 from kyron.utils.name_cleaner import clean_for_search, clean_game_name
-from kyron.utils.steam import SteamGameNotFoundError
+from kyron.utils.steam import SteamGameNotFoundError, exibir_data_de_lancamento
 from kyron.utils.thread_principal import na_thread_principal
 
 
@@ -185,7 +185,7 @@ class ModeloDaEdicao(QObject):
 
     # "Padrão do Kyron" (""), depois os idiomas da Steam na ordem de `IDIOMAS`.
     opcoesDeIdioma = Property(  # noqa: N815
-        "QVariantList", lambda self: [_("Padrão do Kyron"), *idiomas.IDIOMAS.values()], constant=True
+        "QVariantList", lambda self: [_("Padrão do Kyron"), *(_(nome) for nome in idiomas.IDIOMAS.values())], constant=True
     )
 
     @Property(int, notify=idiomaProprioChanged)
@@ -229,7 +229,7 @@ class ModeloDaEdicao(QObject):
         "QVariantList", lambda self: [edicao.CONTROLLER_LABELS[v] for v in edicao.CONTROLLER_VALUES], constant=True
     )
     opcoesDeStatus = Property(  # noqa: N815
-        "QVariantList", lambda self: ["Sem status", *STATUS_LABELS.values()], constant=True
+        "QVariantList", lambda self: [_("Sem status"), *STATUS_LABELS.values()], constant=True
     )
 
     @Property(bool, notify=abertoChanged)
@@ -403,13 +403,13 @@ class ModeloDaEdicao(QObject):
             ("desenvolvedora", "developer"), ("publicadora", "publisher"), ("lancamento", "release_date"), ("genero", "genre"),
         ):  # fmt: skip
             if dados.get(chave):
-                setattr(form, campo, dados[chave])
+                setattr(form, campo, exibir_data_de_lancamento(dados[chave]) if chave == "release_date" else dados[chave])
         if dados.get("controller_support") in ("full", "partial"):
             form.controle = dados["controller_support"]
         for chave in ("metacritic", "gamepad_recommended"):
             if dados.get(chave) is not None:
                 buscado[chave] = dados[chave]
-        for chave in ("steam_review", "description"):
+        for chave in ("steam_review", "description", "steam_idioma"):
             if dados.get(chave):
                 buscado[chave] = dados[chave]
         for sinal in (

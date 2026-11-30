@@ -966,6 +966,26 @@ def test_idioma_e_nome_do_jogador_na_etapa_propria(janela, schema):
     assert schema.get_string("idioma-do-jogador") == "brazilian"
 
 
+def test_linha_do_idioma_abre_no_idioma_do_app_e_grava_ao_avancar(app_qt, monkeypatch, schema):
+    import builtins  # noqa: PLC0415
+
+    from kyron import idioma  # noqa: PLC0415
+
+    monkeypatch.setattr(idioma, "_atual", "en")
+    monkeypatch.setattr(builtins, "_", lambda m: {"Inglês": "English"}.get(m, m), raising=False)
+    janela = _Janela(app_qt, monkeypatch)
+    try:
+        janela.ir_para("idioma")
+        linha = janela.achar("linhaDoIdiomaNoAssistente")
+        assert linha.property("currentIndex") == 1
+        assert linha.property("model")[1] == "English"
+        assert schema.get_string("idioma-do-jogador") == ""
+        janela.modelo.avancar()
+        assert schema.get_string("idioma-do-jogador") == "english"
+    finally:
+        janela.fechar()
+
+
 def test_concluir_fecha_o_assistente_das_fitas_aberto(monkeypatch):
     assistente, _, _ = _assistente()
     assistente.configurarIluminacao()

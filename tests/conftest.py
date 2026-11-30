@@ -41,6 +41,7 @@ _REGISTRO_DA_SESSAO = f"{_RAIZ_REGISTRO}\\sessao-{uuid.uuid4()}"
 os.environ["KYRON_DADOS"] = _DADOS_DA_SESSAO
 os.environ["KYRON_REGISTRO"] = _REGISTRO_DA_SESSAO
 os.environ["KYRON_LOG_DETALHADO"] = "0"
+os.environ["KYRON_IDIOMA"] = "pt-BR"
 
 
 def pytest_configure(config):
@@ -593,6 +594,7 @@ class FakeGame:
         self.rating = overrides.pop("rating", 0)
         self.track_updates = overrides.pop("track_updates", False)
         self.steam_appid = overrides.pop("steam_appid", None)
+        self.steam_idioma = overrides.pop("steam_idioma", "")
         self.conquistas = overrides.pop("conquistas", True)
         self.ludusavi_nome = overrides.pop("ludusavi_nome", "")
         self.saves_local_desconhecido_avisado = overrides.pop("saves_local_desconhecido_avisado", False)

@@ -69,7 +69,7 @@ Popup {
                 selectedTextColor: Tema.texto
                 background: null
                 font { family: Tema.fonte; pixelSize: Tema.corpo }
-                Accessible.name: "Onde eu parei"
+                Accessible.name: qsTr("Onde eu parei")
             }
         }
 
@@ -84,7 +84,7 @@ Popup {
             property int inicioAltura
             HoverHandler { id: sobrePuxador; cursorShape: Qt.SizeFDiagCursor }
             ToolTip.visible: sobrePuxador.hovered && !arrasto.active
-            ToolTip.text: "Arraste para mudar o tamanho"
+            ToolTip.text: qsTr("Arraste para mudar o tamanho")
             ToolTip.delay: 500
             DragHandler {
                 id: arrasto

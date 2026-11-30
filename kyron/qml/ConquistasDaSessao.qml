@@ -33,7 +33,7 @@ Rectangle {
             Text {
                 objectName: "tituloDaSessao"
                 Layout.fillWidth: true
-                text: "Conquistas"
+                text: qsTr("Conquistas")
                 textFormat: Text.PlainText
                 color: "white"
                 font { family: Tema.fonte; pixelSize: Tema.corpo; weight: Tema.pesoForte }

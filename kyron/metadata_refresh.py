@@ -25,7 +25,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.errors.friendly_error import FriendlyError
 from kyron.jogo import Jogo
 from kyron.store.managers.hltb_manager import HLTBManager
@@ -73,6 +73,9 @@ class MetadataRefresh(QObject):
         except (TypeError, ValueError):
             return True
         if checked < STEAM_METADATA_VERSION:
+            return True
+        # A descrição e o gênero da Steam vêm no idioma do app: trocar o idioma pede uma nova busca.
+        if (game.steam_idioma or "pt-BR") != idioma.atual():
             return True
         return not (game.developer and game.release_date and game.genre)
 

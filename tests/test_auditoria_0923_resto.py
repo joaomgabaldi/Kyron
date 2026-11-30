@@ -48,7 +48,7 @@ def test_b24_confirmacao_de_patch_diz_o_que_aconteceu():
     from pathlib import Path  # noqa: PLC0415
 
     texto = (Path(__file__).parent.parent / "kyron/qml/PaginaDoJogo.qml").read_text(encoding="utf-8")
-    assert 'titulo: "Você instalou a atualização?"' in texto
+    assert 'titulo: qsTr("Você instalou a atualização?")' in texto
     assert "A página da atualização foi aberta no navegador. Confirme após instalá-la para ocultar o aviso." in texto
-    assert 'rotuloCancelar: "Ainda não"' in texto
-    assert 'rotuloConfirmar: "Já instalei"' in texto
+    assert 'rotuloCancelar: qsTr("Ainda não")' in texto
+    assert 'rotuloConfirmar: qsTr("Já instalei")' in texto

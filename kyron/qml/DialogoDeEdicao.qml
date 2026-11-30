@@ -62,7 +62,7 @@ MolduraDoDialogo {
             nameFilters: dialogo.alvoDoSeletor === "capa" ? [edicao.filtroDaCapa]
                 : dialogo.alvoDoSeletor === "logo" ? [edicao.filtroDoLogo]
                 : dialogo.alvoDoSeletor === "papel" ? [edicao.filtroDoPapel]
-                : ["Executáveis (*.exe *.bat *.cmd *.lnk *.url)"]
+                : [qsTr("Executáveis (*.exe *.bat *.cmd *.lnk *.url)")]
             onAccepted: {
                 if (dialogo.alvoDoSeletor === "capa") edicao.escolherCapa(selectedFile)
                 else if (dialogo.alvoDoSeletor === "logo") edicao.escolherLogo(selectedFile)
@@ -109,7 +109,7 @@ MolduraDoDialogo {
             Botao {
                 id: botaoCancelar
                 objectName: "botaoCancelarDaEdicao"
-                text: "Cancelar"
+                text: qsTr("Cancelar")
                 onClicked: edicao.cancelar()
             }
         ]
@@ -206,7 +206,7 @@ MolduraDoDialogo {
                             visible: opacity > 0
                             Behavior on opacity { enabled: Tema.animacoes; NumberAnimation { duration: Tema.duracaoCurta } }
                             icone: "user-trash"
-                            dica: "Excluir capa"
+                            dica: qsTr("Excluir capa")
                             onClicked: edicao.excluirCapa()
                         }
                         BotaoOsd {
@@ -215,7 +215,7 @@ MolduraDoDialogo {
                             x: 120
                             y: 260
                             icone: "edit-find"
-                            dica: "Escolher capa no SteamGridDB"
+                            dica: qsTr("Escolher capa no SteamGridDB")
                             onClicked: edicao.seletorDeCapa.abrir(edicao.nome)
                         }
                         BotaoOsd {
@@ -223,7 +223,7 @@ MolduraDoDialogo {
                             x: 160
                             y: 260
                             icone: "document-open"
-                            dica: "Escolher capa de um arquivo"
+                            dica: qsTr("Escolher capa de um arquivo")
                             onClicked: dialogo.abrirSeletor("capa")
                         }
                     }
@@ -239,34 +239,34 @@ MolduraDoDialogo {
                 width: parent.width
                 LinhaDeArte {
                     objectName: "linhaDoLogo"
-                    titulo: "Logo"
+                    titulo: qsTr("Logo")
                     subtitulo: edicao.logoSubtitulo
                     ativavel: botaoSgdbDoLogo
                     BotaoDeLinha {
                         objectName: "botaoRestaurarLogo"
                         visible: edicao.logoRestauravel
                         icone: "edit-undo"
-                        dica: "Voltar a escolher o logo automaticamente"
+                        dica: qsTr("Voltar a escolher o logo automaticamente")
                         onClicked: edicao.restaurarLogo()
                     }
                     BotaoDeLinha {
                         id: botaoSgdbDoLogo
                         objectName: "botaoEscolherLogoSgdb"
                         icone: "edit-find"
-                        dica: "Escolher logo no SteamGridDB"
+                        dica: qsTr("Escolher logo no SteamGridDB")
                         onClicked: edicao.seletorDeLogo.abrir(edicao.nome)
                     }
                     BotaoDeLinha {
                         objectName: "botaoEscolherLogo"
                         icone: "document-open"
-                        dica: "Escolher logo de um arquivo"
+                        dica: qsTr("Escolher logo de um arquivo")
                         onClicked: dialogo.abrirSeletor("logo")
                     }
                 }
                 LinhaDeArte {
                     objectName: "linhaDoPapel"
                     visible: !edicao.zerado
-                    titulo: "Papel de parede da sessão"
+                    titulo: qsTr("Papel de parede da sessão")
                     subtitulo: edicao.papelSubtitulo
                     enabled: edicao.papelDisponivel
                     ativavel: botaoWallhavenDoPapel
@@ -274,20 +274,20 @@ MolduraDoDialogo {
                         objectName: "botaoRestaurarPapel"
                         visible: edicao.papelRestauravel
                         icone: "edit-undo"
-                        dica: "Voltar a escolher o papel de parede automaticamente"
+                        dica: qsTr("Voltar a escolher o papel de parede automaticamente")
                         onClicked: edicao.restaurarPapel()
                     }
                     BotaoDeLinha {
                         id: botaoWallhavenDoPapel
                         objectName: "botaoEscolherPapelWallhaven"
                         icone: "edit-find"
-                        dica: "Escolher papel de parede no wallhaven"
+                        dica: qsTr("Escolher papel de parede no wallhaven")
                         onClicked: edicao.seletorDePapelDeParede.abrir(edicao.nome)
                     }
                     BotaoDeLinha {
                         objectName: "botaoEscolherPapel"
                         icone: "document-open"
-                        dica: "Escolher papel de parede de um arquivo"
+                        dica: qsTr("Escolher papel de parede de um arquivo")
                         onClicked: dialogo.abrirSeletor("papel")
                     }
                 }
@@ -296,7 +296,7 @@ MolduraDoDialogo {
                 LinhaDeArte {
                     objectName: "linhaDaFita"
                     visible: !edicao.zerado
-                    titulo: "Iluminação inteligente"
+                    titulo: qsTr("Iluminação inteligente")
                     subtitulo: edicao.fitaSubtitulo
                     enabled: edicao.fitaDisponivel
                     ativavel: botaoDaCorDaFita
@@ -312,7 +312,7 @@ MolduraDoDialogo {
                         objectName: "botaoDaCorDaFita"
                         cor: edicao.fitaCor
                         roda: edicao.fitaAutomatica
-                        dica: "Escolher a cor da iluminação inteligente"
+                        dica: qsTr("Escolher a cor da iluminação inteligente")
                         nomeDoBalao: "balaoDaCorDaFita"
                         nomeDoSeletor: "seletorDeCor"
                         nomeDaAmostra: "amostraDaCor"
@@ -323,7 +323,7 @@ MolduraDoDialogo {
                 LinhaDeNumero {
                     objectName: "linhaDoBrilhoDaFita"
                     visible: !edicao.zerado
-                    titulo: "Brilho (%)"
+                    titulo: qsTr("Brilho (%)")
                     subtitulo: edicao.fitaDisponivel ? "" : edicao.fitaSubtitulo
                     enabled: edicao.fitaDisponivel
                     de: 1
@@ -340,7 +340,7 @@ MolduraDoDialogo {
                 LinhaDeTexto {
                     id: campoNome
                     objectName: "campoNome"
-                    titulo: "Título"
+                    titulo: qsTr("Título")
                     text: edicao.nome
                     onEditado: edicao.nome = text
                     onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
@@ -355,7 +355,7 @@ MolduraDoDialogo {
                             BotaoDeLinha {
                                 objectName: "botaoBuscarMetadados"
                                 icone: "folder-download"
-                                dica: "Buscar dados na Steam pelo título"
+                                dica: qsTr("Buscar dados na Steam pelo título")
                                 onClicked: edicao.buscarMetadados()
                             }
                         }
@@ -364,41 +364,41 @@ MolduraDoDialogo {
                             anchors.fill: parent
                             visible: edicao.buscandoMetadados
                             running: visible
-                            Accessible.name: "Buscando dados na Steam"
+                            Accessible.name: qsTr("Buscando dados na Steam")
                         }
                     }
                 }
                 LinhaDeTexto {
                     objectName: "campoDesenvolvedora"
-                    titulo: "Desenvolvedora (opcional)"
+                    titulo: qsTr("Desenvolvedora (opcional)")
                     text: edicao.desenvolvedora
                     onEditado: edicao.desenvolvedora = text
                     onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
                 }
                 LinhaDeTexto {
                     objectName: "campoPublicadora"
-                    titulo: "Publicadora (opcional)"
+                    titulo: qsTr("Publicadora (opcional)")
                     text: edicao.publicadora
                     onEditado: edicao.publicadora = text
                     onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
                 }
                 LinhaDeTexto {
                     objectName: "campoLancamento"
-                    titulo: "Data de lançamento (opcional)"
+                    titulo: qsTr("Data de lançamento (opcional)")
                     text: edicao.lancamento
                     onEditado: edicao.lancamento = text
                     onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
                 }
                 LinhaDeTexto {
                     objectName: "campoGenero"
-                    titulo: "Gênero (opcional)"
+                    titulo: qsTr("Gênero (opcional)")
                     text: edicao.genero
                     onEditado: edicao.genero = text
                     onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
                 }
                 LinhaDeEscolha {
                     objectName: "escolhaDeControle"
-                    titulo: "Compatibilidade com controle"
+                    titulo: qsTr("Compatibilidade com controle")
                     model: edicao.opcoesDeControle
                     currentIndex: edicao.controleIndice
                     onEscolhido: indice => edicao.controleIndice = indice
@@ -409,7 +409,7 @@ MolduraDoDialogo {
                 width: parent.width
                 LinhaDeEscolha {
                     objectName: "escolhaDeStatus"
-                    titulo: "Status"
+                    titulo: qsTr("Status")
                     model: edicao.opcoesDeStatus
                     currentIndex: edicao.statusIndice
                     onEscolhido: indice => edicao.statusIndice = indice
@@ -417,8 +417,8 @@ MolduraDoDialogo {
                 LinhaDoGrupo {
                     id: linhaDaNota
                     objectName: "linhaDaNota"
-                    titulo: "Minha nota"
-                    subtitulo: "Clique na nota para removê-la"
+                    titulo: qsTr("Minha nota")
+                    subtitulo: qsTr("Clique na nota para removê-la")
                     reservaADireita: estrelas.width
                     Row {
                         id: estrelas
@@ -431,7 +431,7 @@ MolduraDoDialogo {
                                 required property int index
                                 objectName: "estrela" + (index + 1)
                                 icone: index < edicao.nota ? "starred" : "non-starred"
-                                dica: index === 0 ? "1 estrela" : (index + 1) + " estrelas"
+                                dica: index === 0 ? qsTr("1 estrela") : qsTr("%1 estrelas").arg(index + 1)
                                 onClicked: edicao.definirNota(index + 1)
                             }
                         }
@@ -445,36 +445,36 @@ MolduraDoDialogo {
                 LinhaDeTexto {
                     id: campoExecutavel
                     objectName: "campoExecutavel"
-                    titulo: "Executável"
+                    titulo: qsTr("Executável")
                     text: edicao.executavel
                     onEditado: edicao.executavel = text
                     onConfirmado: if (!edicao.ocupado) edicao.aplicar()
                     BotaoDeLinha {
                         objectName: "botaoSelecionarExecutavel"
                         icone: "document-open"
-                        dica: "Selecionar arquivo"
+                        dica: qsTr("Selecionar arquivo")
                         onClicked: dialogo.abrirSeletor("executavel")
                     }
                     BotaoDeLinha {
                         objectName: "botaoAbrirPasta"
                         visible: edicao.podeAbrirPasta
                         icone: "folder"
-                        dica: "Abrir a pasta do jogo"
+                        dica: qsTr("Abrir a pasta do jogo")
                         onClicked: edicao.abrirPasta()
                     }
                 }
                 LinhaDeAlternancia {
                     objectName: "alternanciaDeAdmin"
-                    titulo: "Abrir como administrador"
-                    subtitulo: "Inicia o jogo como administrador"
+                    titulo: qsTr("Abrir como administrador")
+                    subtitulo: qsTr("Inicia o jogo como administrador")
                     checked: edicao.admin
                     onAlternado: edicao.admin = checked
                 }
                 LinhaDeAlternancia {
                     objectName: "alternanciaDeRastreio"
                     visible: edicao.rastreioVisivel
-                    titulo: "Rastrear processo do jogo"
-                    subtitulo: "Conta o tempo de jogo pelo nome do executável, em vez de encerrar a sessão manualmente"
+                    titulo: qsTr("Rastrear processo do jogo")
+                    subtitulo: qsTr("Conta o tempo de jogo pelo nome do executável, em vez de encerrar a sessão manualmente")
                     checked: edicao.rastrearProcesso
                     onAlternado: {
                         edicao.rastrearProcesso = checked
@@ -485,7 +485,7 @@ MolduraDoDialogo {
                     id: campoProcesso
                     objectName: "campoProcesso"
                     visible: edicao.rastreioVisivel && edicao.rastrearProcesso
-                    titulo: "Nome do executável"
+                    titulo: qsTr("Nome do executável")
                     text: edicao.executavelDoProcesso
                     onEditado: edicao.executavelDoProcesso = text
                     onConfirmado: if (!edicao.ocupado) edicao.aplicar()
@@ -497,8 +497,8 @@ MolduraDoDialogo {
                 visible: !edicao.zerado
                 LinhaDeAlternancia {
                     objectName: "alternanciaDeAtualizacoes"
-                    titulo: "Notificar sobre atualizações"
-                    subtitulo: "Avisa quando houver atualização disponível"
+                    titulo: qsTr("Notificar sobre atualizações")
+                    subtitulo: qsTr("Avisa quando houver atualização disponível")
                     checked: edicao.notificarAtualizacoes
                     onAlternado: edicao.notificarAtualizacoes = checked
                 }
@@ -508,8 +508,8 @@ MolduraDoDialogo {
                 width: parent.width
                 LinhaDeAlternancia {
                     objectName: "alternanciaDeConquistas"
-                    titulo: "Conquistas"
-                    subtitulo: "Acompanha as conquistas deste jogo e mostra o progresso na página do jogo"
+                    titulo: qsTr("Conquistas")
+                    subtitulo: qsTr("Acompanha as conquistas deste jogo e mostra o progresso na página do jogo")
                     checked: edicao.conquistas
                     onAlternado: edicao.conquistas = checked
                 }
@@ -518,7 +518,7 @@ MolduraDoDialogo {
             GrupoDeLinhas {
                 width: parent.width
                 LinhaDoGrupo {
-                    titulo: "Opções avançadas"
+                    titulo: qsTr("Opções avançadas")
                     reservaADireita: 16
                     sobre: botaoDasAvancadas.hovered
                     pressionada: botaoDasAvancadas.down
@@ -529,7 +529,7 @@ MolduraDoDialogo {
                         anchors.fill: parent
                         focusPolicy: Qt.StrongFocus
                         hoverEnabled: true
-                        text: "Opções avançadas"
+                        text: qsTr("Opções avançadas")
                         Accessible.name: text
                         Accessible.role: Accessible.Button
                         Keys.onReturnPressed: click()
@@ -561,7 +561,7 @@ MolduraDoDialogo {
                             id: campoAppid
                             objectName: "campoAppid"
                             erro: !edicao.appidValido
-                            titulo: "AppID da Steam"
+                            titulo: qsTr("AppID da Steam")
                             inputMethodHints: Qt.ImhDigitsOnly
                             text: edicao.appid
                             onEditado: edicao.appid = text
@@ -569,13 +569,13 @@ MolduraDoDialogo {
                                 objectName: "botaoBuscarAppid"
                                 enabled: edicao.nome.trim() !== ""
                                 icone: "edit-find"
-                                dica: "Buscar na Steam"
+                                dica: qsTr("Buscar na Steam")
                                 onClicked: edicao.buscarAppid()
                             }
                         }
                         LinhaDeAcao {
                             objectName: "linhaDoLudusavi"
-                            titulo: "Jogo no Ludusavi"
+                            titulo: qsTr("Jogo no Ludusavi")
                             subtitulo: edicao.ludusaviSubtitulo
                             icone: "go-next"
                             enabled: edicao.ludusaviDisponivel
@@ -584,7 +584,7 @@ MolduraDoDialogo {
                         LinhaDeEscolha {
                             objectName: "linhaDoIdiomaProprio"
                             aparece: edicao.iniVisivel
-                            titulo: "Idioma do jogo"
+                            titulo: qsTr("Idioma do jogo")
                             model: edicao.opcoesDeIdioma
                             currentIndex: edicao.idiomaProprioIndice
                             onEscolhido: indice => edicao.idiomaProprioIndice = indice
@@ -593,9 +593,9 @@ MolduraDoDialogo {
                             objectName: "campoDoNomeProprio"
                             aparece: edicao.iniVisivel
                             erro: !edicao.nomeProprioValido
-                            titulo: "Nome do jogador"
-                            exemplo: "Padrão do Kyron"
-                            subtitulo: erro ? "Use até 32 caracteres, sem acentos nem símbolos especiais." : "Até 32 caracteres, sem acentos."
+                            titulo: qsTr("Nome do jogador")
+                            exemplo: qsTr("Padrão do Kyron")
+                            subtitulo: erro ? qsTr("Use até 32 caracteres, sem acentos nem símbolos especiais.") : qsTr("Até 32 caracteres, sem acentos.")
                             text: edicao.nomeProprio
                             onEditado: edicao.nomeProprio = text
                         }

@@ -39,7 +39,7 @@ from typing import Callable, Optional
 import requests
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.saves import backup_de_saves
 from kyron.utils.thread_principal import na_thread_principal
 
@@ -109,14 +109,18 @@ def is_newer(version: str, current: str) -> bool:
 
 
 def notes_to_markup(notes: str) -> str:
-    """Converte o Markdown das notas da release para o ``Text.RichText`` do Qt (só ``## título``, ``**negrito**``, crases e ``- ``). A seção ``## Instalação`` é cortada: manda baixar da página do GitHub, o que no app não faz sentido."""
+    """Converte o Markdown das notas da release para o ``Text.RichText`` do Qt (só ``## título``, ``**negrito**``, crases e ``- ``). A seção ``## Instalação`` é cortada: manda baixar da página do GitHub, o que no app não faz sentido. Notas em duas línguas (inglês, ``---``, português) mostram só a do app."""
     # shortcut: negrito e crase cruzados ("`a **b` c**") geram tags mal aninhadas que o Qt engole; trocar por um parser se as notas deixarem de ser escritas à mão.
     lines: list[str] = []
     skipping = False
-    for raw in notes.replace("\r\n", "\n").split("\n"):
+    notes = notes.replace("\r\n", "\n")
+    if "\n---\n" in notes:
+        ingles, portugues = notes.split("\n---\n", 1)
+        notes = ingles if idioma.atual() == "en" else portugues
+    for raw in notes.split("\n"):
         if raw.startswith("## "):
             title = raw[3:].strip()
-            skipping = title == "Instalação"
+            skipping = title in ("Instalação", "Installation")
             if not skipping:
                 lines.append(f"<b>{html.escape(title, quote=False)}</b>")
             continue
@@ -278,10 +282,10 @@ class AppUpdater(QObject):
         """Checagem pedida pelo botão das Preferências: toda resposta chega à pessoa (versão nova vira a pergunta e
         ``responder(None)``; o resto vira ``responder(texto)``). Sempre na thread principal, uma vez."""
         if installed_root() is None:
-            responder("A busca de atualizações só funciona no aplicativo instalado.")
+            responder(_("A busca de atualizações só funciona no aplicativo instalado."))
             return
         if self._buscando:
-            responder("A busca de atualizações já está em andamento.")
+            responder(_("A busca de atualizações já está em andamento."))
             return
         self._definir_busca(True)
 
@@ -293,15 +297,14 @@ class AppUpdater(QObject):
                 na_thread_principal(
                     self._responder_busca,
                     responder,
-                    "Não foi possível buscar atualizações. Verifique a conexão "
-                    "com a internet.",
+                    _("Não foi possível buscar atualizações. Verifique a conexão com a internet."),
                 )
                 return
             if release is None or not is_newer(release.version, shared.VERSION):
                 na_thread_principal(
                     self._responder_busca,
                     responder,
-                    "O Kyron já está na versão mais recente.",
+                    _("O Kyron já está na versão mais recente."),
                 )
                 return
             na_thread_principal(self._perguntar_agora, release, responder)
@@ -407,8 +410,10 @@ class AppUpdater(QObject):
         # Pedida pelo botão, a pergunta não espera em silêncio: a pessoa precisa de uma resposta agora.
         if self._ocupado():
             responder(
-                "Versão {} disponível. Conclua o jogo, o backup ou a restauração "
-                "dos saves em andamento para atualizar.".format(release.version)
+                _(
+                    "Versão {} disponível. Conclua o jogo, o backup ou a restauração "
+                    "dos saves em andamento para atualizar."
+                ).format(release.version)
             )
             return
         self._ask(release)
@@ -450,13 +455,13 @@ class AppUpdater(QObject):
             return
 
         if target is None:
-            message = "Não foi possível baixar a atualização"
+            message = _("Não foi possível baixar a atualização")
         else:
             try:
                 _abrir_instalador(target)
             except OSError as error:
                 logging.warning("Não foi possível abrir o instalador: %s", error)
-                message = "Não foi possível abrir o instalador"
+                message = _("Não foi possível abrir o instalador")
             else:
                 # O instalador precisa do app fechado para trocar os arquivos (o [Run] do .iss o reabre); um segundo resultado não sai de novo.
                 self._stopped = True

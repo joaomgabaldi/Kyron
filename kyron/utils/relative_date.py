@@ -20,31 +20,7 @@
 from datetime import datetime
 from typing import Any
 
-# Nomes em pt-BR porque o locale do Windows daria inglês. weekday() é 0=segunda; mês é 1=janeiro.
-WEEKDAYS = (
-    "segunda-feira",
-    "terça-feira",
-    "quarta-feira",
-    "quinta-feira",
-    "sexta-feira",
-    "sábado",
-    "domingo",
-)
-MONTHS = (
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-)
-
+from kyron.idioma import nome_do_dia, nome_do_mes
 
 def relative_date(timestamp: int) -> Any:  # pylint: disable=too-many-return-statements
     today = datetime.today()
@@ -58,7 +34,7 @@ def relative_date(timestamp: int) -> Any:  # pylint: disable=too-many-return-sta
     if days_no == 1:
         return _("ontem")
     if days_no <= (day_of_week := today.weekday()):
-        return WEEKDAYS[date.weekday()]
+        return nome_do_dia(date.weekday())
     if days_no <= day_of_week + 7:
         return _("semana passada")
     # Mês e ano pelo calendário, não por 30 dias fixos (31/08 lido em 18/09 saía "este mês").
@@ -68,14 +44,13 @@ def relative_date(timestamp: int) -> Any:  # pylint: disable=too-many-return-sta
     if months_no == 1:
         return _("mês passado")
     if date.year == today.year:
-        return MONTHS[date.month - 1]
+        return nome_do_mes(date.month)
     if date.year == today.year - 1:
         return _("ano passado")
     return str(date.year)
 
 
 if __name__ == "__main__":
-    assert WEEKDAYS[0] == "segunda-feira" and WEEKDAYS[6] == "domingo"
-    assert MONTHS[0] == "janeiro" and MONTHS[11] == "dezembro"
-    assert len(WEEKDAYS) == 7 and len(MONTHS) == 12
+    assert nome_do_dia(0) == "segunda-feira" and nome_do_dia(6) == "domingo"
+    assert nome_do_mes(1) == "janeiro" and nome_do_mes(12) == "dezembro"
     print("ok")

@@ -14,12 +14,12 @@ MenuDoTema {
 
     ItemDoMenu {
         objectName: "itemEditar"
-        text: "Editar"
+        text: qsTr("Editar")
         onTriggered: menu.editar(menu.jogoId)
     }
     ItemDoMenu {
         objectName: "itemRemover"
-        text: "Remover"
+        text: qsTr("Remover")
         onTriggered: if (menu.modelo) menu.modelo.remover(menu.jogoId)
     }
 
@@ -34,7 +34,7 @@ MenuDoTema {
         objectName: "itemRestaurarSave"
         visible: menu.temSave
         height: menu.temSave ? implicitHeight : 0
-        text: "Restaurar save"
+        text: qsTr("Restaurar save")
         onTriggered: saves.abrir(menu.jogoId)
     }
 }

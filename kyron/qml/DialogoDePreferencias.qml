@@ -10,16 +10,16 @@ MolduraDoDialogo {
     objectName: "dialogoDePreferencias"
 
     readonly property var secoes: [
-        { id: "geral", titulo: "Geral", subtitulo: "Comportamento do aplicativo ao jogar", icone: "preferences-system" },
-        { id: "controle", titulo: "Controle", subtitulo: "Navegação com controle e Big Picture", icone: "input-gaming" },
-        { id: "monitores", titulo: "Monitores", subtitulo: "Segundo monitor e papel de parede", icone: "video-joined-displays" },
-        { id: "iluminacao", titulo: "Iluminação", subtitulo: "Iluminação inteligente da Tuya", icone: "display-brightness" },
-        { id: "importacao", titulo: "Importação", subtitulo: "Como os jogos entram na biblioteca", icone: "folder-download" },
-        { id: "metadados", titulo: "Metadados e capas", subtitulo: "Informações e imagens dos jogos", icone: "image-x-generic" },
-        { id: "conquistas", titulo: "Conquistas", subtitulo: "Exibição e aviso durante o jogo", icone: "trofeu" },
-        { id: "contas", titulo: "Contas", subtitulo: "Lojas conectadas ao Kyron", icone: "avatar-default" },
-        { id: "backup", titulo: "Backup", subtitulo: "Cópia da biblioteca e dos saves", icone: "drive-harddisk" },
-        { id: "aplicativo", titulo: "Aplicativo", subtitulo: "Atualizações e redefinição", icone: "software-update-available" }
+        { id: "geral", titulo: qsTr("Geral"), subtitulo: qsTr("Comportamento do aplicativo ao jogar"), icone: "preferences-system" },
+        { id: "controle", titulo: qsTr("Controle"), subtitulo: qsTr("Navegação com controle e Big Picture"), icone: "input-gaming" },
+        { id: "monitores", titulo: qsTr("Monitores"), subtitulo: qsTr("Segundo monitor e papel de parede"), icone: "video-joined-displays" },
+        { id: "iluminacao", titulo: qsTr("Iluminação"), subtitulo: qsTr("Iluminação inteligente da Tuya"), icone: "display-brightness" },
+        { id: "importacao", titulo: qsTr("Importação"), subtitulo: qsTr("Como os jogos entram na biblioteca"), icone: "folder-download" },
+        { id: "metadados", titulo: qsTr("Metadados e capas"), subtitulo: qsTr("Informações e imagens dos jogos"), icone: "image-x-generic" },
+        { id: "conquistas", titulo: qsTr("Conquistas"), subtitulo: qsTr("Exibição e aviso durante o jogo"), icone: "trofeu" },
+        { id: "contas", titulo: qsTr("Contas"), subtitulo: qsTr("Lojas conectadas ao Kyron"), icone: "avatar-default" },
+        { id: "backup", titulo: qsTr("Backup"), subtitulo: qsTr("Cópia da biblioteca e dos saves"), icone: "drive-harddisk" },
+        { id: "aplicativo", titulo: qsTr("Aplicativo"), subtitulo: qsTr("Atualizações e redefinição"), icone: "software-update-available" }
     ]
     readonly property var rotulosDasSecoes: secoes.map(a => a.titulo)
     property string secao: "geral"
@@ -35,7 +35,7 @@ MolduraDoDialogo {
     aberto: preferencias.aberto
     largura: 860
     altura: 2000  // sem teto próprio: a janela limita
-    nomeAcessivel: "Preferências"
+    nomeAcessivel: qsTr("Preferências")
     onFecharPedido: preferencias.fechar()
 
     // Cada seção abre no topo; `abrirResultado` foca a linha depois (callLater), e aí a rolagem a acompanha.
@@ -52,6 +52,7 @@ MolduraDoDialogo {
         focoInicial = cabecalho.botaoFechar
     } else {
         confirmacaoDosMetadados.aberto = false
+        confirmacaoDoIdioma.aberto = false
         filtro = ""
     }
 
@@ -173,6 +174,7 @@ MolduraDoDialogo {
         Layout.fillHeight: true
         enabled: preferencias.brilhoPorDispositivo === null && preferencias.configuracaoDasFitas === null
             && preferencias.calibracao === null && !loginEpic.aberto && !loginEa.aberto && !confirmacaoDosMetadados.aberto
+            && !confirmacaoDoIdioma.aberto
 
         Keys.onPressed: event => {
             if (event.text === "" || event.text.charCodeAt(0) < 32 || event.text.charCodeAt(0) === 127) return
@@ -234,7 +236,7 @@ MolduraDoDialogo {
                                     objectName: "tituloDaSecao"
                                     width: parent.width
                                     elide: Text.ElideRight
-                                    text: dialogo.buscando ? "Resultados da busca" : dialogo.secaoAtual.titulo
+                                    text: dialogo.buscando ? qsTr("Resultados da busca") : dialogo.secaoAtual.titulo
                                     textFormat: Text.PlainText
                                     color: Tema.texto
                                     font { family: Tema.fonte; pixelSize: Tema.corpo + 2; weight: Tema.pesoForte }
@@ -320,8 +322,8 @@ MolduraDoDialogo {
                         height: Math.max(rolagem.height, implicitHeight)
                         visible: dialogo.buscando && dialogo.resultados.length === 0
                         icone: "edit-find"
-                        titulo: "Nenhum resultado encontrado"
-                        descricao: "Tente uma busca diferente."
+                        titulo: qsTr("Nenhum resultado encontrado")
+                        descricao: qsTr("Tente uma busca diferente.")
                     }
                 }
             }
@@ -339,13 +341,25 @@ MolduraDoDialogo {
         DialogoDeConfirmacao {
             id: confirmacaoDosMetadados
             objectName: "dialogoDosMetadados"
-            titulo: "Atualizar metadados"
-            rotuloConfirmar: "Buscar o que falta"
-            rotuloAlternativo: "Buscar tudo"
+            titulo: qsTr("Atualizar metadados")
+            rotuloConfirmar: qsTr("Buscar o que falta")
+            rotuloAlternativo: qsTr("Buscar tudo")
             respostaInicial: "confirmar"
             onConfirmado: preferencias.biblioteca.buscarMetadados(true)
             onAlternativo: preferencias.biblioteca.buscarMetadados(false)
             onCancelado: preferencias.biblioteca.descartarPergunta()
+            onRetornoPerdido: dialogo.focarInicial()
+        }
+        DialogoDeConfirmacao {
+            id: confirmacaoDoIdioma
+            objectName: "dialogoDoReinicio"
+            titulo: qsTr("Reiniciar o Kyron")
+            corpo: qsTr("O novo idioma será aplicado após reiniciar o aplicativo.")
+            rotuloConfirmar: qsTr("Reiniciar agora")
+            rotuloCancelar: qsTr("Depois")
+            sugerido: true
+            respostaInicial: "confirmar"
+            onConfirmado: preferencias.reiniciar()
             onRetornoPerdido: dialogo.focarInicial()
         }
         BrilhoPorDispositivo { onRetornoPerdido: dialogo.focarInicial() }
@@ -363,6 +377,11 @@ MolduraDoDialogo {
             login: preferencias.contas ? preferencias.contas.loginEa : null
             onRetornoPerdido: dialogo.focarInicial()
         }
+    }
+
+    Connections {
+        target: preferencias
+        function onReinicioPedido() { confirmacaoDoIdioma.abrir() }
     }
 
     Connections {

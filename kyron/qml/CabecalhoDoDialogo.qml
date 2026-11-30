@@ -62,7 +62,7 @@ Item {
         height: 34
         focusPolicy: Qt.StrongFocus
         Accessible.role: Accessible.Button
-        Accessible.name: "Fechar"
+        Accessible.name: qsTr("Fechar")
         Accessible.onPressAction: cabecalho.fechar()
         Keys.onReturnPressed: cabecalho.fechar()
         Keys.onEnterPressed: cabecalho.fechar()

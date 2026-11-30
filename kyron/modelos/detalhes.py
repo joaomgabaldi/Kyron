@@ -29,7 +29,7 @@ from kyron.utils.format_playtime import format_playtime, format_size
 from kyron.utils.hltb import format_hltb_time
 from kyron.utils.open_uri import abrir_url
 from kyron.utils.relative_date import relative_date
-from kyron.utils.steam import format_release_date
+from kyron.utils.steam import exibir_data_de_lancamento, format_release_date
 from kyron.utils.thread_principal import na_thread_principal
 
 _COLUNAS_HLTB = (_("História"), _("Extras"), _("Completista"))
@@ -47,7 +47,7 @@ _BUSCAS = {
 
 
 def data_de_lancamento(jogo: Jogo) -> str:
-    data = format_release_date(jogo.release_date)
+    data = exibir_data_de_lancamento(format_release_date(jogo.release_date))
     return _("Data de lançamento: {}").format(data) if data else ""
 
 

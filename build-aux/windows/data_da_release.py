@@ -10,7 +10,7 @@ A versão vem de ``kyron/shared.py: VERSION`` e as novidades já estão
 escritas na <release> do topo; aqui só muda a data.
 
 Quando a versão já saiu como final, ``--abrir-patch`` sobe o PATCH na VERSION e abre
-uma <release> vazia no topo; o atualizador de versões a preenche. ``--tem-itens``
+uma <release> sem itens no topo; o atualizador de versões a preenche. ``--tem-itens``
 diz (código de saída 0) se a <release> do topo tem algum item.
 
 Uso: python data_da_release.py <metainfo.xml.in> <versão> <AAAA-MM-DD>
@@ -58,13 +58,17 @@ def proxima_patch(versao: str) -> str:
 
 
 def abrir_proxima(texto: str, versao: str, data: str) -> str:
-    """Uma <release> vazia da `versao`, com a data, acima da do topo, no mesmo recuo e fim de linha."""
+    """Uma <release> da `versao`, com a data e as listas vazias em português e em inglês, acima da do topo, no
+    mesmo recuo e fim de linha."""
     topo = TOPO.search(texto)
     if not topo:
         raise SystemExit("Não há <release> no metainfo.")
     quebra = "\r\n" if "\r\n" in texto else "\n"
     recuo = topo.group(1)
-    nova = f'{recuo}<release version="{versao}" date="{data}">{quebra}{recuo}</release>{quebra}'
+    listas = "".join(
+        f"{recuo}  {abertura}{quebra}{recuo}    <ul>{quebra}{recuo}    </ul>{quebra}{recuo}  </description>{quebra}"
+        for abertura in ('<description translate="no">', '<description xml:lang="en">'))
+    nova = f'{recuo}<release version="{versao}" date="{data}">{quebra}{listas}{recuo}</release>{quebra}'
     return texto[: topo.start()] + nova + texto[topo.start() :]
 
 

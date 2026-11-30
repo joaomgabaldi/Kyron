@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 import requests
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.conquistas import catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.contas import Leitura
@@ -32,7 +32,6 @@ from kyron.utils.gravar_atomico import gravar_atomico
 from kyron.utils.rate_limiter import RateLimiter
 
 PREFIXO = "EPIC:"
-LOCALE = "pt-BR"
 _LOJA = "https://store.epicgames.com/graphql"
 _BIBLIOTECA = "https://library-service.live.use1a.on.epicgames.com/library/api/public/items"
 _CATALOGO = ("Achievement", "9284d2fe200e351d1496feda728db23bb52bfd379b236fc3ceca746c1f1b33f2")
@@ -203,7 +202,7 @@ def _info(item: Any) -> Optional[ConquistaInfo]:
 
 def _catalogo(ns: str) -> Optional[tuple[str, list[ConquistaInfo]]]:
     """``(productId, conquistas)``; ``("", [])`` = jogo sem conquistas. Sem login."""
-    dados = _consulta(_CATALOGO, {"sandboxId": ns, "locale": LOCALE})
+    dados = _consulta(_CATALOGO, {"sandboxId": ns, "locale": idioma.para_loja("epic")})
     registro = _caminho(dados, "Achievement", "productAchievementsRecordBySandbox")
     if not isinstance(registro, dict):
         if dados is not None:

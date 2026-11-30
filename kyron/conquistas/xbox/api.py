@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 
 import requests
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.conquistas import arquivos, catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.contas import Leitura
@@ -31,7 +31,6 @@ from kyron.utils.rate_limiter import RateLimiter
 # O contrato 4: as mesmas chaves do contrato 2, mais a raridade.
 CONTRATO = "4"
 PREFIXO = "XBOX:"
-_IDIOMAS = "pt-BR, pt;q=0.9, en-US;q=0.8"
 _CONQUISTAS = "https://achievements.xboxlive.com/users/xuid({xuid})/achievements"
 _TITULOS = "https://titlehub.xboxlive.com/titles/batch/decoration/detail"
 _PAGINAS = 10
@@ -82,7 +81,7 @@ def _pedir(metodo: str, url: str, contrato: str, aut: tuple[str, str], kwargs: d
     cabecalhos = {
         "Authorization": f"XBL3.0 x={uhs};{xsts}",
         "x-xbl-contract-version": contrato,
-        "Accept-Language": _IDIOMAS,
+        "Accept-Language": idioma.para_loja("xbox"),
         "Accept": "application/json",
     }
     try:

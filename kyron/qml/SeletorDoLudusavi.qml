@@ -11,8 +11,8 @@ SeletorBase {
     aberto: seletor.aberto
     largura: 480
     altura: 560
-    titulo: "Jogo no Ludusavi"
-    placeholder: "Buscar jogo"
+    titulo: qsTr("Jogo no Ludusavi")
+    placeholder: qsTr("Buscar jogo")
     larguraDoCampo: 10000
     margemDoCampo: 12
     onFecharPedido: seletor.fechar()
@@ -48,7 +48,7 @@ SeletorBase {
             LinhaDeAcao {
                 id: nenhum
                 objectName: seletorDoLudusavi.objectName + "Nenhum"
-                titulo: "Nenhum (desliga o backup)"
+                titulo: qsTr("Nenhum (desliga o backup)")
                 Keys.onUpPressed: seletorDoLudusavi.campo.forceActiveFocus(Qt.BacktabFocusReason)
                 Keys.onDownPressed: seletorDoLudusavi.moverFoco(0)
                 onAcionada: seletorDoLudusavi.seletor.escolherNenhum()

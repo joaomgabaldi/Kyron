@@ -9,8 +9,8 @@ MolduraDoDialogo {
     property string titulo
     property string prefixoDosObjetos: objectName
     property bool comBusca: true
-    property string placeholder: "Buscar jogo…"
-    property string nomeDaBusca: "Buscar jogo"
+    property string placeholder: qsTr("Buscar jogo…")
+    property string nomeDaBusca: qsTr("Buscar jogo")
     // Largura máxima de 450; Ludusavi e Zerados não têm limite e usam margens de 12.
     property real larguraDoCampo: 450
     property real margemDoCampo: 6

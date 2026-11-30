@@ -117,6 +117,7 @@ PERSISTED_ATTRS = (
     "appid_manual",
     "idiomas_steam",
     "aviso_dos_inis_ligado",
+    "steam_idioma",
 )
 
 _KNOWN_KEYS = frozenset(PERSISTED_ATTRS)
@@ -186,6 +187,8 @@ class Jogo(QObject):
     description: Optional[str] = None
     # STEAM_METADATA_VERSION da última busca, ou 0 se o jogo é anterior à marca; o "só o que falta" lê isto, pois campos vazios podem ser legítimos.
     steam_checked: int = 0
+    # O idioma do app na última busca da Steam ("pt-BR" ou "en"); "" é "pt-BR": tudo o que existe antes do campo veio em português.
+    steam_idioma: str = ""
     # AppID da Steam de onde vêm os metadados; reusado nas atualizações (resolver pelo nome repetiria uma busca cujo primeiro resultado costuma ser o jogo errado).
     steam_appid: Optional[str] = None
     # Estimativas do HowLongToBeat em segundos. None é "ainda não buscado ou ninguém enviou", por isso sem default 0.

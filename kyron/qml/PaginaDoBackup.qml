@@ -29,7 +29,7 @@ Column {
         visible: false  // sem isto o `Column` soma um espaço vazio por Loader
         sourceComponent: FileDialog {
             fileMode: FileDialog.SaveFile
-            nameFilters: ["Backup do Kyron (*.zip)"]
+            nameFilters: [qsTr("Backup do Kyron (*.zip)")]
             selectedFile: pagina.sugestaoDoBackup()
             onAccepted: preferencias.backup.exportar(selectedFile)
         }
@@ -41,7 +41,7 @@ Column {
         visible: false  // sem isto o `Column` soma um espaço vazio por Loader
         sourceComponent: FileDialog {
             fileMode: FileDialog.OpenFile
-            nameFilters: ["Backup do Kyron (*.zip)"]
+            nameFilters: [qsTr("Backup do Kyron (*.zip)")]
             onAccepted: preferencias.backup.importar(selectedFile)
         }
         onLoaded: item.open()
@@ -58,48 +58,48 @@ Column {
 
     GrupoDePreferencias {
         objectName: "grupoDaBibliotecaNoBackup"
-        titulo: "Biblioteca"
+        titulo: qsTr("Biblioteca")
         separada: true
         descricao: pagina.saves
-            ? "Salve em um arquivo .zip a biblioteca completa, as cópias dos saves dos jogos e todas as configurações. A restauração substitui a biblioteca, as configurações e as cópias dos saves pelas do backup. Para devolver os saves aos jogos, use “Restaurar saves de todos os jogos”."
-            : "Salve em um arquivo .zip a biblioteca completa e todas as configurações. A restauração substitui a biblioteca e as configurações atuais pelas do backup."
+            ? qsTr("Salve em um arquivo .zip a biblioteca completa, as cópias dos saves dos jogos e todas as configurações. A restauração substitui a biblioteca, as configurações e as cópias dos saves pelas do backup. Para devolver os saves aos jogos, use “Restaurar saves de todos os jogos”.")
+            : qsTr("Salve em um arquivo .zip a biblioteca completa e todas as configurações. A restauração substitui a biblioteca e as configurações atuais pelas do backup.")
 
         LinhaDeBotao {
             buscavel: true
             objectName: "linhaExportarBackup"
-            titulo: "Exportar para arquivo"
+            titulo: qsTr("Exportar para arquivo")
             onAcionada: pagina.abrirSalvar()
         }
         LinhaDeBotao {
             buscavel: true
             objectName: "linhaImportarBackup"
-            titulo: "Importar de arquivo"
+            titulo: qsTr("Importar de arquivo")
             onAcionada: pagina.abrir(cargaDoAbrir)
         }
     }
 
     GrupoDePreferencias {
         objectName: "grupoSaves"
-        titulo: "Saves"
+        titulo: qsTr("Saves")
 
         LinhaDeBotoes {
             buscavel: true
             aparece: pagina.saves
             objectName: "linhaPastaDosSaves"
-            titulo: "Pasta dos saves"
+            titulo: qsTr("Pasta dos saves")
             subtitulo: preferencias.backup.pastaDosSaves
             quebraDoSubtitulo: Text.WrapAnywhere
             enabled: !preferencias.backup.trocandoPasta
 
             Botao {
                 objectName: "linhaPastaDosSavesBotaoSecundario"
-                text: "Usar a padrão"
+                text: qsTr("Usar a padrão")
                 enabled: !preferencias.backup.pastaPadrao
                 onClicked: preferencias.backup.usarPastaPadrao()
             }
             Botao {
                 objectName: "linhaPastaDosSavesBotao"
-                text: "Escolher"
+                text: qsTr("Escolher")
                 onClicked: pagina.abrir(cargaDaPasta)
             }
         }
@@ -107,7 +107,7 @@ Column {
             buscavel: true
             aparece: pagina.saves
             objectName: "linhaRestaurarSaves"
-            titulo: "Restaurar saves de todos os jogos"
+            titulo: qsTr("Restaurar saves de todos os jogos")
             onAcionada: preferencias.backup.restaurarTodos()
         }
     }

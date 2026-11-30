@@ -99,7 +99,7 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 estilo: "sugestao"
                 pilula: true
-                text: "Já terminei de jogar"
+                text: qsTr("Já terminei de jogar")
                 onClicked: sessao.terminar()
             }
 
@@ -110,8 +110,8 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 estilo: "plano"
                 corDoTexto: "white"
-                text: "Onde eu parei"
-                dica: "Anotar onde você parou neste jogo"
+                text: qsTr("Onde eu parei")
+                dica: qsTr("Anotar onde você parou neste jogo")
                 dicaAtiva: hovered
                 dicaSomeAoClicar: false
                 checked: balao.opened

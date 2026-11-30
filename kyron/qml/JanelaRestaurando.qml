@@ -10,7 +10,7 @@ Window {
     readonly property QtObject agente: carga.item
     readonly property real alturaPedida: barra.altura + conteudo.implicitHeight
 
-    title: "Kyron"
+    title: qsTr("Kyron")
     width: 420
     minimumWidth: width
     maximumWidth: width
@@ -51,7 +51,7 @@ Window {
         visible: !raiz.semAgente
         janela: raiz
         agente: raiz.agente
-        titulo: "Kyron"
+        titulo: qsTr("Kyron")
         comMaximizar: false
         comFechar: false
     }
@@ -68,7 +68,7 @@ Window {
         Text {
             objectName: "tituloDaRestauracao"
             width: parent.width
-            text: "Restaurando o backup"
+            text: qsTr("Restaurando o backup")
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -78,7 +78,7 @@ Window {
         Text {
             objectName: "textoDaRestauracao"
             width: parent.width
-            text: "O aplicativo será aberto quando a restauração terminar."
+            text: qsTr("O aplicativo será aberto quando a restauração terminar.")
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -102,7 +102,7 @@ Window {
                 objectName: "barraDaRestauracao"
                 width: parent.width
                 value: restaurando.fracao
-                Accessible.name: "Restaurando o backup"
+                Accessible.name: qsTr("Restaurando o backup")
             }
         }
     }

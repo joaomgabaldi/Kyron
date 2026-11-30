@@ -29,7 +29,7 @@ from kyron.utils.ligacao_zerado import ligar_zerado
 from kyron.utils.process_monitor import install_dir_from_command
 from kyron.utils.run_executable import aumid_from_command
 from kyron.utils.save_cover import _temporario, composite_cover, convert_cover, save_cover  # noqa: PLC2701
-from kyron.utils.steam import STEAM_METADATA_VERSION, format_release_date
+from kyron.utils.steam import STEAM_METADATA_VERSION, exibir_data_de_lancamento, format_release_date
 from kyron.utils.thread_principal import na_thread_principal
 
 # Os valores gravados do seletor de status: "" ("Sem status") e as chaves de STATUS_LABELS.
@@ -99,7 +99,7 @@ class Formulario:
             nome=jogo.name,
             desenvolvedora=jogo.developer or "",
             publicadora=jogo.publisher or "",
-            lancamento=jogo.release_date or "",
+            lancamento=exibir_data_de_lancamento(jogo.release_date) or "",
             genero=jogo.genre or "",
             # Um valor que ninguém reconhece (arquivo editado à mão) abre como "não informado" / "Sem status".
             controle=jogo.controller_support if jogo.controller_support in CONTROLLER_VALUES else None,
@@ -393,7 +393,7 @@ def aplicar(form: Formulario, jogo: Optional[Jogo], appid_inicial: str) -> Resul
     jogo.controller_support = form.controle
     jogo.definir_status(form.status)
     jogo.rating = form.nota
-    for chave in ("metacritic", "gamepad_recommended", "description", "steam_review"):
+    for chave in ("metacritic", "gamepad_recommended", "description", "steam_review", "steam_idioma"):
         if buscado.get(chave) is not None:
             setattr(jogo, chave, buscado[chave])
 

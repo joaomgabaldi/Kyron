@@ -4,8 +4,8 @@ import QtQuick
 DialogoDeAlerta {
     id: dialogo
 
-    property string rotuloConfirmar: "Confirmar"
-    property string rotuloCancelar: "Cancelar"
+    property string rotuloConfirmar: qsTr("Confirmar")
+    property string rotuloCancelar: qsTr("Cancelar")
     property string rotuloAlternativo: ""
     property bool destrutivo: false
     property bool sugerido: false

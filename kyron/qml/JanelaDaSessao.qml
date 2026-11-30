@@ -67,7 +67,7 @@ Window {
         focus: true
         estilo: "sugestao"
         pilula: true
-        text: "Já terminei de jogar"
+        text: qsTr("Já terminei de jogar")
         onClicked: sessao.janelaManualFechada()
     }
 

@@ -79,7 +79,7 @@ Item {
         running: visible
         implicitWidth: 32
         implicitHeight: 32
-        Accessible.name: "Carregando"
+        Accessible.name: qsTr("Carregando")
     }
 
     EstadoVazio {
@@ -88,9 +88,9 @@ Item {
         anchors.fill: parent
         visible: novidades.estado === "vazio"
         icone: "novidades"
-        titulo: "Sem novidades"
-        descricao: "Não foi possível carregar as novidades."
-        rotuloDoBotao: "Tentar novamente"
+        titulo: qsTr("Sem novidades")
+        descricao: qsTr("Não foi possível carregar as novidades.")
+        rotuloDoBotao: qsTr("Tentar novamente")
         onBotaoClicado: novidades.atualizar()
     }
 
@@ -259,7 +259,7 @@ Item {
                         anchors.fill: parent
                         focusPolicy: Qt.StrongFocus
                         hoverEnabled: true
-                        text: "Abrir no navegador"
+                        text: qsTr("Abrir no navegador")
                         Accessible.name: text
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()
@@ -271,7 +271,7 @@ Item {
                     }
                     Text {
                         anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter; verticalCenterOffset: 0.5 }
-                        text: "Abrir no navegador"
+                        text: qsTr("Abrir no navegador")
                         textFormat: Text.PlainText
                         color: Tema.texto
                         font { family: Tema.fonte; pixelSize: Tema.corpo }

@@ -50,6 +50,7 @@ _GAME_FIELD_TYPES: dict[str, Any] = {
             "genre",
             "controller_support",
             "description",
+            "steam_idioma",
             "steam_appid",
             "shortcut_path",
             "process_executable",

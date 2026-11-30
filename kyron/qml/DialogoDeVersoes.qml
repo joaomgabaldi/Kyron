@@ -8,7 +8,7 @@ ModalDaRestauracao {
     objectName: "dialogoDeVersoes"
 
     aberto: saves.aberto
-    titulo: "Restaurar save"
+    titulo: qsTr("Restaurar save")
     largura: 420
     inicial: botaoFechar
     onSaiu: saves.fechar()

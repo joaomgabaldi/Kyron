@@ -11,8 +11,8 @@ SeletorBase {
     aberto: seletor.aberto
     largura: 560
     altura: 520
-    titulo: "Escolher jogo na Steam"
-    placeholder: "Buscar jogo…"
+    titulo: qsTr("Escolher jogo na Steam")
+    placeholder: qsTr("Buscar jogo…")
     rolado: lista.contentY > 0
     onFecharPedido: seletor.fechar()
     onBuscaEditada: texto => seletor.busca = texto
@@ -88,10 +88,10 @@ SeletorBase {
                             required property string ano
                             objectName: seletorDaSteam.objectName + "Linha" + index
                             titulo: nome
-                            subtitulo: "ID na Steam: " + appid + (ano !== "" ? " (" + ano + ")" : "")
+                            subtitulo: ano !== "" ? qsTr("ID na Steam: %1 (%2)").arg(appid).arg(ano) : qsTr("ID na Steam: %1").arg(appid)
                             icone: "go-next"
                             dica: ""
-                            Accessible.description: "ID na Steam: " + appid
+                            Accessible.description: qsTr("ID na Steam: %1").arg(appid)
                             Keys.onDownPressed: seletorDaSteam.moverFoco(index + 1)
                             Keys.onUpPressed: seletorDaSteam.moverFoco(index - 1)
                             onAcionada: seletorDaSteam.seletor.escolher(index)

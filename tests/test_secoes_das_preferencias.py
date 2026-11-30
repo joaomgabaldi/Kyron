@@ -19,7 +19,7 @@ DISTRIBUICAO = {
         "Minimizar ao iniciar um jogo",
         "Contar horas de jogo", "Tempo de espera ao fechar o jogo",
         "Nome do jogador", "Idioma dos jogos",
-        "Mostrar o botão Novidades", "Reproduzir capas animadas automaticamente",
+        "Idioma", "Mostrar o botão Novidades", "Reproduzir capas animadas automaticamente",
     ],
     "controle": [
         "Usar controle Xbox", "Vibração",
@@ -140,7 +140,7 @@ def test_contador_bate_com_as_linhas_e_acompanha_saves(app, monkeypatch):  # noq
     monkeypatch.setattr(backup_de_saves, "disponivel", lambda: False)
     _abrir(app)
     assert app.achar("contadorDaSecao-importacao").property("text") == "3"
-    assert app.achar("contadorDaSecao-geral").property("text") == "7"
+    assert app.achar("contadorDaSecao-geral").property("text") == "8"
     assert app.achar("contadorDaSecao-backup").property("text") == "2"
     # Sem reabrir: os saves aparecem e o contador do Backup sobe.
     monkeypatch.setattr(backup_de_saves, "disponivel", lambda: True)

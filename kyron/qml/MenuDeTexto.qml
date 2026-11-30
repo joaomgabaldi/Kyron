@@ -15,26 +15,26 @@ MenuDoTema {
 
     ItemDoMenu {
         objectName: "recortar"
-        text: "Recortar"
+        text: qsTr("Recortar")
         enabled: menu._editavel && menu._temSelecao && !menu._oculto
         onTriggered: menu.campo.cut()
     }
     ItemDoMenu {
         objectName: "copiar"
-        text: "Copiar"
+        text: qsTr("Copiar")
         enabled: menu._temSelecao && !menu._oculto
         onTriggered: menu.campo.copy()
     }
     ItemDoMenu {
         objectName: "colar"
-        text: "Colar"
+        text: qsTr("Colar")
         enabled: menu._editavel && menu.campo.canPaste
         onTriggered: menu.campo.paste()
     }
     SeparadorDoMenu {}
     ItemDoMenu {
         objectName: "selecionarTudo"
-        text: "Selecionar tudo"
+        text: qsTr("Selecionar tudo")
         enabled: menu.campo.text !== ""
         onTriggered: menu.campo.selectAll()
     }
