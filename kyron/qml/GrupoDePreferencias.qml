@@ -73,5 +73,8 @@ Column {
     GrupoDeLinhas {
         id: caixa
         width: parent.width
+        // Quem some é o grupo, pela contagem acima. Escondida, a caixa não refaz a altura e ficava presa em zero quando as
+        // linhas só apareciam depois (o grupo Saves, antes de o Ludusavi ser lido).
+        visible: true
     }
 }

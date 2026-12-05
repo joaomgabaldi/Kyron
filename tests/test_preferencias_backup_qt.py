@@ -243,6 +243,42 @@ GrupoDePreferencias {
         grupo.deleteLater()
 
 
+def test_linhas_que_comecam_escondidas_aparecem_na_janela(app_qt):
+    """O grupo Saves abre sem linhas e só as ganha quando o Ludusavi é lido; a caixa não pode ficar presa com altura zero."""
+    motor = QQmlEngine()
+    from kyron.modelos.provedor_de_icones import ProvedorDeIcones  # noqa: PLC0415
+    motor.addImageProvider("icone", ProvedorDeIcones())
+    componente = QQmlComponent(motor)
+    componente.setData(
+        b"""import QtQuick
+Window {
+    width: 500; height: 400; visible: true
+    property bool liga: false
+    GrupoDePreferencias {
+        objectName: "grupo"; width: 400; titulo: "Teste"
+        LinhaDeBotao { objectName: "a"; buscavel: true; aparece: liga; titulo: "A" }
+    }
+}""",
+        QUrl.fromLocalFile(str(QML / "ProvaDoGrupo.qml")),
+    )
+    janela = componente.create()
+    assert janela is not None, componente.errorString()
+    try:
+        _girar()
+        janela.setProperty("liga", True)
+        _girar()
+        linha = _achar(janela.contentItem(), "a")
+        assert linha.isVisible() and linha.height() > 0
+    finally:
+        janela.deleteLater()
+
+
+def _girar(ms=200):
+    laco = QEventLoop()
+    QTimer.singleShot(ms, laco.quit)
+    laco.exec()
+
+
 def test_pasta_padrao_apaga_usar_a_padrao(montar, monkeypatch, flush_idle):
     p, pagina = montar()
     linha = pagina.achar("linhaPastaDosSaves")
