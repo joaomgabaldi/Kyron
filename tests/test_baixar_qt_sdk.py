@@ -41,10 +41,10 @@ def test_extracao_interrompida_recomeca_do_zero(tmp_path):
 
 
 def test_pacotes_tem_sha256_fixado():
-    assert {nome: sha for nome, (_, sha) in sdk.PACOTES.items()} == {
-        "qtbase": "219d1b86def3be418e31d704572bc4acc91b2ec373c65595c9fb12b42bf098dc",
-        "qtdeclarative": "258146e9972fadbc1162cda31c7d7ed7e627f5022b2a848f2edb84d9c2ce27db",
-    }
+    # Os valores mudam a cada atualização do SDK (atualizar_versoes.py): confere o pino, não o número.
+    shas = {nome: sha for nome, (_, sha) in sdk.PACOTES.items()}
+    assert shas == {"qtbase": sdk.QTBASE_SHA256, "qtdeclarative": sdk.QTDECLARATIVE_SHA256}
+    assert all(len(sha) == 64 and set(sha) <= set("0123456789abcdef") for sha in shas.values())
 
 
 def test_nao_baixa_o_sha1_remoto(tmp_path, monkeypatch):
