@@ -24,10 +24,10 @@ import urllib.request
 from pathlib import Path
 
 DEPS = Path(__file__).resolve().parent.parent / "build-aux" / "windows" / "qwk" / "_deps"
-QT_VERSAO = "6.12.0"
-QT_DATA = "202609280346"
-QTBASE_SHA256 = "219d1b86def3be418e31d704572bc4acc91b2ec373c65595c9fb12b42bf098dc"
-QTDECLARATIVE_SHA256 = "258146e9972fadbc1162cda31c7d7ed7e627f5022b2a848f2edb84d9c2ce27db"
+QT_VERSAO = "6.12.1"
+QT_DATA = "202611180427"
+QTBASE_SHA256 = "7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e"
+QTDECLARATIVE_SHA256 = "00e0c3b59893fdb19379a50d695a795ba0264c5038c99b6f291f5b42752ebbe1"
 _QT_SEM_PONTOS = "qt6_" + QT_VERSAO.replace(".", "")
 BASE = (
     f"https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/{_QT_SEM_PONTOS}/"

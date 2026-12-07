@@ -32,11 +32,23 @@
       <description translate="no">
         <ul>
           <li>O Kyron agora está disponível em inglês.</li>
+          <li>cryptography atualizada para 51.0.1.</li>
+          <li>idna atualizada para 3.21.</li>
+          <li>PySide6 atualizado para 6.12.1.</li>
+          <li>PySide6_Pdf atualizada para 6.12.1.140.</li>
+          <li>PySide6_WebEngine atualizada para 6.12.1.140.</li>
+          <li>Qt atualizado para 6.12.1.</li>
         </ul>
       </description>
       <description xml:lang="en">
         <ul>
           <li>Kyron is now available in English.</li>
+          <li>cryptography updated to 51.0.1.</li>
+          <li>idna updated to 3.21.</li>
+          <li>PySide6 updated to 6.12.1.</li>
+          <li>PySide6_Pdf updated to 6.12.1.140.</li>
+          <li>PySide6_WebEngine updated to 6.12.1.140.</li>
+          <li>Qt updated to 6.12.1.</li>
         </ul>
       </description>
     </release>

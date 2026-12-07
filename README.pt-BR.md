@@ -94,7 +94,7 @@ Requer o Windows 10 (versão 1809 ou mais recente) ou o Windows 11, de 64 bits.
 
 ## Compilação
 
-O aplicativo é escrito em Python 3.15 com PySide6 6.12.0 (Qt Quick). A janela sem moldura usa o
+O aplicativo é escrito em Python 3.15 com PySide6 6.12.1 (Qt Quick). A janela sem moldura usa o
 [QWindowKit](https://github.com/stdware/qwindowkit), compilado numa DLL pequena
 (`kyron/janela/qwk_ponte.dll`) que o repositório não guarda. Os comandos abaixo rodam no
 PowerShell, a partir da raiz do projeto.

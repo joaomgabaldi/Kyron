@@ -93,7 +93,7 @@ Requires Windows 10 (version 1809 or later) or Windows 11, 64-bit.
 
 ## Building
 
-The application is written in Python 3.15 with PySide6 6.12.0 (Qt Quick). The frameless window uses
+The application is written in Python 3.15 with PySide6 6.12.1 (Qt Quick). The frameless window uses
 [QWindowKit](https://github.com/stdware/qwindowkit), built into a small DLL
 (`kyron/janela/qwk_ponte.dll`) that the repository does not store. The commands below run in
 PowerShell, from the project root.
