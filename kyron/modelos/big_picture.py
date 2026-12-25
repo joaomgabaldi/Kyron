@@ -25,7 +25,7 @@ from kyron.jogo import Jogo
 from kyron.modelos import regras_do_big_picture as regras
 from kyron.modelos.biblioteca import ModeloDaBiblioteca
 from kyron.modelos.detalhes import DetalhesDoJogo
-from kyron.modelos.ordem import Linha, _url_da_capa  # noqa: PLC2701
+from kyron.modelos.ordem import Linha, _url_da_capa, na_vista  # noqa: PLC2701
 from kyron.utils import game_logo, window_geometry
 from kyron.utils.cortina_monitor import CortinaMonitor
 
@@ -238,7 +238,7 @@ class BigPicture(QObject):
         return self._animar_central
 
     def _refazer(self, centro: str = "") -> None:
-        linhas = regras.jogos_da_biblioteca(self._modelo.linhas())
+        linhas = regras.jogos_da_biblioteca(na_vista(linha, "pc") for linha in self._modelo.linhas())
         self._carrossel.trocar_lista([linha.jogo_id for linha in linhas], centro or None)
         self._jogos = [_dados(linha) for linha in linhas]
         self.jogosMudaram.emit()
@@ -482,7 +482,7 @@ class BigPicture(QObject):
         central = self._central()
         if central is None:
             return False
-        return self._detalhes is None or self._detalhes.mostrar(central["jogoId"])
+        return self._detalhes is None or self._detalhes.mostrarNaVista(central["jogoId"], "pc")
 
     def _detalhes_pediu_saida(self) -> None:
         """O jogo dos detalhes foi excluído."""

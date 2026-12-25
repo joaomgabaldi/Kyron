@@ -610,3 +610,61 @@ def test_miniaturas_so_sao_pedidas_depois_de_ativar_e_na_ordem_da_grade(app_qt, 
     caminho_n.write_bytes(b"x")
     modelo.atualizar(_jogo("n", "Novo"))
     assert miniaturas_pedidas[-1] == [("n", caminho_n)]
+
+
+def _jogo_ps(game_id="playstation_A", nome="Do console", **extra):
+    return Jogo({"game_id": game_id, "source": "playstation", "name": nome, "executable": "", "plataforma": "ps5", **extra})
+
+
+def test_papeis_da_plataforma(app_qt):
+    modelo = ModeloDaBiblioteca()
+    modelo.atualizar(_jogo_ps())
+    papel = ModeloDaBiblioteca.Papel
+    assert modelo.data(modelo.index(0), papel.Plataformas) == ["ps5"]
+    assert modelo.data(modelo.index(0), papel.PodeAbrir) is False
+
+
+def test_vista_filtra_as_duas_paginas(app_qt):
+    modelo = ModeloDaBiblioteca()
+    pagina, filtros = _pagina(modelo)
+    zerados = FiltroDaPagina(modelo, filtros, "zerados")
+    for jogo in (_jogo("a", "Do PC"), _jogo_ps(), _jogo_ps("playstation_B", "Zerado", removed=True, status="beaten")):
+        modelo.atualizar(jogo)
+    filtros.marcarPlataforma("pc", False)
+    assert filtros.vista == "ps"
+    assert (_nomes_de(pagina), _nomes_de(zerados)) == (["Do console"], ["Zerado"])
+    filtros.marcarPlataforma("pc", True)
+    filtros.marcarPlataforma("ps", False)
+    assert filtros.vista == "pc"
+    assert (_nomes_de(pagina), _nomes_de(zerados)) == (["Do PC"], [])
+
+
+def test_ultima_plataforma_nao_desmarca(app_qt):
+    filtros = FiltrosDaBiblioteca(ModeloDaBiblioteca())
+    for unica, outra in (("pc", "ps"), ("ps", "pc")):
+        filtros.limpar()
+        filtros.marcarPlataforma(outra, False)
+        filtros.marcarPlataforma(unica, False)
+        assert filtros.vista == unica
+    filtros.marcarPlataforma("xbox", False)  # nome desconhecido: ignorado
+    assert filtros.vista == "ps"
+
+
+def test_limpar_marca_as_duas(app_qt):
+    filtros = FiltrosDaBiblioteca(ModeloDaBiblioteca())
+    filtros.marcarPlataforma("pc", False)
+    filtros.limpar()
+    assert filtros.vista == ""
+
+
+def test_sem_jogos_do_playstation_o_filtro_volta_as_duas(app_qt):
+    modelo = ModeloDaBiblioteca()
+    filtros = FiltrosDaBiblioteca(modelo)
+    assert filtros.temPlaystation is False
+    modelo.atualizar(_jogo_ps())
+    filtros.recalcularOpcoes()
+    assert filtros.temPlaystation is True
+    filtros.marcarPlataforma("pc", False)
+    modelo.retirar("playstation_A")
+    filtros.recalcularOpcoes()
+    assert (filtros.temPlaystation, filtros.vista) == (False, "")

@@ -118,7 +118,13 @@ PERSISTED_ATTRS = (
     "idiomas_steam",
     "aviso_dos_inis_ligado",
     "steam_idioma",
+    "plataforma",
+    "marcas",
+    "antes_da_mescla",
 )
+
+# O que as versões de um mesmo jogo (PC e PlayStation) têm em comum.
+ANOTADOS = ("status", "rating", "notes")
 
 _KNOWN_KEYS = frozenset(PERSISTED_ATTRS)
 
@@ -129,6 +135,39 @@ STATUS_LABELS = {
     "beaten": _("Zerado"),
     "dropped": _("Abandonado"),
 }
+
+
+def _marcas_validas(marcas: Any) -> Optional[dict[str, list]]:
+    """As marcas de um registro lido; a data vai até o ano 3000: uma absurda faria um lado vencer sempre."""
+    if not isinstance(marcas, dict):
+        return None
+    return {
+        campo: marca
+        for campo, marca in marcas.items()
+        if campo in ANOTADOS
+        and isinstance(marca, list)
+        and len(marca) == 2
+        and isinstance(marca[0], str)
+        and marca[0]
+        and type(marca[1]) in (int, float)
+        and 0 <= marca[1] < 32503680000
+    } or None
+
+
+def _antes_da_mescla_valido(lido: Any) -> Optional[dict[str, Any]]:
+    """O que um registro lido guarda de antes de uma mescla; incompleto ou fora do formato, nada: "Separar versões" deixa as cópias."""
+    if not isinstance(lido, dict) or not isinstance(lido.get("id"), str) or not lido["id"] or type(lido.get("versoes")) is not int:
+        return None
+    for campo in ANOTADOS:
+        entrada = lido.get(campo)
+        if not isinstance(entrada, list) or len(entrada) != 3:
+            return None
+        valor, antes, depois = entrada
+        if type(valor) is not type(getattr(Jogo, campo)) or (campo == "rating" and not 0 <= valor <= 5):
+            return None
+        if _marcas_validas({campo: depois}) is None or (antes is not None and _marcas_validas({campo: antes}) is None):
+            return None
+    return {chave: lido[chave] for chave in ("id", "versoes", *ANOTADOS)}
 
 
 def status_label(status: str) -> str:
@@ -240,6 +279,15 @@ class Jogo(QObject):
     appid_manual: bool = False
     # Idiomas que a Steam lista para o AppID; None é "ainda não consultado".
     idiomas_steam: Optional[list[str]] = None
+    # "ps5" ou "ps4", como a PSN informou; "" nos jogos do PC.
+    plataforma: str = ""
+    # Por campo de `ANOTADOS`, [origem, instante da última mudança], a partir da primeira junção com outra versão. A mesma
+    # origem em dois registros diz que o valor já foi um só: vale o mais novo (`playstation/versoes.py`). Mora no registro
+    # para ir com ele numa troca de id e num backup. Trocado, nunca alterado no lugar.
+    marcas: Optional[dict[str, list]] = None
+    # Desde uma mescla feita à mão, para "Separar versões" devolver: {"id": a mescla, "versoes": quantas são, campo: [valor
+    # de antes, marca de antes ou None, marca com que ficou]}. A marca atual diferente da última diz que o campo foi editado.
+    antes_da_mescla: Optional[dict[str, Any]] = None
 
     def __del__(self) -> None:
         # Última referência solta numa thread: a principal destrói o jogo. Aqui, o `disconnect` da destruição seguraria o mutex de sinais do Qt esperando o GIL, e a principal, com o GIL, esperaria esse mutex (deadlock).
@@ -255,7 +303,17 @@ class Jogo(QObject):
         self.version = shared.SPEC_VERSION
 
         self.update_values(data)
+        self._carimbados = {campo: getattr(self, campo) for campo in ANOTADOS}
         self.base_source = self.source.split("_")[0]
+
+    @property
+    def do_playstation(self) -> bool:
+        """Veio da conta da PSN: é organizado aqui, e só abre no console."""
+        return self.base_source == "playstation"
+
+    @property
+    def pode_abrir(self) -> bool:
+        return bool(getattr(self, "executable", ""))
 
     @property
     def has_update(self) -> bool:
@@ -272,15 +330,17 @@ class Jogo(QObject):
 
         Tirar a marca de um zerado decide para onde ele vai: com o atalho de volta na pasta (reinstalado), volta à
         biblioteca com os dados inteiros; sem ele (ou sem executável, que a carga descartaria), vira um desinstalado comum.
+        O do PlayStation não se instala aqui: volta sempre.
         """
         era_zerado = self.zerado
         self.status = status
         if (
             era_zerado
             and not self.zerado
-            and self.executable
-            and self.shortcut_path
-            and Path(self.shortcut_path).is_file()
+            and (
+                self.do_playstation
+                or (self.executable and self.shortcut_path and Path(self.shortcut_path).is_file())
+            )
         ):
             self.removed = False
 
@@ -323,6 +383,10 @@ class Jogo(QObject):
             valor = getattr(self, chave)
             if not isinstance(valor, list) or not all(isinstance(i, str) for i in valor):
                 setattr(self, chave, None)
+        if "marcas" in data:  # só o registro lido as traz; os metadados chegam noutra thread
+            self.marcas = _marcas_validas(self.marcas)
+        if "antes_da_mescla" in data:
+            self.antes_da_mescla = _antes_da_mescla_valido(self.antes_da_mescla)
         for chave in ("idioma_proprio", "nome_proprio"):
             if not isinstance(getattr(self, chave), str):
                 setattr(self, chave, "")
@@ -330,7 +394,26 @@ class Jogo(QObject):
     def update(self) -> None:
         self.atualizado.emit()
 
+    def carimbar(self) -> None:
+        """Data o que mudou em status, nota e anotação desde a última vez, se o campo já foi de outra versão também."""
+        for campo in ANOTADOS:
+            valor = getattr(self, campo)
+            if valor == self._carimbados[campo]:
+                continue
+            self._carimbados[campo] = valor
+            if self.marcas and (marca := self.marcas.get(campo)):
+                # Sempre à frente da anterior, mesmo com o relógio atrasado.
+                self.marcas = {**self.marcas, campo: [marca[0], max(time(), marca[1] + 0.001)]}
+
+    def receber(self, campo: str, valor: Any, marca: Optional[list]) -> None:
+        """Copia um campo de outro registro com a data de lá: não é uma mudança feita neste."""
+        setattr(self, campo, valor)
+        self._carimbados[campo] = valor
+        if marca is not None:
+            self.marcas = {**(self.marcas or {}), campo: marca}
+
     def save(self) -> None:
+        self.carimbar()  # antes do sinal: quem grava serializa noutra thread
         self.salvar.emit()
 
     def _avisar(self, title: str, action: str = "") -> None:
@@ -430,6 +513,8 @@ class Jogo(QObject):
 
         ``em_tela_cheia``: lançado do Big Picture; sem monitor para onde ir, a janela não sai da frente.
         """
+        if not self.pode_abrir:
+            return False
         # Dentro da função: o `backup_de_saves` importa o `Jogo`.
         from kyron.emuladores import aplicacao, busca  # noqa: PLC0415
         from kyron.saves import backup_de_saves  # noqa: PLC0415
@@ -504,7 +589,9 @@ class Jogo(QObject):
         # Quem mostra os detalhes deste jogo sai da página ao receber este sinal.
         self.update()
 
-        if self.zerado:
+        from kyron.playstation import versoes  # noqa: PLC0415  (importa este módulo)
+
+        if self.zerado and not versoes.encoberto(self):
             # Instalado e marcado como Zerado: remover manda para a página dos zerados, e o aviso diz para onde.
             self._avisar(_("{} movido para Jogos Zerados"), "remove")
         else:
@@ -528,4 +615,12 @@ class Jogo(QObject):
             if cover_path.name.casefold() in nomes if nomes is not None else cover_path.is_file():
                 return cover_path
 
+        # Por último, fora de `covers_dir`: a escolhida à mão ou a do SteamGridDB, que moram lá, sempre a substituem.
+        if self.do_playstation and self.capa_da_psn.is_file():
+            return self.capa_da_psn
         return None
+
+    @property
+    def capa_da_psn(self) -> Path:
+        """Onde fica a capa provisória de um jogo do PlayStation; uma sincronização a refaz."""
+        return shared.app_dir / "cache" / "playstation" / f"{self.game_id}.tiff"

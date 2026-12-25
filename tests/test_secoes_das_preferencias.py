@@ -47,7 +47,7 @@ DISTRIBUICAO = {
         "Mostrar um aviso de exemplo",
         "Piscar a iluminação inteligente", "Cor do alerta", "Estilo do alerta", "Testar o alerta",
     ],
-    "contas": ["Conta Microsoft", "Conta Epic", "Conta EA"],
+    "contas": ["Conta Microsoft", "Conta Epic", "Conta EA", "Conta PlayStation"],
     "backup": [
         "Exportar para arquivo", "Importar de arquivo",
         "Pasta dos saves", "Restaurar saves de todos os jogos",

@@ -301,6 +301,7 @@ PERSISTED_METADATA = {
     "steam_appid": "367520",
     "steam_checked": 1,
     "steam_idioma": "en",
+    "plataforma": "ps4",
     "hltb_id": 26286,
     "hltb_main": 90000,
     "hltb_main_extra": 140000,
@@ -326,7 +327,7 @@ NOT_GAME_METADATA = {
     "added", "blacklisted", "comando_a_conferir", "executable", "game_id", "install_size", "install_size_ts",
     "idioma_proprio", "idiomas_steam", "inis", "appid_manual", "nome_proprio", "aviso_dos_inis_ligado",
     "last_played", "name", "playtime", "removed", "shortcut_mtime", "shortcut_path", "source", "track_process",
-    "update_dismissed_ts", "version",
+    "update_dismissed_ts", "version", "marcas", "antes_da_mescla",
 }  # fmt: skip
 
 

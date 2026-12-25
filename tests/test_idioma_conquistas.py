@@ -35,6 +35,7 @@ def test_tabela_das_lojas(lingua):
         "ea_lang": ("pt_BR", "en_US"),
         "epic": ("pt-BR", "en-US"),
         "xbox": ("pt-BR, pt;q=0.9, en-US;q=0.8", "en-US, en;q=0.9"),
+        "playstation": ("pt-BR", "en-US"),
     }
     for loja, (pt, en) in esperado.items():
         assert idioma.para_loja(loja) == _par(lingua, pt, en)

@@ -31,7 +31,7 @@ from PySide6.QtGui import QImage, QImageReader
 
 from kyron import shared
 from kyron.jogo import ANIMATED_SUFFIXES  # reexportado: mora ao lado de get_cover_path
-from kyron.utils import copias_animadas
+from kyron.utils import copias_animadas, miniaturas
 from kyron.utils.enquadramento import escala_sobre_fundo
 from kyron.utils.na_tela import entregar_na_tela
 from kyron.utils.thread_principal import na_thread_principal
@@ -172,6 +172,8 @@ def save_cover(game_id: str, cover_path: Path) -> None:
         # Remoção explícita: toda forma anterior cai.
         for suffix in (*ANIMATED_SUFFIXES, ".tiff"):
             (shared.covers_dir / f"{game_id}{suffix}").unlink(missing_ok=True)
+        # Já: num jogo do PlayStation volta a valer a capa da PSN, mais velha que a miniatura da que saiu.
+        miniaturas.apagar(game_id)
         entregar_na_tela(_refazer_copias, game_id, None, None)
         return
 

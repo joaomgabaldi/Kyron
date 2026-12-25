@@ -2,7 +2,7 @@
 
 Os arquivos dos emuladores não bastam: os da pasta do jogo somem com a desinstalação, e trocar o crack zera o arquivo. O app guarda o que leu pela regra do Hydra (`mergeUnlockedAchievementLists`): **só soma**. Conquista nova entra, a que some do arquivo fica, e a mesma com outra data fica com a mais antiga.
 
-Um arquivo por jogo, `conquistas/<id>.json`, que acompanha o jogo como o resto dos dados por id (Jogos Zerados, troca de id, Excluir, ligação de zerado, backup). Guarda também a fonte das conquistas (`"fonte"`, como `"xbox:123"` ou `"steam:570"`; ver `fontes.py`) e, nas fontes de conta (Xbox, Epic, EA), a conta (`"conta"`: XUID, `account_id` ou persona), pois o `xbox:<titleId>` não distingue duas contas. A regra de só somar vale para as desbloqueadas; fonte e conta podem trocar.
+Um arquivo por jogo, `conquistas/<id>.json`, que acompanha o jogo como o resto dos dados por id (Jogos Zerados, troca de id, Excluir, ligação de zerado, backup). Guarda também a fonte das conquistas (`"fonte"`, como `"xbox:123"`, `"steam:570"` ou `"playstation:NPWR12345_00"`; ver `fontes.py`) e, nas fontes de conta (Xbox, Epic, EA, PlayStation), a conta (`"conta"`: XUID, `account_id` ou persona), pois o `xbox:<titleId>` não distingue duas contas. A regra de só somar vale para as desbloqueadas; fonte e conta podem trocar.
 
 Arquivo inexistente marca "nunca varrido": a primeira varredura grava mesmo sem nada desbloqueado e não conta como conquista nova.
 """
@@ -21,10 +21,10 @@ from kyron.utils.ler_json import ler_json
 from kyron.utils.gravar_atomico import gravar_atomico
 
 _trava = threading.Lock()
-# Fontes cuja conta é guardada junto: as lojas com conta (`contas.lojas()`) e a Ubisoft
-# (a pasta da conta no `.spool`). "Primeira leitura" = fonte ou conta diferente da
+# Fontes cuja conta é guardada junto: as lojas com conta (`contas.lojas()`), a Ubisoft
+# (a pasta da conta no `.spool`) e o PlayStation. "Primeira leitura" = fonte ou conta diferente da
 # gravada. Sem importar `contas`, que fecharia um ciclo (um teste confere que batem).
-_FONTES_COM_CONTA_GUARDADA = ("xbox:", "epic:", "ea:", "ubisoft:")
+_FONTES_COM_CONTA_GUARDADA = ("xbox:", "epic:", "ea:", "ubisoft:", "playstation:")
 
 
 def caminho(game_id: str) -> Path:
@@ -168,7 +168,7 @@ def registrar(
 ) -> tuple[list[str], bool]:
     """Funde ``novos`` no que está guardado e grava; devolve ``(as que entraram agora, se era a primeira vez)``.
 
-    Com ``fonte``, grava também de onde vêm as conquistas (mesmo sem nada novo) e, só para as fontes de loja com conta e a Ubisoft, a ``conta``; sem fonte, a guardada (e a conta dela) fica.
+    Com ``fonte``, grava também de onde vêm as conquistas (mesmo sem nada novo) e, só para as fontes de loja com conta, a Ubisoft e o PlayStation, a ``conta``; sem fonte, a guardada (e a conta dela) fica.
     """
     with _trava:
         dados, estado = _ler_estado(game_id)

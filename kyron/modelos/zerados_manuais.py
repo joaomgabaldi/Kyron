@@ -21,6 +21,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from kyron import shared
 from kyron.jogo import Jogo
+from kyron.playstation import versoes
 from kyron.utils import zerado_manual
 from kyron.utils.format_playtime import format_playtime
 from kyron.utils.name_cleaner import clean_for_search
@@ -37,16 +38,21 @@ MOTIVO = {
 def candidatos() -> list[Jogo]:
     """Os desinstalados que ainda não são zerados, em ordem de nome."""
     return sorted(
-        (jogo for jogo in shared.store if jogo.removed and not jogo.blacklisted and not jogo.zerado),
+        (
+            jogo
+            for jogo in shared.store
+            if jogo.removed and not jogo.blacklisted and not jogo.zerado and not versoes.encoberto(jogo)
+        ),
         key=lambda jogo: jogo.name.casefold(),
     )
 
 
 def descricao(jogo: Jogo) -> str:
     """Tempo e última vez jogado: o que separa duas linhas de mesmo nome."""
-    if not jogo.last_played:
+    segundos, ultima = versoes.tempo_e_ultima(jogo)
+    if not ultima:
         return _("Nunca jogado")
-    return _("{} · Jogado por último: {}").format(format_playtime(jogo.playtime), relative_date(jogo.last_played))
+    return _("{} · Jogado por último: {}").format(format_playtime(segundos), relative_date(ultima))
 
 
 def _buscar_na_steam(seletor_fraco: "weakref.ref[SeletorDeZerados]", texto: str, geracao: int) -> None:

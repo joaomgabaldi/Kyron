@@ -68,7 +68,7 @@ def test_ea_esta_no_registro(monkeypatch):
 def test_historico_guarda_conta_de_toda_loja_do_registro():
     from kyron.conquistas import historico  # noqa: PLC0415
 
-    assert {prefixo.rstrip(":") for prefixo in historico._FONTES_COM_CONTA_GUARDADA} == set(contas.lojas()) | {"ubisoft"}
+    assert {prefixo.rstrip(":") for prefixo in historico._FONTES_COM_CONTA_GUARDADA} == set(contas.lojas()) | {"ubisoft", "playstation"}
 
 
 def test_resolver_da_epic(make_game, monkeypatch, pastas):  # noqa: F811

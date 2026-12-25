@@ -27,6 +27,8 @@ backup dos saves. A interface é em português do Brasil e em inglês.
   perder tempo de jogo, capa nem histórico.
 - Busca, ordenação (título, data de adição, jogados recentemente, mais jogados, lançamento, nota e tamanho
   no disco) e filtros por gênero, ano e status.
+- Os jogos da conta PlayStation (PS4 e PS5) aparecem na mesma biblioteca, com tempo de jogo, troféus e filtro
+  por plataforma. Eles são organizados aqui, mas só abrem no console.
 - Capas animadas ao passar o mouse ou o tempo todo.
 - **Big Picture**: biblioteca em tela cheia para jogar do sofá, com navegação completa pelo controle Xbox.
 

@@ -265,7 +265,7 @@ MolduraDoDialogo {
                 }
                 LinhaDeArte {
                     objectName: "linhaDoPapel"
-                    visible: !edicao.zerado
+                    visible: !edicao.zerado && !edicao.doPlaystation
                     titulo: qsTr("Papel de parede da sessão")
                     subtitulo: edicao.papelSubtitulo
                     enabled: edicao.papelDisponivel
@@ -295,7 +295,7 @@ MolduraDoDialogo {
                 // Aplicar é que grava.
                 LinhaDeArte {
                     objectName: "linhaDaFita"
-                    visible: !edicao.zerado
+                    visible: !edicao.zerado && !edicao.doPlaystation
                     titulo: qsTr("Iluminação inteligente")
                     subtitulo: edicao.fitaSubtitulo
                     enabled: edicao.fitaDisponivel
@@ -322,7 +322,7 @@ MolduraDoDialogo {
                 }
                 LinhaDeNumero {
                     objectName: "linhaDoBrilhoDaFita"
-                    visible: !edicao.zerado
+                    visible: !edicao.zerado && !edicao.doPlaystation
                     titulo: qsTr("Brilho (%)")
                     subtitulo: edicao.fitaDisponivel ? "" : edicao.fitaSubtitulo
                     enabled: edicao.fitaDisponivel
@@ -441,7 +441,7 @@ MolduraDoDialogo {
 
             GrupoDeLinhas {
                 width: parent.width
-                visible: !edicao.zerado
+                visible: !edicao.zerado && !edicao.doPlaystation
                 LinhaDeTexto {
                     id: campoExecutavel
                     objectName: "campoExecutavel"
@@ -494,7 +494,7 @@ MolduraDoDialogo {
 
             GrupoDeLinhas {
                 width: parent.width
-                visible: !edicao.zerado
+                visible: !edicao.zerado && !edicao.doPlaystation
                 LinhaDeAlternancia {
                     objectName: "alternanciaDeAtualizacoes"
                     titulo: qsTr("Notificar sobre atualizações")
@@ -575,6 +575,7 @@ MolduraDoDialogo {
                         }
                         LinhaDeAcao {
                             objectName: "linhaDoLudusavi"
+                            visible: !edicao.doPlaystation
                             titulo: qsTr("Jogo no Ludusavi")
                             subtitulo: edicao.ludusaviSubtitulo
                             icone: "go-next"

@@ -2,14 +2,15 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""As contas das lojas (Microsoft, Epic e EA) e as janelas de login.
+"""As contas das lojas (Microsoft, Epic, EA e PlayStation) e as janelas de login.
 
-`LoginDaLoja` é a janela de login da EA e da Epic: a página da loja abre no navegador e a pessoa cola o que copiou. As duas
-só diferem nos textos, no campo, no botão e no endereço (uma `Loja`, em `conquistas/*/janela.py`). A troca vai à rede numa
+`LoginDaLoja` é a janela de login da EA, da Epic e da PlayStation: a página da loja abre no navegador e a pessoa cola o que
+copiou. Elas só diferem nos textos, no campo, no botão e no endereço (uma `Loja`, em `conquistas/*/janela.py` e
+`playstation/janela.py`). A troca vai à rede numa
 thread e o resultado volta na principal; com a janela já fechada, só a conta conectada conta. O texto colado (traz cookies)
 nunca vai para o log.
 
-`ContasDasLojas` é o grupo "Contas" (`GrupoDasContas.qml`): três linhas, o login pendente da Microsoft e as duas janelas.
+`ContasDasLojas` é o grupo "Contas" (`GrupoDasContas.qml`): quatro linhas, o login pendente da Microsoft e as três janelas.
 Quem hospeda o grupo o cria e chama `fechar()` ao fechar a tela. Só na thread principal.
 """
 
@@ -30,6 +31,8 @@ from kyron.conquistas.ea import conta as ea_conta
 from kyron.conquistas.epic import conta as epic_conta
 from kyron.conquistas.xbox import conta as xbox_conta
 from kyron.conquistas.xbox import login as xbox_login
+from kyron.playstation import conta as playstation_conta
+from kyron.playstation import sincronizacao as playstation_sincronizacao
 
 _OK, _RECUSADO, _FALHOU = "ok", "recusado", "falhou"
 # Os logins com a troca na rede: a thread só tem referência fraca (o QObject nunca é largado por ela); esta é a forte, da thread
@@ -39,7 +42,7 @@ _em_voo: set["LoginDaLoja"] = set()
 
 @dataclass(frozen=True)
 class Loja:
-    """Tudo o que muda entre a janela de login da EA e a da Epic."""
+    """Tudo o que muda entre as janelas de login das lojas."""
 
     titulo: str
     passos: tuple[str, ...]
@@ -56,6 +59,7 @@ class Loja:
     extrair: Callable[[str], Any]  # None = o texto não serve (o "Conectar" fica apagado)
     recusa: type[Exception]  # o que `conta.conectar` levanta quando a loja recusa o login
     argumento: Callable[[str, Any], Any]  # o que vai a `conta.conectar`: o texto colado ou o que se extraiu dele
+    endereco_fixo: str = ""  # um endereço sempre à vista (no lugar do da página de login, que só aparece sem navegador)
 
 
 def _abrir_navegador(url: str) -> None:
@@ -104,7 +108,11 @@ class LoginDaLoja(QObject):
     rotuloDoCampo = Property(str, lambda self: self._loja.rotulo_do_campo, constant=True)  # noqa: N815
     multilinha = Property(bool, lambda self: self._loja.multilinha, constant=True)
     botaoDaPagina = Property(str, lambda self: self._loja.botao_da_pagina, constant=True)  # noqa: N815
-    endereco = Property(str, lambda self: self._loja.conta.PAGINA_DE_LOGIN if self._loja.mostra_endereco else "", constant=True)
+    endereco = Property(
+        str,
+        lambda self: self._loja.endereco_fixo or (self._loja.conta.PAGINA_DE_LOGIN if self._loja.mostra_endereco else ""),
+        constant=True,
+    )
 
     @Property(bool, notify=mudou)
     def aberto(self) -> bool:
@@ -135,7 +143,7 @@ class LoginDaLoja(QObject):
 
     @Property(bool, notify=mudou)
     def enderecoVisivel(self) -> bool:  # noqa: N802
-        return self._endereco_visivel
+        return bool(self._loja.endereco_fixo) or self._endereco_visivel
 
     def _mostrar(self, **campos: Any) -> None:
         for nome, valor in campos.items():
@@ -270,6 +278,17 @@ def _dados_da_loja(chave: str) -> SimpleNamespace:
             erro_ao_sair=_("Não foi possível sair da conta Epic."),
             erro_ao_abrir=_("Não foi possível abrir a janela de login da Epic."),
         )
+    if chave == "playstation":
+        from kyron.playstation import janela  # noqa: PLC0415
+
+        return SimpleNamespace(
+            conta=playstation_conta,
+            loja=janela.LOJA,
+            # A conta PSN não tem conquistas a ler: a primeira sincronização do tempo de jogo é o ponto de partida.
+            ao_conectar=lambda: playstation_sincronizacao.talvez(forcar=True),
+            erro_ao_sair=_("Não foi possível sair da conta PlayStation."),
+            erro_ao_abrir=_("Não foi possível abrir a janela de login da PlayStation."),
+        )
     from kyron.conquistas.ea import janela  # noqa: PLC0415
 
     return SimpleNamespace(
@@ -295,7 +314,7 @@ class ContasDasLojas(QObject):
         str,
         lambda _self: _(
             "Entre com as contas das lojas para acompanhar as conquistas dos jogos do Xbox, do Game Pass, da Epic "
-            "Games Store e do EA app."
+            "Games Store e do EA app e, no PlayStation, os jogos, o tempo de jogo e os troféus."
         ),
         constant=True,
     )
@@ -323,11 +342,14 @@ class ContasDasLojas(QObject):
             if (grupo := eu()) is not None:
                 grupo._atualizar()  # noqa: SLF001
 
-        self._remover = [modulo.ao_mudar(ouvinte) for modulo in (xbox_conta, epic_conta, ea_conta)]
+        self._remover = [
+            modulo.ao_mudar(ouvinte) for modulo in (xbox_conta, epic_conta, ea_conta, playstation_conta)
+        ]
 
     microsoft = Property("QVariantMap", lambda self: self._linhas["microsoft"], notify=mudou)
     epic = Property("QVariantMap", lambda self: self._linhas["epic"], notify=mudou)
     ea = Property("QVariantMap", lambda self: self._linhas["ea"], notify=mudou)
+    playstation = Property("QVariantMap", lambda self: self._linhas["playstation"], notify=mudou)
 
     @Property(QObject, notify=loginsMudaram)
     def loginEpic(self) -> QObject | None:  # noqa: N802
@@ -336,6 +358,10 @@ class ContasDasLojas(QObject):
     @Property(QObject, notify=loginsMudaram)
     def loginEa(self) -> QObject | None:  # noqa: N802
         return self._logins.get("ea")
+
+    @Property(QObject, notify=loginsMudaram)
+    def loginPlaystation(self) -> QObject | None:  # noqa: N802
+        return self._logins.get("playstation")
 
     def _montar(self) -> dict[str, dict[str, str]]:
         if self._pedido is not None:
@@ -346,12 +372,18 @@ class ContasDasLojas(QObject):
             microsoft = _("Não conectada"), _("Entrar")
         epic = (epic_conta.nome() or _("Conta Epic"), _("Sair")) if epic_conta.conectada() else (_("Não conectada"), _("Entrar"))
         ea = (ea_conta.nome() or _("Conta EA"), _("Sair")) if ea_conta.conectada() else (_("Não conectada"), _("Entrar"))
+        playstation = (
+            (playstation_conta.nome() or _("Conta PlayStation"), _("Sair"))
+            if playstation_conta.conectada()
+            else (_("Não conectada"), _("Entrar"))
+        )
         return {
             chave: {"titulo": titulo, "subtitulo": subtitulo, "botao": botao}
             for chave, titulo, (subtitulo, botao) in (
                 ("microsoft", _("Conta Microsoft"), microsoft),
                 ("epic", _("Conta Epic"), epic),
                 ("ea", _("Conta EA"), ea),
+                ("playstation", _("Conta PlayStation"), playstation),
             )
         }
 
@@ -392,6 +424,10 @@ class ContasDasLojas(QObject):
     @Slot()
     def clicarEa(self) -> None:  # noqa: N802
         self._clicar_loja("ea")
+
+    @Slot()
+    def clicarPlaystation(self) -> None:  # noqa: N802
+        self._clicar_loja("playstation")
 
     def _clicar_loja(self, chave: str) -> None:
         dados = _dados_da_loja(chave)

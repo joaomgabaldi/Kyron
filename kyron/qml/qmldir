@@ -87,6 +87,7 @@ JanelaDosPendentes 1.0 JanelaDosPendentes.qml
 EscolhaDoAtalho 1.0 EscolhaDoAtalho.qml
 DadosDoJogo 1.0 DadosDoJogo.qml
 Sombra 1.0 Sombra.qml
+SeloDaPlataforma 1.0 SeloDaPlataforma.qml
 BloqueioDoFundo 1.0 BloqueioDoFundo.qml
 AnelDeFoco 1.0 AnelDeFoco.qml
 Dica 1.0 Dica.qml
@@ -112,3 +113,9 @@ LinhaDeBotoes 1.0 LinhaDeBotoes.qml
 LinhaExpansora 1.0 LinhaExpansora.qml
 SombraDeRolagem 1.0 SombraDeRolagem.qml
 MenuDeTexto 1.0 MenuDeTexto.qml
+BotaoDoPeriodo 1.0 BotaoDoPeriodo.qml
+PaginaDoTempoDeJogo 1.0 PaginaDoTempoDeJogo.qml
+DetalheDoTituloPlaystation 1.0 DetalheDoTituloPlaystation.qml
+DialogoMesclarVersoes 1.0 DialogoMesclarVersoes.qml
+GraficoDoTempoDeJogo 1.0 GraficoDoTempoDeJogo.qml
+GradeDosHabitos 1.0 GradeDosHabitos.qml

@@ -1,0 +1,31 @@
+{
+  "titles": [
+    {
+      "titleId": "PPSA01284_00",
+      "name": "Example Game",
+      "localizedName": "Jogo de Exemplo",
+      "imageUrl": "https://image.api.playstation.com/exemplo/ps5.png",
+      "localizedImageUrl": "https://image.api.playstation.com/exemplo/ps5-pt.png",
+      "category": "ps5_native_game",
+      "service": "none_purchased",
+      "playCount": 42,
+      "concept": {"id": 10000001},
+      "firstPlayedDateTime": "2021-05-01T12:00:00.000Z",
+      "lastPlayedDateTime": "2026-11-30T21:15:30.120Z",
+      "playDuration": "PT228H56M33S"
+    },
+    {
+      "titleId": "CUSA00001_00",
+      "name": "Outro Jogo",
+      "imageUrl": "https://image.api.playstation.com/exemplo/ps4.png",
+      "category": "ps4_game",
+      "service": "ps_plus",
+      "playCount": 3,
+      "firstPlayedDateTime": "2019-01-02T03:04:05Z",
+      "lastPlayedDateTime": "2019-01-03T03:04:05Z",
+      "playDuration": "PT45M"
+    }
+  ],
+  "nextOffset": 2,
+  "totalItemCount": 3
+}

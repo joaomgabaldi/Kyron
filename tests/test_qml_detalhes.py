@@ -13,8 +13,12 @@ from PySide6.QtTest import QTest
 
 from kyron import shared
 from kyron.jogo import Jogo
-from tests.apoio_qml_biblioteca import _achar, _App, _esperar, _jogos, _tres
+from kyron.modelos import tempo_de_jogo
+from kyron.playstation import dados, versoes
+from tests.apoio_playstation import _CONTA, _ID5, _titulo
+from tests.apoio_qml_biblioteca import _achar, _App, _assentar, _esperar, _jogos, _tres, ligar_animacoes
 from tests.apoio_qml_detalhes import _abrir_pelo_cartao, _cartoes, _clicar, _foco_dentro_de
+from tests.apoio_qml_historico import _expr
 
 
 @pytest.fixture(autouse=True)
@@ -207,6 +211,7 @@ def test_botoes_so_emitem_sinais(app_qt):
     pagina.editar.connect(lambda: recebidos.append("editar"))
     pagina.remover.connect(lambda: recebidos.append("remover"))
     QMetaObject.invokeMethod(_achar(pagina, "botaoEditar"), "click", Qt.ConnectionType.DirectConnection)
+    app.edicao.cancelar()  # o editor aberto bloqueia a página
     QMetaObject.invokeMethod(_achar(pagina, "botaoRemover"), "click", Qt.ConnectionType.DirectConnection)
     assert recebidos == ["editar", "remover"]
     app.fechar()
@@ -255,6 +260,7 @@ def test_controle_a_abre_a_pagina_e_ativa_o_botao_focado(app_qt):
     app.controle.mover.emit(1, 0)
     app.controle.ativar.emit()  # A em "Editar"
     assert recebidos == ["jogar", "editar"]
+    app.edicao.cancelar()  # senão o B fecharia o editor
     app.controle.voltar.emit()  # B
     assert _esperar(lambda: app.janela.property("paginaAtual") == "todos")
     app.fechar()
@@ -765,4 +771,400 @@ def test_clique_na_pagina_nao_vaza_para_a_biblioteca(app_qt):
     _esperar()
     assert pedidos == [], "o clique atravessou a página até a biblioteca"
     assert app.janela.property("paginaAtual") == "jogo"
+    app.fechar()
+
+
+def test_pagina_do_jogo_do_playstation_sem_iniciar(app_qt):
+    do_ps = Jogo({"game_id": "playstation_A", "source": "playstation", "name": "Alfa", "executable": "", "plataforma": "ps5"})
+    app = _App([do_ps])
+    pagina = _abrir_pelo_cartao(app)
+    assert _achar(pagina, "botaoJogarDaPagina").property("visible") is False
+    assert _achar(pagina, "botaoRemover").property("visible") is True
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoStatus"))
+    app.fechar()
+
+
+# --- os botões PC / PS5 -----------------------------------------------------------------------------
+
+
+def _app_com_ps5(monkeypatch, **do_pc):
+    """Elden Ring no PC e no PS5, e a leitura do "Tempo de jogo" na hora."""
+    monkeypatch.setattr(tempo_de_jogo, "_iniciar", lambda alvo: alvo())
+    monkeypatch.setattr(tempo_de_jogo, "na_thread_principal", lambda funcao, *args: funcao(*args))
+    monkeypatch.setattr(tempo_de_jogo.sincronizacao, "talvez", lambda forcar=False: False)
+    dados.registrar(_CONTA, [_titulo()], 1_700_000_000)
+    ps5 = Jogo({"game_id": _ID5, "source": "playstation", "name": "ELDEN RING™", "executable": "", "plataforma": "ps5"})
+    app = _App([*_jogos((1, "Elden Ring", do_pc)), ps5, *_jogos((2, "Hades", {}))])
+    versoes.sinais.mudou.connect(app.modelo.versoes_mudaram)
+    versoes.recalcular()
+    _assentar()
+    return app
+
+
+def _escolher_ps5(app):
+    _clicar(app, app.achar("versao-ps5"))
+    assert app.detalhes.versao == "ps5"
+    _assentar()
+
+
+def test_jogo_so_do_pc_nao_tem_os_botoes_da_versao(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app, 1)
+    assert app.detalhes.nome == "Hades"
+    assert app.achar("botoesDaVersao").property("visible") is False
+    app.fechar()
+
+
+def test_clicar_no_ps5_esconde_o_iniciar(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app)
+    assert app.achar("botoesDaVersao").property("visible") is True
+    assert [app.achar(f"versao-{p}").property("checked") for p in ("pc", "ps5")] == [True, False]
+    assert app.achar("botaoJogarDaPagina").property("visible") is True
+    _escolher_ps5(app)
+    assert [app.achar(f"versao-{p}").property("checked") for p in ("pc", "ps5")] == [False, True]
+    assert app.achar("botaoJogarDaPagina").property("visible") is False
+    # Sair e voltar: PC de novo.
+    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "todos")
+    _abrir_pelo_cartao(app)
+    assert app.detalhes.versao == "pc"
+    app.fechar()
+
+
+def test_botoes_da_versao_pelo_teclado(app_qt, monkeypatch):
+    lancados = []
+    monkeypatch.setattr(Jogo, "launch", lambda self, *a: lancados.append(self.game_id))
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app)
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoJogarDaPagina"))
+    QTest.keyClick(app.janela, Qt.Key.Key_Up)
+    QTest.keyClick(app.janela, Qt.Key.Key_Up)
+    assert _foco_dentro_de(app, "versao-pc")
+    QTest.keyClick(app.janela, Qt.Key.Key_Right)
+    assert _foco_dentro_de(app, "versao-ps5")
+    QTest.keyClick(app.janela, Qt.Key.Key_Return)
+    _assentar()
+    assert app.detalhes.versao == "ps5"
+    assert _foco_dentro_de(app, "versao-ps5")  # os botões não foram refeitos
+    # O A do controle no mesmo botão, e o Enter de novo: nada é iniciado.
+    app.controle.ativar.emit()
+    QTest.keyClick(app.janela, Qt.Key.Key_Return)
+    assert app.detalhes.versao == "ps5"
+    app.controle.mover.emit(-1, 0)
+    app.controle.ativar.emit()
+    assert app.detalhes.versao == "pc"
+    assert lancados == []
+    app.fechar()
+
+
+def test_filtrada_por_playstation_a_pagina_abre_no_ps5_sem_botoes(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch)
+    app.filtros.marcarPlataforma("pc", False)
+    assert _esperar(lambda: len(_cartoes(app)) == 1)
+    app.achar("grade").forceActiveFocus()
+    QTest.keyClick(app.janela, Qt.Key.Key_Return)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
+    assert (app.detalhes.versao, app.detalhes.versoes) == ("ps5", [])
+    assert app.achar("botaoJogarDaPagina").property("visible") is False
+    app.fechar()
+
+
+def test_anotacao_ao_fim_da_sessao_abre_no_pc(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch, status="playing")
+    app.sessao.anotarPedido.emit("imported_1")
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
+    assert app.detalhes.versao == "pc"
+    assert _esperar(lambda: app.achar("balaoDaAnotacao").property("opened") is True)
+    app.fechar()
+
+
+def test_tempo_do_ps5_abre_o_tempo_de_jogo_e_voltar_traz_a_pagina(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch, status="playing")
+    app.sessao.anotarPedido.emit("imported_1")  # aberta com o balão da anotação, que não reabre na volta
+    assert _esperar(lambda: app.achar("balaoDaAnotacao").property("opened") is True)
+    QMetaObject.invokeMethod(app.achar("balaoDaAnotacao"), "close")
+    assert _esperar(lambda: app.achar("balaoDaAnotacao").property("visible") is False)
+    _escolher_ps5(app)
+    _clicar(app, app.achar("areaDoTempoDeJogo"))
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    assert not app.historico.aberto
+    assert app.janela.property("tituloDaBarra") == "Tempo de jogo"
+    _assentar(20)
+    assert app.tempoDeJogo.caminho == ["Jogos", "ELDEN RING™"]
+    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
+    _assentar(20)
+    assert (app.detalhes.versao, app.detalhes.jogoId) == ("ps5", _ID5)
+    assert app.achar("balaoDaAnotacao").property("opened") is False
+    # A página segue viva: voltar mais uma vez vai à biblioteca.
+    app.detalhes.escolherVersao("pc")
+    assert app.detalhes.versao == "pc"
+    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "todos")
+    app.fechar()
+
+
+@pytest.mark.parametrize("como", ["teclado", "controle", "espaço"])
+def test_ver_no_tempo_de_jogo_pelo_teclado_e_pelo_controle(app_qt, monkeypatch, como):
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app)
+    tempo = app.achar("tempoDeJogo")
+    assert tempo.property("activeFocusOnTab") is False  # no PC, o histórico de sessões segue só no mouse
+    _escolher_ps5(app)
+    app.achar("botaoStatus").forceActiveFocus()
+    if como == "controle":
+        app.controle.mover.emit(0, -1)
+    else:
+        QTest.keyClick(app.janela, Qt.Key.Key_Up)
+    assert _foco_dentro_de(app, "tempoDeJogo")
+    if como == "controle":
+        app.controle.ativar.emit()
+    else:
+        QTest.keyClick(app.janela, Qt.Key.Key_Return if como == "teclado" else Qt.Key.Key_Space)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    _assentar(20)
+    assert app.tempoDeJogo.caminho == ["Jogos", "ELDEN RING™"]
+    app.fechar()
+
+
+def test_navegar_no_tempo_de_jogo_aberto_pela_pagina(app_qt, monkeypatch):
+    """Quem sobe à lista de lá volta um nível por vez, e só então à página do jogo."""
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app)
+    _escolher_ps5(app)
+    _clicar(app, app.achar("areaDoTempoDeJogo"))
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    _assentar(20)
+    QMetaObject.invokeMethod(app.achar("caminho-0"), "click", Qt.ConnectionType.DirectConnection)
+    app.tempoDeJogo.entrar(app.tempoDeJogo.linhas[0]["chave"])
+    voltar = app.achar("botaoVoltar")
+    QMetaObject.invokeMethod(voltar, "click", Qt.ConnectionType.DirectConnection)
+    assert app.tempoDeJogo.caminho == ["Jogos"]
+    assert app.janela.property("paginaAtual") == "tempoDeJogo"
+    QMetaObject.invokeMethod(voltar, "click", Qt.ConnectionType.DirectConnection)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
+    app.fechar()
+
+
+def test_foco_nao_se_perde_quando_a_versao_com_foco_sai(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch)
+    _abrir_pelo_cartao(app)
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoJogarDaPagina"))
+    app.jogos[0].remove_game()  # o Iniciar, com o foco, some
+    versoes.recalcular()
+    assert app.detalhes.versao == "ps5" and app.janela.property("paginaAtual") == "jogo"
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoStatus"))
+    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "todos")
+    app.fechar()
+
+
+# --- "Anotar" com a página já aberta ------------------------------------------------------------------
+
+
+@pytest.fixture(params=[False, True], ids=["sem animações", "com animações"])
+def animacoes(request, monkeypatch, tmp_path):
+    if request.param:
+        ligar_animacoes(monkeypatch, tmp_path)
+    return request.param
+
+
+def _paginas(app):
+    """Os nomes das páginas da pilha, da de baixo à de cima."""
+    pilha = app.achar("pilha")
+    return [_expr(pilha, f"get({i}).objectName") for i in range(pilha.property("depth"))]
+
+
+def _balao(app):
+    pagina = _expr(app.achar("pilha"), "currentItem")
+    balao = _achar(pagina, "balaoDaAnotacao") if pagina is not None else None
+    return balao is not None and balao.property("opened") is True
+
+
+def test_anotar_com_o_ps5_do_mesmo_jogo_na_tela(app_qt, monkeypatch, animacoes):
+    app = _app_com_ps5(monkeypatch, status="playing")
+    assert _expr(app.janela, "Tema.animacoes") is animacoes
+    _abrir_pelo_cartao(app)
+    _assentar(30)
+    _escolher_ps5(app)
+    app.sessao.anotarPedido.emit("imported_1")
+    assert _esperar(lambda: _balao(app))
+    _assentar(30)  # mais que o deslize da saída
+    assert _balao(app) and _paginas(app) == ["paginaDoJogo"]
+    assert app.detalhes.versao == "ps5"
+    app.fechar()
+
+
+def test_anotar_com_outro_jogo_na_tela(app_qt, monkeypatch, animacoes):  # noqa: ARG001
+    app = _app_com_ps5(monkeypatch, status="playing")
+    _abrir_pelo_cartao(app, 1)
+    assert app.detalhes.nome == "Hades"
+    _assentar(30)
+    app.sessao.anotarPedido.emit("imported_1")
+    _assentar(30)
+    assert _esperar(lambda: _balao(app))
+    assert (app.detalhes.nome, _paginas(app)) == ("Elden Ring", ["paginaDoJogo"])
+    app.fechar()
+
+
+def test_anotar_enquanto_a_pagina_sai(app_qt, monkeypatch, tmp_path):
+    ligar_animacoes(monkeypatch, tmp_path)
+    app = _app_com_ps5(monkeypatch, status="playing")
+    _abrir_pelo_cartao(app)
+    _assentar(30)
+    QMetaObject.invokeMethod(app.janela, "voltar", Qt.ConnectionType.DirectConnection)
+    app.sessao.anotarPedido.emit("imported_1")
+    _assentar(30)
+    assert _esperar(lambda: _balao(app))
+    assert _paginas(app) == ["paginaDoJogo"]
+    app.fechar()
+
+
+def _tempo_por_cima(app):
+    _abrir_pelo_cartao(app)
+    _assentar(30)
+    _escolher_ps5(app)
+    _clicar(app, app.achar("areaDoTempoDeJogo"))
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    _assentar(30)
+    assert _paginas(app) == ["paginaDoJogo", "paginaDoTempoDeJogo"]
+
+
+def test_anotar_com_o_tempo_de_jogo_por_cima_volta_a_pagina(app_qt, monkeypatch, animacoes):  # noqa: ARG001
+    app = _app_com_ps5(monkeypatch, status="playing")
+    _tempo_por_cima(app)
+    app.sessao.anotarPedido.emit("imported_1")
+    _assentar(30)
+    assert _esperar(lambda: _balao(app))
+    assert _paginas(app) == ["paginaDoJogo"]
+    app.detalhes.escolherVersao("pc")
+    assert app.detalhes.versao == "pc"  # a página responde
+    app.fechar()
+
+
+def test_anotar_outro_jogo_com_o_tempo_de_jogo_por_cima(app_qt, monkeypatch, animacoes):  # noqa: ARG001
+    app = _app_com_ps5(monkeypatch)
+    app.jogos[2].status = "playing"
+    _tempo_por_cima(app)
+    app.sessao.anotarPedido.emit("imported_2")
+    _assentar(30)
+    assert _esperar(lambda: _balao(app))
+    assert (app.detalhes.nome, _paginas(app)) == ("Hades", ["paginaDoJogo"])
+    app.fechar()
+
+
+def test_anotar_com_o_tempo_de_jogo_aberto_pela_barra(app_qt, monkeypatch):
+    """Só um "Tempo de jogo" na pilha: a página do jogo abre o dela por cima."""
+    app = _app_com_ps5(monkeypatch, status="playing")
+    QMetaObject.invokeMethod(app.achar("botaoTempoDeJogo"), "click", Qt.ConnectionType.DirectConnection)
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    app.sessao.anotarPedido.emit("imported_1")
+    assert _esperar(lambda: _balao(app))
+    assert _paginas(app) == ["paginaDoJogo"]
+    app.fechar()
+
+
+def test_versao_que_sai_com_a_pagina_coberta_nao_deixa_pagina_morta(app_qt, monkeypatch, animacoes):  # noqa: ARG001
+    app = _app_com_ps5(monkeypatch)
+    app.filtros.marcarPlataforma("pc", False)
+    assert _esperar(lambda: len(_cartoes(app)) == 1)
+    _abrir_pelo_cartao(app)
+    _assentar(30)
+    _clicar(app, app.achar("areaDoTempoDeJogo"))
+    assert _esperar(lambda: app.janela.property("paginaAtual") == "tempoDeJogo")
+    _assentar(30)
+    app.jogos[1].remove_game()
+    _assentar(30)
+    assert "paginaDoJogo" not in _paginas(app)
+    app.fechar()
+
+
+# --- o lugar dos botões -------------------------------------------------------------------------------
+
+
+def _lugar(app, nome):
+    ponto = app.achar(nome).mapToScene(QPointF(0, 0))
+    return round(ponto.x()), round(ponto.y())
+
+
+@pytest.mark.parametrize("largura", [1200, 1900, 800])
+def test_trocar_de_versao_nao_tira_os_botoes_do_lugar(app_qt, monkeypatch, largura):
+    app = _app_com_ps5(monkeypatch, playtime=36000, install_size=3 * 1024**3, track_updates=True, update_available_ts=5)
+    app.janela.resize(largura, 1400)
+    _abrir_pelo_cartao(app)
+    _assentar(10)
+    assert app.achar("avisoDeAtualizacao").property("visible") is True  # some no PS5, como o tamanho e o Iniciar
+    antes = _lugar(app, "botoesDaVersao")
+    _escolher_ps5(app)
+    _assentar(10)
+    assert _lugar(app, "botoesDaVersao") == antes
+    # Sem o Iniciar, os botões redondos ficam na margem do texto.
+    if largura > 850:
+        assert _lugar(app, "botaoEditar")[0] == _lugar(app, "tituloDoJogo")[0]
+    _clicar(app, app.achar("versao-pc"))
+    _assentar(10)
+    assert _lugar(app, "botoesDaVersao") == antes
+    app.fechar()
+
+
+@pytest.mark.parametrize("largura", [1200, 800])
+def test_trocar_de_versao_com_a_pagina_no_fim_nao_tira_os_botoes_do_lugar(app_qt, monkeypatch, largura):
+    """O conteúdo do PS5 é menor: sem guardar a altura, a rolagem recuaria e levaria os botões."""
+    app = _app_com_ps5(monkeypatch, playtime=36000, install_size=3 * 1024**3, track_updates=True, update_available_ts=5)
+    app.janela.resize(largura, 420)
+    _abrir_pelo_cartao(app)
+    _assentar(10)
+    rolagem = app.achar("rolagemDaPagina")
+    fim = rolagem.property("contentHeight") - rolagem.height()
+    assert fim > 0
+    rolagem.setProperty("contentY", fim)
+    _assentar()
+    antes = _lugar(app, "botoesDaVersao")
+    app.achar("versao-ps5").metaObject().invokeMethod(app.achar("versao-ps5"), "click")
+    _assentar(10)
+    assert app.detalhes.versao == "ps5"
+    assert _lugar(app, "botoesDaVersao") == antes
+    app.janela.resize(largura - 40, 420)  # solta: a página volta ao tamanho do conteúdo
+    _assentar(10)
+    linha = app.achar("botoesDaVersao").parentItem().parentItem()
+    assert rolagem.property("contentHeight") == pytest.approx(linha.height() + 2 * _expr(linha, "margem"), abs=1)
+    app.fechar()
+
+
+def test_redimensionar_centra_a_pagina_de_novo(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch, playtime=36000, install_size=3 * 1024**3)
+    app.janela.resize(1900, 1400)
+    _abrir_pelo_cartao(app)
+    _assentar(10)
+    _escolher_ps5(app)
+    app.janela.resize(1700, 1400)
+    _assentar(10)
+    linha = app.achar("botoesDaVersao").parentItem().parentItem()
+    assert linha.x() == pytest.approx((1700 - linha.width()) / 2, abs=1)
+    app.fechar()
+
+
+def test_a_linha_do_iniciar_guarda_a_altura(app_qt, monkeypatch):
+    app = _app_com_ps5(monkeypatch)
+    app.janela.resize(1200, 900)
+    _abrir_pelo_cartao(app)
+    _assentar()
+    altura = app.achar("linhaDasAcoes").height()
+    _escolher_ps5(app)
+    assert app.achar("linhaDasAcoes").height() == altura == 44
+    app.fechar()
+
+
+def test_editar_em_ps5_abre_o_registro_do_pc(app_qt, monkeypatch):
+    """É dele a capa e os textos que a página mostra."""
+    app = _app_com_ps5(monkeypatch)
+    abertos = []
+    monkeypatch.setattr(app.edicao, "_abrir", lambda jogo: abertos.append(jogo.game_id))
+    _abrir_pelo_cartao(app)
+    _escolher_ps5(app)
+    _clicar(app, app.achar("botaoEditar"))
+    assert abertos == ["imported_1"]
+    app.edicao.abrir(_ID5)  # o menu do cartão, com a biblioteca filtrada
+    assert abertos == ["imported_1"] * 2
     app.fechar()

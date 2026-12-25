@@ -6,6 +6,7 @@
 
 from urllib.parse import quote
 
+import pytest
 from PySide6.QtCore import QCoreApplication, QObject, Qt, Signal
 
 from kyron.jogo import Jogo
@@ -13,6 +14,8 @@ from kyron.modelos import detalhes as modulo
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.detalhes import DetalhesDoJogo
 from kyron.utils import open_uri
+from tests.apoio_edicao import girar
+from tests.apoio_playstation import _ID5, _titulo, app_do_playstation
 
 
 class _Loja(QObject):
@@ -242,3 +245,95 @@ def test_status_fora_do_filtro_sai_da_pagina_e_excluir_solta_a_linha(app_qt):
     detalhes.excluir()
     QCoreApplication.processEvents()
     assert pagina.rowCount() == 0
+
+
+# --- as versões do PlayStation ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def ps(app_qt, monkeypatch):  # noqa: ARG001
+    with app_do_playstation(monkeypatch) as novo:
+        novo.jogo = novo.pc()
+        novo.sincronizar(_titulo())
+        novo.pagina = DetalhesDoJogo(novo.store)
+        novo.sairam = []
+        novo.pagina.sair.connect(lambda: novo.sairam.append(1))
+        novo.pagina.mostrar("shortcuts_1")
+        yield novo
+        novo.pagina.esquecer()
+
+
+def test_status_nota_e_anotacao_iguais_nas_duas(ps):
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.definirStatus("playing")
+    ps.pagina.gravarAnotacao("Castelo")
+    assert (ps.jogo.status, ps.jogo.notes) == ("playing", "Castelo")
+    ps.pagina.escolherVersao("pc")
+    assert (ps.pagina.rotuloDoStatus, ps.pagina.anotacao, ps.pagina.mostraAnotacao) == ("Jogando", "Castelo", True)
+    ps.jogo.rating = 4
+    ps.pagina.definirStatus("backlog")
+    ps.pagina.escolherVersao("ps5")
+    assert (ps.ps().status, ps.ps().rating, ps.pagina.nota) == ("backlog", 4, "Minha nota: ★★★★☆")
+
+
+def test_jogar_em_ps5_nao_inicia_o_do_pc(ps, monkeypatch):
+    lancados = []
+    monkeypatch.setattr(ps.jogo, "launch", lambda *_a: lancados.append(1))
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.jogar()
+    assert lancados == []
+
+
+def test_remover_em_ps5_tira_so_a_versao_do_ps5(ps):
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.remover()
+    girar(0.05)
+    assert ps.ps().removed and not ps.jogo.removed
+    assert ps.cartoes() == [("shortcuts_1", ("pc",))]
+    # O jogo continua na biblioteca: a página fica, no PC e sem os botões.
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("pc", "shortcuts_1", [], [])
+
+
+def test_remover_em_pc_deixa_o_cartao_do_ps5(ps):
+    ps.pagina.definirStatus("playing")
+    ps.pagina.remover()
+    girar(0.05)
+    assert ps.jogo.removed and not ps.ps().removed
+    assert ps.cartoes() == [(_ID5, ("ps5",))]
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("ps5", _ID5, [], [])
+    assert ps.pagina.rotuloDoStatus == "Jogando"
+
+
+def test_remover_as_duas_edicoes_do_ps5(ps):
+    outra = "PPSA05678_00"
+    ps.sincronizar(_titulo(), _titulo(outra))
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.remover()
+    girar(0.05)
+    assert ps.cartoes() == [("shortcuts_1", ("pc",))]
+    assert ps.pagina.versao == "pc"
+
+
+@pytest.mark.parametrize(("vista", "id_"), [("ps", _ID5), ("pc", "shortcuts_1")])
+def test_remover_a_unica_versao_do_filtro_fecha_a_pagina(ps, vista, id_):
+    """O cartão sai da grade filtrada, e a página dele também."""
+    ps.pagina.mostrarNaVista(id_, vista)
+    ps.pagina.remover()
+    girar(0.05)
+    assert ps.sairam == [1]
+
+
+def test_versao_excluida_da_store_passa_a_outra(ps):
+    ps.jogo.removed, ps.jogo.status = True, "beaten"
+    ps.store.excluir(ps.jogo)
+    girar(0.05)
+    assert (ps.pagina.versao, ps.sairam) == ("ps5", [])
+
+
+def test_buscar_no_hltb_em_ps5_usa_o_registro_da_pagina(ps, monkeypatch):
+    abertas = []
+    monkeypatch.setattr(modulo, "abrir_url", abertas.append)
+    ps.jogo.hltb_id = 42
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.buscarEm("hltb")
+    assert abertas == ["https://howlongtobeat.com/game/42"]

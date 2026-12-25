@@ -1962,3 +1962,20 @@ def test_o_mouse_sobre_o_dialogo_nao_acende_o_que_esta_atras(app):
         camada = next(i for i in dialogo.childItems() if i.objectName() == nome)
         areas = [i for i in camada.childItems() if i.inherits("QQuickMouseArea")]
         assert areas and all(a.property("hoverEnabled") is True for a in areas), nome
+
+
+def test_jogo_do_playstation_esconde_o_que_e_do_pc_e_aplica(app, store):
+    do_ps = jogo(store, 42, game_id="playstation_A", source="playstation", executable="", name="Do console", plataforma="ps5")
+    app.edicao.abrir(do_ps.game_id)
+    assert _esperar(lambda: app.achar("dialogoDeEdicao").property("visible") is True)
+    app.achar("dialogoDeEdicao").setProperty("avancadasAbertas", True)
+    assert _esperar(lambda: app.achar("campoAppid").isVisible())
+    for nome in (
+        "campoExecutavel", "alternanciaDeAtualizacoes", "linhaDoPapel", "linhaDaFita", "linhaDoBrilhoDaFita", "linhaDoLudusavi",
+    ):
+        assert app.achar(nome).isVisible() is False, nome
+    assert app.achar("campoNome").isVisible() is True
+    app.edicao.nome = "Outro título"
+    app.edicao.aplicar()
+    assert _esperar(lambda: app.edicao.aberto is False)
+    assert (do_ps.name, do_ps.executable) == ("Outro título", "")

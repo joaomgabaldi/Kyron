@@ -20,7 +20,7 @@ MenuDoTema {
         var lista = []
         for (var i = 0; i < count; ++i) {
             var item = itemAt(i)
-            if (item && item.pagina === qual && item.objectName.startsWith(prefixo))
+            if (item && item.pagina === qual && item.exibido && item.objectName.startsWith(prefixo))
                 lista.push(item.text)
         }
         return lista
@@ -93,7 +93,7 @@ MenuDoTema {
         onActivated: menu.navegar(menu.itemAt(menu.currentIndex).alvo, true)
     }
     function voltarDaPagina() {
-        const pai = { filtrar: "raiz", ordenar: "raiz", genero: "filtrar", ano: "filtrar", status: "filtrar" }[pagina]
+        const pai = { filtrar: "raiz", ordenar: "raiz", genero: "filtrar", ano: "filtrar", status: "filtrar", plataforma: "filtrar" }[pagina]
         if (!pai) return false
         navegar(pai, false)
         return true
@@ -175,16 +175,17 @@ MenuDoTema {
     Entrada { pagina: "filtrar"; alvo: "genero"; text: qsTr("Gêneros") }
     Entrada { pagina: "filtrar"; alvo: "ano"; text: qsTr("Ano de lançamento") }
     Entrada { pagina: "filtrar"; alvo: "status"; text: qsTr("Status") }
+    Entrada { pagina: "filtrar"; alvo: "plataforma"; text: qsTr("Plataforma"); exibido: filtros.temPlaystation }
     SeparadorDaPagina {
         objectName: "limparSeparador"
         pagina: "filtrar"
-        readonly property bool temFiltro: filtros.genero !== "" || filtros.ano !== "" || filtros.status !== ""
+        readonly property bool temFiltro: filtros.genero !== "" || filtros.ano !== "" || filtros.status !== "" || filtros.vista !== ""
         exibido: temFiltro
     }
     ItemDaPagina {
         objectName: "limpar"
         pagina: "filtrar"
-        readonly property bool temFiltro: filtros.genero !== "" || filtros.ano !== "" || filtros.status !== ""
+        readonly property bool temFiltro: filtros.genero !== "" || filtros.ano !== "" || filtros.status !== "" || filtros.vista !== ""
         exibido: temFiltro
         text: qsTr("Limpar")
         onTriggered: filtros.limpar()
@@ -233,6 +234,19 @@ MenuDoTema {
             atual: filtros.status === modelData.valor
             onEscolhido: filtros.status = modelData.valor
         }
+    }
+
+    Cabecalho { pagina: "plataforma"; text: qsTr("Plataforma"); volta: "filtrar" }
+    SeparadorDaPagina { pagina: "plataforma" }
+    Escolha {
+        pagina: "plataforma"; grupo: "plataforma"; rotulo: qsTr("PC")
+        atual: filtros.vista !== "ps"
+        onEscolhido: filtros.marcarPlataforma("pc", !atual)
+    }
+    Escolha {
+        pagina: "plataforma"; grupo: "plataforma"; rotulo: qsTr("PlayStation")
+        atual: filtros.vista !== "pc"
+        onEscolhido: filtros.marcarPlataforma("ps", !atual)
     }
 
     Cabecalho { pagina: "ordenar"; text: qsTr("Ordenar por"); volta: "raiz" }

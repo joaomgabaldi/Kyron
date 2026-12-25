@@ -1,0 +1,12 @@
+{
+  "trophySetVersion": "01.00",
+  "hasTrophyGroups": false,
+  "lastUpdatedDateTime": "2023-11-14T22:00:00Z",
+  "trophies": [
+    {"trophyId": 0, "trophyHidden": false, "earned": false, "trophyType": "platinum", "trophyRare": 0, "trophyEarnedRate": "8.0"},
+    {"trophyId": 1, "trophyHidden": false, "earned": true, "earnedDateTime": "2023-11-14T22:00:00Z", "trophyType": "gold", "trophyRare": 1, "trophyEarnedRate": "12.5"},
+    {"trophyId": 2, "trophyHidden": true, "earned": false, "trophyType": "silver", "trophyRare": 1, "trophyEarnedRate": "14.1"},
+    {"trophyId": 3, "trophyHidden": false, "earned": true, "earnedDateTime": "2023-11-13T22:00:00Z", "trophyType": "bronze", "trophyRare": 3, "trophyEarnedRate": "95.6"}
+  ],
+  "totalItemCount": 4
+}

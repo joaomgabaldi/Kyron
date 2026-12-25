@@ -56,6 +56,7 @@ _GAME_FIELD_TYPES: dict[str, Any] = {
             "process_executable",
             "update_url",
             "ludusavi_nome",
+            "plataforma",
         ),
         str,
     ),
@@ -133,7 +134,7 @@ def carregar_jogos_do_disco(store: Any) -> int:
                 logging.warning("Skipping unreadable game record %s: %s", game_file.name, error)
                 continue
             # `Jogo.__init__` lê `source` fora do guarda do JSON: sem ele a abertura inteira cairia. O executável vazio só vale
-            # num jogo zerado recriado por backup. O game_id vira nome de arquivo: um "..\x" de backup alheio saía da pasta.
+            # num jogo zerado recriado por backup e num do PlayStation. O game_id vira nome de arquivo: um "..\x" de backup alheio saía da pasta.
             if (
                 not isinstance(data, dict)
                 or not all(
@@ -142,7 +143,7 @@ def carregar_jogos_do_disco(store: Any) -> int:
                 )
                 or not _GAME_ID_RE.fullmatch(data["game_id"])
                 or not isinstance(data.get("executable"), str)
-                or not (data["executable"] or data.get("removed") is True)
+                or not (data["executable"] or data.get("removed") is True or data["source"] == "playstation")
             ):
                 logging.warning("Skipping malformed game record %s", game_file.name)
                 continue

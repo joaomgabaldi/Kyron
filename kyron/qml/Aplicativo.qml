@@ -19,7 +19,8 @@ Principal {
     readonly property QtObject servicoDeNovidades: typeof novidades === "undefined" ? null : novidades
     readonly property string paginaAtual: pilha.depth === 0 ? "todos"
         : (pilha.currentItem && pilha.currentItem.objectName === "paginaDoJogo" ? "jogo"
-        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDasNovidades" ? "novidades" : "zerados"))
+        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDasNovidades" ? "novidades"
+        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDoTempoDeJogo" ? "tempoDeJogo" : "zerados")))
 
     // Quem estava no diálogo de edição volta a ele; sem ele criado, o foco vai à grade.
     function devolverFocoDaEdicao() {
@@ -30,16 +31,23 @@ Principal {
     function abrirDetalhes(jogoId) { abrirDetalhesDe(jogoId, false) }
     function abrirDetalhesDe(jogoId, anotar) {
         if (paginaAtual === "jogo") return
-        if (detalhes.mostrar(jogoId)) empurrar(paginaDoJogo, { anotarAoEntrar: anotar })
+        if (detalhes.mostrarNaVista(jogoId, filtros.vista)) empurrar(paginaDoJogo, { anotarAoEntrar: anotar })
     }
     function voltarPeloTeclado() {
+        // Subir um nível dentro do "Tempo de jogo" não sai da página: a biblioteca não é marcada.
+        if (paginaAtual === "tempoDeJogo" && pilha.currentItem.voltarUmNivel()) return
         const abaixo = pilha.depth > 1 ? pilha.get(pilha.depth - 2) : todos
         if (abaixo && abaixo.marcarTeclado) abaixo.marcarTeclado()
         voltar()
     }
     function voltar() {
+        // No "Tempo de jogo", voltar sobe um nível do detalhamento antes de sair da página.
+        if (paginaAtual === "tempoDeJogo" && pilha.currentItem.voltarUmNivel()) return
         _empurrando = false
-        if (paginaAtual === "jogo" && pilha.depth > 1) { detalhes.esquecer(); pilha.pop() }
+        if (pilha.depth > 1) {
+            if (paginaAtual === "jogo") detalhes.esquecer()
+            pilha.pop()
+        }
         else if (paginaAtual !== "todos") sairDaPilha()
     }
 
@@ -69,6 +77,16 @@ Principal {
             avancoDaPilha.to = 1
             deslizeDaPagina.restart()
             avancoDaPilha.restart()
+        }
+    }
+    // Tira a página e as que estão sobre ela, sem animação.
+    function tirarDaPilha(nome) {
+        for (let i = 0; i < pilha.depth; ++i) {
+            if (pilha.get(i).objectName !== nome) continue
+            detalhes.esquecer()
+            if (i > 0) pilha.pop(pilha.get(i - 1), StackView.Immediate)
+            else _terminarSaida()
+            return
         }
     }
     function sairDaPilha() {
@@ -106,13 +124,14 @@ Principal {
     barraTrancada: modalAberto
 
     tituloDaBarra: paginaAtual === "todos" ? qsTr("Todos os jogos") : paginaAtual === "zerados" ? qsTr("Jogos Zerados")
-        : paginaAtual === "novidades" ? qsTr("Novidades") : detalhes.nome
+        : paginaAtual === "novidades" ? qsTr("Novidades") : paginaAtual === "tempoDeJogo" ? qsTr("Tempo de jogo") : detalhes.nome
 
     // Depois do setup do QWindowKit (Principal.qml), que roda no onCompleted da base.
     Component.onCompleted: visible = true
 
     sombraDaBarra: !!paginaDoControle && paginaDoControle.rolado === true
     barraTransparente: paginaAtual === "jogo"
+    lateralNaBarra: paginaAtual === "tempoDeJogo"
     // O `XAnimator` da página não atualiza o `x` no meio do caminho: o `avanco` da pilha acompanha o deslize.
     readonly property real deslocamentoDoFundo: avancoDaPilha.running || pilha.busy ? Math.round(pilha.width * (1 - pilha.avanco)) : 0
     property bool _empurrando: false
@@ -217,6 +236,14 @@ Principal {
             icone: "view-refresh"
             dica: qsTr("Atualizar")
             onClicked: janela.servicoDeNovidades.atualizar()
+        },
+        BotaoDoApp {
+            id: botaoTempoDeJogo
+            objectName: "botaoTempoDeJogo"
+            visible: janela.paginaAtual === "todos"
+            icone: "tempo-de-jogo"
+            dica: qsTr("Tempo de jogo")
+            onClicked: janela.empurrar(paginaDoTempoDeJogo)
         },
         BotaoDoApp {
             id: botaoZerados
@@ -353,6 +380,14 @@ Principal {
     }
 
     Component {
+        id: paginaDoTempoDeJogo
+        PaginaDoTempoDeJogo {
+            objectName: "paginaDoTempoDeJogo"
+            onVoltar: janela.voltarPeloTeclado()
+        }
+    }
+
+    Component {
         id: paginaDoJogo
         PaginaDoJogo {
             objectName: "paginaDoJogo"
@@ -363,13 +398,18 @@ Principal {
             onRemover: detalhes.remover()
             onExcluir: detalhes.excluir()
             onAtualizacaoConfirmada: detalhes.confirmarAtualizacao()
-            onAbrirHistorico: historico.abrir(detalhes.jogoId)
+            // As sessões do console não são sessões de verdade: o detalhe delas é o do "Tempo de jogo".
+            onAbrirHistorico: detalhes.versao === "pc" ? historico.abrir(detalhes.jogoId)
+                : janela.empurrar(paginaDoTempoDeJogo, { jogo: detalhes.jogoId })
         }
     }
 
     Connections {
         target: detalhes
-        function onSair() { if (janela.paginaAtual === "jogo") janela.voltar() }
+        function onSair() {
+            if (janela.paginaAtual === "jogo") janela.voltar()
+            else janela.tirarDaPilha("paginaDoJogo")  // coberta pelo "Tempo de jogo": voltar a ela não mostraria nada
+        }
     }
 
     BotaoDasTarefas {
@@ -638,9 +678,18 @@ Principal {
     Connections {
         target: sessao
         function onAnotarPedido(jogoId) {
-            if (janela.paginaAtual === "jogo" && detalhes.jogoId !== jogoId) janela.voltar()
-            if (janela.paginaAtual === "jogo") pilha.currentItem.abrirAnotacao()
-            else janela.abrirDetalhesDe(jogoId, true)
+            if (janela._saindoDaPilha) janela._terminarSaida()
+            for (let i = 0; i < pilha.depth; ++i) {
+                const pagina = pilha.get(i)
+                if (pagina.objectName !== "paginaDoJogo" || !detalhes.mostraOJogo(jogoId)) continue
+                if (i < pilha.depth - 1) pilha.pop(pagina)
+                pagina.anotar()
+                return
+            }
+            // Os modelos são um só por página: nunca duas do jogo, nem duas do "Tempo de jogo", na pilha.
+            janela.tirarDaPilha("paginaDoJogo")
+            janela.tirarDaPilha("paginaDoTempoDeJogo")
+            janela.abrirDetalhesDe(jogoId, true)
         }
     }
 
@@ -657,7 +706,7 @@ Principal {
     property bool ponteiroEscondido: false
     property point posicaoDoPonteiro
 
-    readonly property var botoesDaBarra: [botaoAdicionar, botaoVoltar, botaoAdicionarZerado, botaoZerados, botaoNovidades, botaoAtualizar, botaoBigPicture, botaoBusca, botaoMenu]
+    readonly property var botoesDaBarra: [botaoAdicionar, botaoVoltar, botaoAdicionarZerado, botaoTempoDeJogo, botaoZerados, botaoNovidades, botaoAtualizar, botaoBigPicture, botaoBusca, botaoMenu]
     function botaoFocado() {
         for (var i = 0; i < botoesDaBarra.length; ++i)
             if (botoesDaBarra[i].activeFocus) return botoesDaBarra[i]

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// O grupo "Contas" (Microsoft, Epic e EA), só desenha: o estado é do `contas` (kyron/modelos/contas.py). O nome da
+// O grupo "Contas" (Microsoft, Epic, EA e PlayStation), só desenha: o estado é do `contas` (kyron/modelos/contas.py). O nome da
 // conta é texto de terceiros: PlainText.
 Column {
     id: grupo
@@ -95,5 +95,6 @@ Column {
         LinhaDaConta { chave: "microsoft"; dados: grupo.contas.microsoft; onClicado: grupo.contas.clicarMicrosoft() }
         LinhaDaConta { chave: "epic"; dados: grupo.contas.epic; onClicado: grupo.contas.clicarEpic() }
         LinhaDaConta { chave: "ea"; dados: grupo.contas.ea; onClicado: grupo.contas.clicarEa() }
+        LinhaDaConta { chave: "playstation"; dados: grupo.contas.playstation; onClicado: grupo.contas.clicarPlaystation() }
     }
 }

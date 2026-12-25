@@ -207,6 +207,10 @@
         <translation>What&apos;s New</translation>
     </message>
     <message>
+        <source>Tempo de jogo</source>
+        <translation>Playtime</translation>
+    </message>
+    <message>
         <source>Adicionar jogo</source>
         <translation>Add game</translation>
     </message>
@@ -461,12 +465,24 @@
         <translation>Achievements</translation>
     </message>
     <message>
+        <source>Troféus</source>
+        <translation>Trophies</translation>
+    </message>
+    <message>
         <source>Conquistas, %1</source>
         <translation>Achievements, %1</translation>
     </message>
     <message>
+        <source>Troféus, %1</source>
+        <translation>Trophies, %1</translation>
+    </message>
+    <message>
         <source>Ver todas as conquistas</source>
         <translation>View all achievements</translation>
+    </message>
+    <message>
+        <source>Ver todos os troféus</source>
+        <translation>View all trophies</translation>
     </message>
 </context>
 <context>
@@ -602,6 +618,53 @@
     </message>
 </context>
 <context>
+    <name>DetalheDoTituloPlaystation</name>
+    <message>
+        <source>Tempo por plataforma</source>
+        <translation>Playtime by platform</translation>
+    </message>
+    <message>
+        <source>Versão de %1</source>
+        <translation>%1 version</translation>
+    </message>
+    <message>
+        <source>Primeira vez jogado</source>
+        <translation>First played</translation>
+    </message>
+    <message>
+        <source>Última vez jogado</source>
+        <translation>Last played</translation>
+    </message>
+    <message>
+        <source>Vezes aberto</source>
+        <translation>Times opened</translation>
+    </message>
+    <message>
+        <source>Tempo total</source>
+        <translation>Total time</translation>
+    </message>
+    <message>
+        <source>Média por sessão</source>
+        <translation>Average per session</translation>
+    </message>
+    <message>
+        <source>Ver o histórico de sessões</source>
+        <translation>View session history</translation>
+    </message>
+    <message>
+        <source>Histórico de sessões de %1</source>
+        <translation>Session history of %1</translation>
+    </message>
+    <message>
+        <source>Mesclar versões</source>
+        <translation>Merge versions</translation>
+    </message>
+    <message>
+        <source>Separar versões</source>
+        <translation>Split versions</translation>
+    </message>
+</context>
+<context>
     <name>DetalhesDoBigPicture</name>
     <message>
         <source>Iniciar</source>
@@ -683,11 +746,23 @@
         <translation>Achievements</translation>
     </message>
     <message>
+        <source>Troféus</source>
+        <translation>Trophies</translation>
+    </message>
+    <message>
         <source>Desbloqueadas</source>
         <translation>Unlocked</translation>
     </message>
     <message>
+        <source>Desbloqueados</source>
+        <translation>Unlocked</translation>
+    </message>
+    <message>
         <source>Bloqueadas</source>
+        <translation>Locked</translation>
+    </message>
+    <message>
+        <source>Bloqueados</source>
         <translation>Locked</translation>
     </message>
 </context>
@@ -835,7 +910,7 @@
     </message>
     <message>
         <source>Conta o tempo de jogo pelo nome do executável, em vez de encerrar a sessão manualmente</source>
-        <translation>Counts play time by the executable name, instead of ending the session manually</translation>
+        <translation>Counts playtime by the executable name, instead of ending the session manually</translation>
     </message>
     <message>
         <source>Nome do executável</source>
@@ -1072,6 +1147,33 @@
     </message>
 </context>
 <context>
+    <name>DialogoMesclarVersoes</name>
+    <message>
+        <source>Mesclar versões</source>
+        <translation>Merge versions</translation>
+    </message>
+    <message>
+        <source>Nenhum jogo encontrado</source>
+        <translation>No games found</translation>
+    </message>
+    <message>
+        <source>Busque pelo nome do outro jogo.</source>
+        <translation>Search for the other game&apos;s name.</translation>
+    </message>
+    <message>
+        <source>Escolha o jogo que é outra versão deste. O tempo das duas versões passa a ser somado.</source>
+        <translation>Choose the game that is another version of this one. The playtime of both versions will be added together.</translation>
+    </message>
+    <message>
+        <source>Se uma delas for do PlayStation, as duas passam a ter o mesmo status, a mesma nota e a mesma anotação. Se forem diferentes, valem os do PC ou, sem versão do PC, os do PS5. Entre dois jogos do PC, só o tempo é somado.</source>
+        <translation>If one of them is a PlayStation version, both will share the same status, rating and note. If they differ, the ones from the PC version are kept or, without a PC version, the ones from the PS5 version. Between two PC games, only the playtime is added together.</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+</context>
+<context>
     <name>DialogoSobre</name>
     <message>
         <source>Sobre o Kyron</source>
@@ -1118,10 +1220,40 @@
     </message>
 </context>
 <context>
+    <name>GradeDosHabitos</name>
+    <message>
+        <source>Tempo de jogo por dia da semana e hora</source>
+        <translation>Playtime by day of the week and hour</translation>
+    </message>
+    <message>
+        <source>%1, %2: %3</source>
+        <translation>%1, %2: %3</translation>
+    </message>
+</context>
+<context>
     <name>GraficoDoHistorico</name>
     <message>
         <source>Horas jogadas por dia</source>
         <translation>Hours played per day</translation>
+    </message>
+</context>
+<context>
+    <name>GraficoDoTempoDeJogo</name>
+    <message>
+        <source>Tempo de jogo ao longo do período</source>
+        <translation>Playtime over the period</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
     </message>
 </context>
 <context>
@@ -1177,7 +1309,7 @@
     </message>
     <message>
         <source>Reúna os seus jogos em uma única biblioteca, com capas, tempo de jogo e conquistas. Configure o essencial em poucos passos.</source>
-        <translation>Bring your games together in a single library, with covers, play time and achievements. Set up the essentials in a few steps.</translation>
+        <translation>Bring your games together in a single library, with covers, playtime and achievements. Set up the essentials in a few steps.</translation>
     </message>
     <message>
         <source>Começar</source>
@@ -1260,8 +1392,8 @@
         <translation>Achievements</translation>
     </message>
     <message>
-        <source>Entre com as contas das lojas para acompanhar as conquistas dos seus jogos.</source>
-        <translation>Sign in with your store accounts to track the achievements of your games.</translation>
+        <source>Entre com as contas das lojas para acompanhar as conquistas dos seus jogos e, no PlayStation, os jogos, o tempo de jogo e os troféus.</source>
+        <translation>Sign in to your store accounts to track your games&apos; achievements and, on PlayStation, your games, playtime and trophies.</translation>
     </message>
     <message>
         <source>Steam Web API</source>
@@ -1360,7 +1492,7 @@
     </message>
     <message>
         <source>Escolha o atalho de cada jogo por esta janela. Um atalho importado de outra forma pode entrar como um jogo novo, sem o tempo de jogo e o histórico de sessões do backup.</source>
-        <translation>Choose the shortcut for each game in this window. A shortcut imported another way may be added as a new game, without the play time and session history from the backup.</translation>
+        <translation>Choose the shortcut for each game in this window. A shortcut imported another way may be added as a new game, without the playtime and session history from the backup.</translation>
     </message>
     <message>
         <source>Escolher atalho…</source>
@@ -1499,12 +1631,24 @@
         <translation>Status</translation>
     </message>
     <message>
+        <source>Plataforma</source>
+        <translation>Platform</translation>
+    </message>
+    <message>
         <source>Limpar</source>
         <translation>Clear</translation>
     </message>
     <message>
         <source>Todos</source>
         <translation>All</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
     </message>
     <message>
         <source>Jogados recentemente</source>
@@ -1990,6 +2134,10 @@
 <context>
     <name>PaginaDoJogo</name>
     <message>
+        <source>Plataforma</source>
+        <translation>Platform</translation>
+    </message>
+    <message>
         <source>★ Os desenvolvedores recomendam o uso de um controle.</source>
         <translation>★ The developers recommend using a controller.</translation>
     </message>
@@ -2000,6 +2148,10 @@
     <message>
         <source>Ver o histórico de sessões</source>
         <translation>View session history</translation>
+    </message>
+    <message>
+        <source>Ver no Tempo de jogo</source>
+        <translation>View in Playtime</translation>
     </message>
     <message>
         <source>Status deste jogo na biblioteca</source>
@@ -2096,6 +2248,81 @@
     <message>
         <source>Ainda não</source>
         <translation>Not yet</translation>
+    </message>
+</context>
+<context>
+    <name>PaginaDoTempoDeJogo</name>
+    <message>
+        <source>Período</source>
+        <translation>Period</translation>
+    </message>
+    <message>
+        <source>Semana</source>
+        <translation>Week</translation>
+    </message>
+    <message>
+        <source>Mês</source>
+        <translation>Month</translation>
+    </message>
+    <message>
+        <source>Ano</source>
+        <translation>Year</translation>
+    </message>
+    <message>
+        <source>Todo o período</source>
+        <translation>All time</translation>
+    </message>
+    <message>
+        <source>Período anterior</source>
+        <translation>Previous period</translation>
+    </message>
+    <message>
+        <source>Próximo período</source>
+        <translation>Next period</translation>
+    </message>
+    <message>
+        <source>Carregando</source>
+        <translation>Loading</translation>
+    </message>
+    <message>
+        <source>Conecte a conta PlayStation para atualizar o tempo jogado no PS4 e no PS5.</source>
+        <translation>Connect your PlayStation account to update the time played on PS4 and PS5.</translation>
+    </message>
+    <message>
+        <source>Conecte a conta PlayStation para incluir o tempo jogado no PS4 e no PS5.</source>
+        <translation>Connect your PlayStation account to include the time played on PS4 and PS5.</translation>
+    </message>
+    <message>
+        <source>Mesclar versões?</source>
+        <translation>Merge versions?</translation>
+    </message>
+    <message>
+        <source>Os dois jogos têm status, nota ou anotação diferentes. Ao mesclar, passam a valer os de %1. O botão &quot;Separar versões&quot; devolve os valores de cada um, se nada for editado depois da mescla.</source>
+        <translation>The two games have a different status, rating or note. After merging, the ones from %1 are kept. The &quot;Split versions&quot; button gives each game its own values back, as long as nothing is edited after the merge.</translation>
+    </message>
+    <message>
+        <source>Mesclar</source>
+        <translation>Merge</translation>
+    </message>
+    <message>
+        <source>Conectar conta</source>
+        <translation>Connect account</translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>Nenhum tempo de jogo neste período</source>
+        <translation>No playtime in this period</translation>
+    </message>
+    <message>
+        <source>O tempo dos jogos abertos pelo Kyron aparecerá aqui.</source>
+        <translation>The playtime of games opened through Kyron will appear here.</translation>
+    </message>
+    <message>
+        <source>Escolha outro período para ver o tempo de jogo.</source>
+        <translation>Choose another period to see your playtime.</translation>
     </message>
 </context>
 <context>
@@ -2228,7 +2455,7 @@
     </message>
     <message>
         <source>Contar horas de jogo</source>
-        <translation>Track play time</translation>
+        <translation>Track playtime</translation>
     </message>
     <message>
         <source>Registra o tempo de cada sessão e faz o backup dos saves ao fim dela; quando o jogo não pode ser acompanhado automaticamente, abre uma janela compacta para encerrar a sessão</source>

@@ -166,6 +166,16 @@ def test_exportar_leva_a_pasta_do_app_e_as_configuracoes(tmp_path):
     assert manifesto["state"] == {"sort-mode": "a-z"}
 
 
+def test_backup_inclui_playstation(tmp_path):
+    _encher_pasta_do_app()
+    (shared.app_dir / "playstation.json").write_text('{"versao": 1}', encoding="utf-8")
+    (shared.app_dir / "playstation_sessions.jsonl").write_text("", encoding="utf-8")
+
+    with zipfile.ZipFile(_exportar(tmp_path)) as arquivo:
+        nomes = set(arquivo.namelist())
+    assert {"playstation.json", "playstation_sessions.jsonl"} <= nomes
+
+
 def test_backup_leva_as_copias(tmp_path):
     _encher_pasta_do_app()
     shared.capas_animadas_dir.mkdir(parents=True)

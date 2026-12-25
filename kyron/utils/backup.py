@@ -35,7 +35,7 @@ _VERSOES_ACEITAS = (5, VERSAO)
 _CONFIGURACOES = "configuracoes.json"
 _CHAVE_DA_PASTA_DOS_SAVES = "pasta-dos-saves"
 _AGENDADO = "restaurar.zip"
-_SOLTOS = ("fitas.json", "sessions.jsonl", "tuya_conta.json")
+_SOLTOS = ("fitas.json", "sessions.jsonl", "tuya_conta.json", "playstation.json", "playstation_sessions.jsonl")
 # O que fica na pasta do app durante a troca: logs e `ludusavi` são desta máquina, `contas` também (o DPAPI não abre em outro PC), e o .zip agendado é a fonte da troca.
 _FICAM = frozenset({"logs", "contas", "ludusavi", _AGENDADO})
 # Marca, em `.anterior`, de que os dados de antes já saíram da pasta do app: dali em diante, o que estiver nela veio do backup.

@@ -2,6 +2,8 @@
 
 Quatro respostas: a conta de uma loja (Xbox/Game Pass, Epic ou EA, reconhecido pela chave `EA Games` do registro; ver `contas.py`); os arquivos locais da Ubisoft Connect (atalho `uplay://` ou pasta do launcher; ver `ubisoft/`); a Steam ou um emulador (atalho `steam://`, arquivo ou sinal de emulador na pasta do jogo); ou nenhuma. Jogo do Xbox, Epic ou EA sem conta não cai para a Steam: o catálogo ficaria parado em "0 de N".
 
+Os troféus do PlayStation são lidos à parte, pela sincronização da PSN (`playstation/trofeus.py`), que grava a fonte deles.
+
 `do_jogo` olha o disco e roda em thread. A página do jogo não toca o disco do jogo (um HD dormindo travaria a tela): a varredura grava a fonte no histórico (`historico.registrar(..., fonte=)`) e o cartão usa `gravada`.
 """
 
@@ -19,6 +21,7 @@ from kyron.conquistas.ea import api as ea_api, conta as ea_conta, jogo as ea_jog
 from kyron.conquistas.epic import api as epic_api, conta as epic_conta
 from kyron.conquistas.ubisoft import loja as ubisoft_loja, pacote as ubisoft_pacote
 from kyron.conquistas.xbox import api, conta
+from kyron.playstation import api as psn_api
 from kyron.utils.run_executable import aumid_from_command
 
 XBOX = "xbox"
@@ -26,6 +29,7 @@ STEAM = "steam"
 EPIC = "epic"
 UBISOFT = "ubisoft"
 EA = "ea"
+PLAYSTATION = "playstation"
 _NAMESPACE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # `com.epicgames.launcher://apps/<ns>%3A<item>%3A<AppName>?action=launch` (Playnite
 # `EpicLauncher.cs`) ou, nos atalhos antigos, `.../apps/<AppName>?...`.
@@ -49,7 +53,7 @@ SINAIS_DE_EMULADOR = frozenset(
 @dataclass(frozen=True)
 class Fonte:
     tipo: str
-    # titleId (xbox), namespace (epic), productId (ubisoft) ou appID (steam); "" numa
+    # titleId (xbox), namespace (epic), productId (ubisoft), npCommunicationId (playstation) ou appID (steam); "" numa
     # fonte de loja ainda sem id (nunca gravada).
     id: str
 
@@ -66,6 +70,8 @@ class Fonte:
             valido = _NAMESPACE.fullmatch(id_) is not None
         elif tipo == EA:
             valido = ea_api.conjunto_valido(id_)
+        elif tipo == PLAYSTATION:
+            valido = psn_api._CONJUNTO.fullmatch(id_) is not None  # noqa: SLF001
         else:
             valido = tipo in (XBOX, STEAM, UBISOFT) and arquivos.appid_valido(id_)
         return Fonte(tipo, id_) if valido else None
@@ -245,6 +251,9 @@ def eh_da_ea(game: Any) -> bool:
 
 
 def do_jogo(game: Any) -> Optional[Fonte]:
+    # O appID de um jogo do PlayStation é o da versão de PC: traria as conquistas de outra cópia.
+    if getattr(game, "do_playstation", False):
+        return None
     try:
         if eh_do_xbox(game):
             if not conta.conectada():
@@ -284,7 +293,7 @@ def gravada(game: Any) -> Optional[Fonte]:
 
 
 def ativa(fonte: Optional[Fonte]) -> bool:
-    """Steam, emulador e Ubisoft sempre; loja com conta, só com a conta conectada."""
+    """Steam, emulador, Ubisoft e PlayStation (os troféus ficam ao desconectar) sempre; loja com conta, só com a conta conectada."""
     if fonte is None:
         return False
     loja = contas.da_fonte(fonte)
@@ -294,5 +303,7 @@ def ativa(fonte: Optional[Fonte]) -> bool:
 def chave_do_catalogo(fonte: Fonte) -> str:
     if fonte.tipo == UBISOFT:
         return ubisoft_pacote.chave(fonte.id)
+    if fonte.tipo == PLAYSTATION:
+        return f"playstation-{fonte.id}"
     loja = contas.da_fonte(fonte)
     return loja.chave_do_catalogo(fonte.id) if loja is not None else fonte.id

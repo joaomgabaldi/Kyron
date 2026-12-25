@@ -34,6 +34,7 @@ Window {
     Timer { id: fimDaSaida; interval: 140; onTriggered: janela._saindo = false }
     property alias sombraDaBarra: barra.sombra
     property alias barraTransparente: barra.transparente
+    property alias lateralNaBarra: barra.comLateral
     // O que passa por baixo da barra transparente: fica sob ela mesmo quando um modal a põe abaixo da área.
     property alias fundoDaBarra: fundoSobABarra.data
     property real deslocamentoDaBarra: 0

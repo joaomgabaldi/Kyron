@@ -190,3 +190,19 @@ def test_appid_manual_de_tipo_errado_cai_no_saneador():
     for ruim in ("false", None, 0, "sim"):
         assert "appid_manual" not in sanitize_game_fields({"appid_manual": ruim}, "p.json"), ruim
     assert sanitize_game_fields({"appid_manual": True}, "p.json") == {"appid_manual": True}
+
+
+def test_carga_aceita_playstation_sem_executavel(app_dirs):
+    _gravar(app_dirs, "ps.json", _ficha("playstation_PPSA01234_00", source="playstation", executable="", plataforma="ps5"))
+    store = _StoreDeMentira()
+
+    assert carregar_jogos_do_disco(store) == 1
+    assert store.recebidos[0][0].plataforma == "ps5"
+
+
+def test_carga_ainda_recusa_outra_fonte_sem_executavel(app_dirs):
+    _gravar(app_dirs, "a.json", _ficha("imported_1", source="imported", executable=""))
+    _gravar(app_dirs, "b.json", _ficha("shortcuts_b", executable=""))
+    store = _StoreDeMentira()
+
+    assert carregar_jogos_do_disco(store) == 0

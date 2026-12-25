@@ -112,6 +112,7 @@ class SteamAPIManager(AsyncManager):
                     appid=str(appid), tag_ids=tag_ids, skip_genre=skip_genre
                 )
             except (SteamNotAGameError, SteamGameNotFoundError):
+                self._marcar_sem_resposta(game)
                 return
             except SteamError as error:
                 logging.debug("Steam lookup failed for %s", game.name, exc_info=error)
@@ -130,6 +131,7 @@ class SteamAPIManager(AsyncManager):
             )
         except SteamGameNotFoundError:
             logging.debug("No confident Steam match for %s", game.name)
+            self._marcar_sem_resposta(game)
             return
         except SteamError as error:
             logging.debug("Steam search failed for %s", game.name, exc_info=error)
@@ -139,6 +141,12 @@ class SteamAPIManager(AsyncManager):
         game.update_values(_keep_user_edits(game, online_data, additional_data))
         game.steam_checked = STEAM_METADATA_VERSION
         self._marcar_ligacao(game, anterior, additional_data)
+
+    @staticmethod
+    def _marcar_sem_resposta(game: Jogo) -> None:
+        """A Steam respondeu que não tem o jogo: um do PlayStation não volta à fila a cada sincronização (`playstation/biblioteca`)."""
+        if getattr(game, "do_playstation", False):
+            game.steam_checked = STEAM_METADATA_VERSION
 
     @staticmethod
     def _marcar_ligacao(game: Jogo, anterior: Optional[str], additional_data: dict) -> None:

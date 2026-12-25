@@ -7,13 +7,15 @@ jogo; o modelo e os proxies (`biblioteca.py`) só as aplicam."""
 
 import functools
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
 from PySide6.QtCore import QUrl
 
 from kyron.jogo import ANIMATED_SUFFIXES, Jogo
+from kyron.playstation import versoes
+from kyron.playstation.versoes import Versao
 from kyron.utils import copias_animadas, miniaturas
 from kyron.utils.steam import parse_release_date
 
@@ -48,10 +50,16 @@ class Linha:
     tem_atualizacao: bool = False
     # URL da miniatura da capa no tamanho da grade, quando já existe e está em dia; senão "".
     miniatura: str = ""
+    # De "pc", "ps5" e "ps4".
+    plataformas: tuple[str, ...] = ("pc",)
+    pode_abrir: bool = True
+    # As versões que o cartão junta (vazio com uma só): o tempo é a soma delas, e a data, a mais nova.
+    versoes: tuple[Versao, ...] = ()
 
     @classmethod
     def de(cls, jogo: Jogo) -> "Linha":
-        caminho = jogo.get_cover_path()  # uma só leitura: a capa e a cópia animada olham o mesmo arquivo
+        dono_da_capa, caminho = versoes.capa_de(jogo)  # uma só leitura: a capa e a cópia animada olham o mesmo arquivo
+        partes = versoes.do_jogo(jogo.game_id)
         return cls(
             jogo.game_id,
             jogo.name,
@@ -65,15 +73,45 @@ class Linha:
             jogo.notes or "",
             jogo.release_date or "",
             jogo.added,
-            jogo.last_played,
-            jogo.playtime,
+            max((parte.ultima for parte in partes), default=jogo.last_played),
+            sum(parte.segundos for parte in partes) if partes else jogo.playtime,
             jogo.install_size,
             jogo.stars,
             jogo.loading > 0,
             url_da_copia(caminho),
             bool(jogo.has_update and not jogo.zerado),
-            miniaturas.url(jogo.game_id, caminho),
+            miniaturas.url(dono_da_capa, caminho),
+            _plataformas(partes) or (versoes.plataforma_de(jogo),),
+            jogo.pode_abrir,
+            partes if len(partes) > 1 else (),
         )
+
+
+def _plataformas(partes: Iterable[Versao]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(parte.plataforma for parte in partes))
+
+
+@functools.lru_cache(maxsize=16384)  # um cartão à vista lê dez papéis da mesma linha
+def na_vista(linha: Linha, vista: str) -> Linha:
+    """O cartão como a única plataforma marcada o mostra (``vista`` como em `passa`): o id, os selos, o Iniciar, o tempo e
+    a data são os dela. A capa e os textos são do jogo."""
+    if not vista or not linha.versoes:
+        return linha
+    no_pc = vista == "pc"
+    partes = tuple(parte for parte in linha.versoes if (parte.plataforma == "pc") == no_pc)
+    if not partes:
+        return linha
+    return replace(
+        linha,
+        jogo_id=partes[0].game_id,
+        plataformas=_plataformas(partes),
+        tempo_de_jogo=sum(parte.segundos for parte in partes),
+        jogado_em=max(parte.ultima for parte in partes),
+        pode_abrir=no_pc and linha.pode_abrir,
+        tem_atualizacao=no_pc and linha.tem_atualizacao,
+        tamanho=linha.tamanho if no_pc else 0,
+        versoes=partes if len(partes) > 1 else (),
+    )
 
 
 def url_da_copia(caminho: Path | None, indice: int = 0) -> str:
@@ -122,8 +160,9 @@ def _data_de_lancamento(linha: Linha) -> int:
 
 
 @functools.lru_cache(maxsize=16384)  # a `Linha` é congelada (hashável); sem isto cada comparação refaz a data
-def chave(linha: Linha, modo: str) -> tuple:
-    """Chave de ordenação: a ordem crescente das chaves é a ordem da grade."""
+def chave(linha: Linha, modo: str, vista: str = "") -> tuple:
+    """Chave de ordenação: a ordem crescente das chaves é a ordem da grade. ``vista`` como em `passa`."""
+    linha = na_vista(linha, vista)
     nome = (chave_alfabetica(linha.nome), linha.jogo_id)  # o id desempata dois jogos de mesmo nome
     if modo == "a-z":
         return (nome,)
@@ -149,8 +188,13 @@ def chave(linha: Linha, modo: str) -> tuple:
     return (-linha.jogado_em, nome)  # last_played, e qualquer modo desconhecido
 
 
-def passa(linha: Linha, busca: str, genero: str, ano: str, status: str) -> bool:
-    """Se a linha passa pela busca e pelos filtros; `""` é "Todos". Campo ausente só passa em "Todos"."""
+def passa(linha: Linha, busca: str, genero: str, ano: str, status: str, vista: str = "") -> bool:  # noqa: PLR0913
+    """Se a linha passa pela busca e pelos filtros; `""` é "Todos". Campo ausente só passa em "Todos".
+
+    ``vista``: `"pc"` ou `"ps"`, a única plataforma marcada; quem existe nas duas passa em qualquer uma.
+    """
+    if vista and vista not in {"pc" if plataforma == "pc" else "ps" for plataforma in linha.plataformas}:
+        return False
     if busca:
         busca = busca.lower()
         if not any(busca in campo.lower() for campo in (linha.nome, linha.desenvolvedora, linha.publicadora, linha.anotacoes)):

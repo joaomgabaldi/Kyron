@@ -1336,7 +1336,7 @@ def test_fim_da_sessao_no_meio_de_um_fade_nao_cria_outra_cortina(fade):
 
 
 class _DetalhesFalsos(QObject):
-    """Grava as chamadas a `mostrar` e `esquecer`; `sair` é o sinal do jogo excluído."""
+    """Grava as chamadas a `mostrarNaVista` e `esquecer`; `sair` é o sinal do jogo excluído."""
 
     sair = Signal()
 
@@ -1344,7 +1344,8 @@ class _DetalhesFalsos(QObject):
         super().__init__()
         self.mostrados, self.esquecidos, self.aceita, self.jogoId, self.logo = [], 0, True, "", ""
 
-    def mostrar(self, jogo_id):
+    def mostrarNaVista(self, jogo_id, vista):  # noqa: N802
+        assert vista == "pc"
         self.mostrados.append(jogo_id)
         if self.aceita:
             self.jogoId = jogo_id
@@ -1669,7 +1670,7 @@ def test_logo_baixado_fica_guardado_ao_trocar_de_jogo(app_qt):
     from types import SimpleNamespace  # noqa: PLC0415
 
     bp = BigPicture(ModeloDaBiblioteca())
-    bp._detalhes = SimpleNamespace(logo="file:///baixado.png", jogoId="x", mostrar=lambda _id: True)  # noqa: SLF001
+    bp._detalhes = SimpleNamespace(logo="file:///baixado.png", jogoId="x", mostrarNaVista=lambda _id, _vista: True)  # noqa: SLF001
     bp._logos["x"] = ""  # noqa: SLF001
     bp._mostrar_central()  # noqa: SLF001
     assert bp.logoDe("x") == "file:///baixado.png"

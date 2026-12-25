@@ -29,7 +29,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 
 from kyron import shared
 from kyron.conquistas import historico
-from kyron.jogo import ANIMATED_SUFFIXES, Jogo
+from kyron.jogo import ANIMATED_SUFFIXES, PERSISTED_ATTRS, Jogo
 from kyron.store.managers.manager import Manager
 from kyron.store.pipeline import Pipeline
 from kyron.utils import copias_animadas, miniaturas, session_log
@@ -271,7 +271,7 @@ class Store(QObject):
     def excluir(self, game: Jogo, apagar_sessoes: bool = True) -> None:
         """Apaga um zerado: arquivos, sessões e o lugar dele na store.
 
-        Sem tumba (ao contrário do "Remover"): um zerado reinstalado tem atalho na pasta, e o próximo import o traz de volta como jogo vivo novo. ``apagar_sessoes=False`` é a ligação por appID (`ligacao_zerado`), em que as sessões já mudaram de dono.
+        Sem tumba (ao contrário do "Remover"; o do PlayStation deixa uma): um zerado reinstalado tem atalho na pasta, e o próximo import o traz de volta como jogo vivo novo. ``apagar_sessoes=False`` é a ligação por appID (`ligacao_zerado`), em que as sessões já mudaram de dono.
         """
         with self._lock:
             self.source_games.get(game.base_source, {}).pop(game.game_id, None)
@@ -283,6 +283,18 @@ class Store(QObject):
         self.cleanup_game(game, apagar_sessoes=apagar_sessoes)
         # Aqui e não em `cleanup_game`, que também roda na reinstalação (`add_game`); o histórico de conquistas só some com o Excluir.
         historico.apagar(game.game_id)
+        if game.do_playstation:
+            # Sem um registro de removido, a próxima sincronização da PSN traria o jogo de volta.
+            # O mesmo objeto, esvaziado: uma busca de dados em curso termina gravando-o, e outro objeto seria desfeito por ela.
+            ficam = ("game_id", "source", "name", "executable", "plataforma", "added", "version")
+            for campo in PERSISTED_ATTRS:
+                if campo not in ficam:
+                    setattr(game, campo, getattr(Jogo, campo))
+            game.removed = True
+            with self._lock:
+                self.source_games.setdefault(game.base_source, {})[game.game_id] = game
+                self.games_by_id[game.game_id] = game
+            game.save()
 
     def cleanup_game(self, game: Jogo, apagar_sessoes: bool = True) -> None:
         # A capa pode ser .tiff parado ou animada (.gif/.webp/.apng). O papel de parede da sessão e a cor da fita também são por id: deixados, um jogo reinstalado herdaria as escolhas fixas do removido.

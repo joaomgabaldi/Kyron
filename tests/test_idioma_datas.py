@@ -39,6 +39,16 @@ def test_nome_do_dia_e_do_mes(lingua):
     assert idioma.nome_do_mes(12) == _par(lingua, "dezembro", "December")
 
 
+def test_nomes_curtos_do_dia_e_do_mes(lingua):
+    assert idioma.nome_curto_do_dia(0) == _par(lingua, "seg.", "Mon")
+    assert idioma.nome_curto_do_dia(6) == _par(lingua, "dom.", "Sun")
+    assert idioma.nome_curto_do_mes(12) == _par(lingua, "dez.", "Dec")
+
+
+def test_semana_comeca_na_segunda_em_portugues_e_no_domingo_em_ingles(lingua):
+    assert idioma.primeiro_dia_da_semana() == _par(lingua, 1, 7)
+
+
 def test_relative_date_de_meses_atras_e_o_nome_do_mes(lingua, monkeypatch):
     class Congelado(datetime):
         @classmethod

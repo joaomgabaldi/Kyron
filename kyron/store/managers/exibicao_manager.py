@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from kyron.jogo import Jogo
 from kyron.modelos.biblioteca import ModeloDaBiblioteca
+from kyron.playstation import versoes
 from kyron.store.managers.manager import Manager
 from kyron.store.managers.sgdb_manager import SgdbManager
 from kyron.store.managers.steam_api_manager import SteamAPIManager
@@ -41,4 +42,5 @@ class ExibicaoManager(Manager):
     def _ver(self, jogo: Jogo) -> None:
         if self.ao_ver is not None:
             self.ao_ver(jogo)
+        versoes.conferir(jogo)
         self.modelo.atualizar(jogo)

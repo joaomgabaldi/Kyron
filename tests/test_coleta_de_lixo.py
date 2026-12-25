@@ -9,7 +9,9 @@ import threading
 import weakref
 from types import SimpleNamespace
 
+import shiboken6
 from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtQml import QQmlApplicationEngine
 
 from kyron import app as modulo_app
 from kyron.jogo import Jogo
@@ -88,3 +90,17 @@ def test_jogo_solto_em_outra_thread_e_destruido_na_principal(app_qt):  # noqa: A
     laco.exec()
     assert fraca() is None
     assert destruido_em == [threading.main_thread().name]
+
+
+def test_o_motor_da_tela_sai_antes_do_fim_do_main(app_qt, monkeypatch):  # noqa: ARG001
+    """A tela sai antes dos modelos que ela lê: senão o fechamento enche o log de TypeError."""
+    motores, eventos = [], []
+
+    def abrir(_app, _argv, abertura):
+        abertura.aplicativo = SimpleNamespace(reiniciar=False)
+        abertura.motor = QQmlApplicationEngine()
+        motores.append(abertura.motor)
+
+    preparar_main(monkeypatch, abrir, eventos)
+    assert modulo_app.main(["kyron"]) == 0
+    assert not shiboken6.isValid(motores[0])

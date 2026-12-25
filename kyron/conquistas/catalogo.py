@@ -33,6 +33,7 @@ VALIDADE = 7 * 24 * 3600
 VALIDADE_SEM_RARIDADE = 24 * 3600
 _FUTURO_TOLERADO = 24 * 3600
 RARA_ABAIXO_DE = 10.0
+TIPOS = ("", "bronze", "prata", "ouro", "platina")
 _API = "https://api.steampowered.com/ISteamUserStats"
 _ICONE_DA_STEAM = "https://shared.steamstatic.com/community_assets/images/apps/{appid}/{arquivo}"
 # O schema traz só o nome do arquivo do ícone; qualquer outra coisa é ignorada.
@@ -52,6 +53,8 @@ class ConquistaInfo:
     icone_cinza: str
     oculta: bool
     porcentagem: Optional[float] = None
+    # Só nos troféus do PlayStation: "bronze", "prata", "ouro" ou "platina".
+    tipo: str = ""
 
     @property
     def rara(self) -> bool:
@@ -287,6 +290,7 @@ def _info_do_cache(item: Any) -> ConquistaInfo:
     if (
         not all(isinstance(texto, str) for texto in textos)
         or not isinstance(info.oculta, bool)
+        or info.tipo not in TIPOS
         or (
             porcentagem is not None
             and (
@@ -331,7 +335,7 @@ def em_cache(appid: str) -> Optional[Catalogo]:
 
 def guardar(appid: str, cat: Catalogo) -> None:
     """Grava o catálogo no cache. A chave é o appID da Steam, `xbox-<titleId>`,
-    `epic-<namespace>` ou `ea-<conjunto>`."""
+    `epic-<namespace>`, `ea-<conjunto>` ou `playstation-<conjunto>`."""
     # A varredura e a varredura de um jogo podem gravar o mesmo appID ao mesmo tempo.
     gravar_atomico(
         _arquivo_do_cache(appid),

@@ -37,6 +37,7 @@ def _fechar(monkeypatch, falhar=()):
     passos = []
     monkeypatch.setattr(app, "login", _Gravador(passos, "login", falhar))
     monkeypatch.setattr(app, "ea_conta", _Gravador(passos, "ea", falhar))
+    monkeypatch.setattr(app, "playstation_conta", _Gravador(passos, "playstation", falhar))
     monkeypatch.setattr(app, "icones", _Gravador(passos, "icones", falhar))
     monkeypatch.setattr(app, "async_manager", _Gravador(passos, "async", falhar))
     monkeypatch.setattr(app, "copias_animadas", _Gravador(passos, "copias", falhar))
@@ -53,7 +54,8 @@ def _fechar(monkeypatch, falhar=()):
 
 
 _ORDEM = [
-    "bp.encerrar", "preferencias.fechar", "sessao.devolver", "login.cancelar_pendente", "ea.gravar_pendente", "verificador.stop",
+    "bp.encerrar", "preferencias.fechar", "sessao.devolver", "login.cancelar_pendente", "ea.gravar_pendente", "playstation.gravar_pendente",
+    "verificador.stop",
     "hltb.stop", "tamanho.stop", "varredura.stop", "edicao.cancelar", "async.encerrar", "copias.encerrar",
     "icones.encerrar",
 ]  # fmt: skip

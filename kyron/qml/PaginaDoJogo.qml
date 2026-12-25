@@ -32,10 +32,12 @@ Item {
     readonly property color corDeAviso: Tema.avisoIcone
     property bool tecladoEmUso: false
 
+    onWidthChanged: linha.soltar()
+
     TextMetrics { id: zeroDoTitulo; text: "0"; font { family: Tema.fonte; pixelSize: Tema.titulo1; weight: Tema.pesoTitulo1 } }
 
     function focarInicial() {
-        (detalhes.zerado ? botaoStatus : botaoJogar).forceActiveFocus(tecladoEmUso ? Qt.TabFocusReason : Qt.OtherFocusReason)
+        (detalhes.zerado || !detalhes.podeAbrir ? botaoStatus : botaoJogar).forceActiveFocus(tecladoEmUso ? Qt.TabFocusReason : Qt.OtherFocusReason)
     }
     function focarGrade() { focarInicial() }
     function mostrarSelecao() {}
@@ -43,7 +45,10 @@ Item {
     function xDoAtual() { return raiz.mapToItem(null, raiz.width / 2, 0).x }
 
     function linhasDeBotoes() {
-        var linhas = [[cartaoDeConquistas.botao], [botaoStatus, botaoAnotacao], [avisoDeAtualizacao],
+        var daVersao = []
+        for (var i = 0; i < repetidorDasVersoes.count; ++i) daVersao.push(repetidorDasVersoes.itemAt(i))
+        var linhas = [daVersao, [cartaoDeConquistas.botao], tempoDeJogo.activeFocusOnTab ? [tempoDeJogo] : [],
+                      [botaoStatus, botaoAnotacao], [avisoDeAtualizacao],
                       [botaoJogar, botaoEditar, botaoExcluir, botaoRemover, botaoBuscar]]
         return linhas.map(l => l.filter(b => b.visible && b.enabled)).filter(l => l.length > 0)
     }
@@ -68,6 +73,15 @@ Item {
         botao.forceActiveFocus(Qt.TabFocusReason)
         mostrarBotao(botao)
         return true
+    }
+    // Trocar de versão (ou perder uma, numa sincronização) pode esconder ou destruir o botão com o foco.
+    readonly property string versaoMostrada: detalhes.versao + detalhes.versoes.length
+    onVersaoMostradaChanged: Qt.callLater(recuperarFoco)
+    function recuperarFoco() {
+        if (StackView.status !== StackView.Active) return
+        var foco = Window.window ? Window.window.activeFocusItem : null
+        for (var p = raiz; p && foco; p = p.parent) if (p === foco) foco = null
+        if (!foco || !foco.visible) focarInicial()
     }
     function mostrarBotao(botao) {
         var topo = botao.mapToItem(rolagem.contentItem, 0, 0).y
@@ -99,8 +113,13 @@ Item {
     StackView.onActivated: Qt.callLater(() => {
         focarInicial()
         if (anotarAoEntrar) abrirAnotacao()
+        anotarAoEntrar = false  // a página volta a ser ativada ao sair do "Tempo de jogo"
     })
     property bool anotarAoEntrar: false
+    function anotar() {
+        if (StackView.status === StackView.Active) abrirAnotacao()
+        else anotarAoEntrar = true
+    }
     function abrirAnotacao() { if (botaoAnotacao.visible) balaoDaAnotacao.open() }
 
     // Preto sob a capa desfocada; a imagem continua sob a barra transparente (daí o `y` negativo).
@@ -216,7 +235,7 @@ Item {
         objectName: "rolagemDaPagina"
         anchors.fill: parent
         contentWidth: width
-        contentHeight: Math.max(height, linha.height + 2 * linha.margem)
+        contentHeight: Math.max(height, linha.height + 2 * linha.margem, linha.fimTravado)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
@@ -225,8 +244,19 @@ Item {
         GridLayout {
             id: linha
             readonly property real margem: raiz.compacta ? 12 : 24
-            x: Math.max(margem, (rolagem.width - width) / 2)
-            y: Math.max(margem, (rolagem.contentHeight - height) / 2)
+            // Outra versão muda o tamanho do conteúdo, que é centrado: a página fica onde estava, para o botão não sair de baixo do mouse.
+            property size travado: Qt.size(0, 0)
+            // Com um conteúdo menor, a rolagem perto do fim recuaria.
+            property real fimTravado: 0
+            function travar() {
+                if (travado.width > 0) return
+                travado = Qt.size(width, height)
+                dados.topo = dados.y
+                fimTravado = rolagem.contentHeight > rolagem.height ? rolagem.contentHeight : 0
+            }
+            function soltar() { travado = Qt.size(0, 0); dados.topo = -1; fimTravado = 0 }
+            x: Math.max(margem, Math.min((rolagem.width - (!raiz.compacta && travado.width || width)) / 2, rolagem.width - margem - width))
+            y: Math.max(margem, Math.min((rolagem.contentHeight - (travado.height || height)) / 2, rolagem.contentHeight - margem - height))
             width: Math.min(implicitWidth, rolagem.width - 2 * margem)
             columns: raiz.compacta ? 1 : 2
             columnSpacing: 48
@@ -292,9 +322,11 @@ Item {
 
             ColumnLayout {
                 id: dados
+                property real topo: -1
                 Layout.fillWidth: true
                 Layout.maximumWidth: dados.implicitWidth
-                Layout.alignment: raiz.compacta ? Qt.AlignHCenter | Qt.AlignTop : Qt.AlignVCenter
+                Layout.alignment: raiz.compacta ? Qt.AlignHCenter | Qt.AlignTop : topo >= 0 ? Qt.AlignTop : Qt.AlignVCenter
+                Layout.topMargin: raiz.compacta ? 0 : Math.max(0, topo)
                 spacing: 0
 
                 Item {
@@ -337,6 +369,35 @@ Item {
                         text: detalhes.nome
                         textFormat: Text.PlainText
                         font: titulo.font
+                    }
+                }
+
+                // O jogo que existe no PC e no PlayStation: a versão que a página mostra.
+                Rectangle {
+                    objectName: "botoesDaVersao"
+                    Layout.bottomMargin: 6
+                    Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignLeft
+                    visible: detalhes.versoes.length > 0
+                    implicitWidth: versoes.implicitWidth + 6
+                    implicitHeight: 34
+                    radius: 9
+                    color: Tema.botao
+                    Row {
+                        id: versoes
+                        anchors.centerIn: parent
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: qsTr("Plataforma")
+                        Repeater {
+                            id: repetidorDasVersoes
+                            model: detalhes.versoes
+                            BotaoDoPeriodo {
+                                required property var modelData
+                                objectName: "versao-" + modelData.plataforma
+                                text: modelData.rotulo
+                                checked: detalhes.versao === modelData.plataforma
+                                onClicked: { linha.travar(); detalhes.escolherVersao(modelData.plataforma) }
+                            }
+                        }
                     }
                 }
 
@@ -502,14 +563,19 @@ Item {
                     Linha { text: detalhes.adicionado }
                     Linha { text: detalhes.jogadoPorUltimo }
                     // O total vira o histórico sem ser link nem botão (destoariam das duas linhas ao lado): sublinhado, cursor de mão e dica avisam.
-                    // shortcut: o total não recebe o foco do teclado nem do controle, sai se pedirem.
+                    // shortcut: no PC o total não recebe o foco do teclado nem do controle, sai se pedirem.
                     Linha {
                         id: tempoDeJogo
                         objectName: "tempoDeJogo"
-                        readonly property bool clicavel: detalhes.temSessoes
-                        readonly property string dica: clicavel ? qsTr("Ver o histórico de sessões") : ""
+                        readonly property bool noPc: detalhes.versao === "pc"
+                        readonly property bool clicavel: noPc ? detalhes.temSessoes : text !== ""
+                        readonly property string dica: !clicavel ? "" : noPc ? qsTr("Ver o histórico de sessões") : qsTr("Ver no Tempo de jogo")
                         text: detalhes.tempoDeJogo
                         font.underline: clicavel
+                        activeFocusOnTab: clicavel && !noPc
+                        function click() { raiz.abrirHistorico() }  // o Enter da página e o A do controle clicam no item com o foco
+                        Keys.onSpacePressed: click()
+                        AnelDeFoco { ativo: tempoDeJogo.activeFocus; raio: 4 }
                         Accessible.role: clicavel ? Accessible.Button : Accessible.StaticText
                         Accessible.name: text
                         Accessible.description: dica
@@ -649,6 +715,9 @@ Item {
                 }
 
                 GridLayout {
+                    objectName: "linhaDasAcoes"
+                    readonly property bool noConsole: detalhes.versao.startsWith("ps")
+                    Layout.minimumHeight: noConsole && !raiz.compacta ? botaoJogar.implicitHeight : 0
                     Layout.topMargin: 24
                     Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignLeft
                     columns: raiz.compacta ? 1 : 2
@@ -659,7 +728,7 @@ Item {
                         id: botaoJogar
                         objectName: "botaoJogarDaPagina"
                         Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignVCenter
-                        visible: !detalhes.zerado
+                        visible: !detalhes.zerado && detalhes.podeAbrir
                         focusPolicy: Qt.StrongFocus
                         hoverEnabled: true
                         text: qsTr("Iniciar")
@@ -695,7 +764,7 @@ Item {
                         }
                     }
                     RowLayout {
-                        Layout.leftMargin: raiz.compacta ? 0 : 15
+                        Layout.leftMargin: raiz.compacta || parent.noConsole ? 0 : 15
                         Layout.topMargin: raiz.compacta ? 30 : 0
                         Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignVCenter
                         spacing: 6

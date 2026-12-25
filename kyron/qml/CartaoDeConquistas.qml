@@ -14,7 +14,7 @@ ColumnLayout {
 
     Text {
         Layout.leftMargin: 3
-        text: qsTr("Conquistas")
+        text: bloco.dados.trofeus === true ? qsTr("Troféus") : qsTr("Conquistas")
         textFormat: Text.PlainText
         color: Tema.textoSecundario
         font { family: Tema.fonte; pixelSize: Tema.legenda; weight: Tema.pesoForte }
@@ -29,11 +29,11 @@ ColumnLayout {
         topPadding: 12
         bottomPadding: 12
         implicitWidth: leftPadding + Math.max(260, contentItem.implicitWidth) + rightPadding
-        Accessible.name: qsTr("Conquistas, %1").arg(bloco.dados.contagem || "")
+        Accessible.name: (bloco.dados.trofeus === true ? qsTr("Troféus, %1") : qsTr("Conquistas, %1")).arg(bloco.dados.contagem || "")
         hoverEnabled: true
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
-        onClicked: conquistasDoJogo.abrir(detalhes.jogoId)
+        onClicked: conquistasDoJogo.abrir(detalhes.idDasConquistas)
 
         contentItem: ColumnLayout {
             spacing: 8
@@ -105,6 +105,6 @@ ColumnLayout {
             }
             AnelDeFoco { ativo: cartao.visualFocus; raio: 12; afastamento: -1 }
         }
-        Dica { texto: qsTr("Ver todas as conquistas"); ativa: cartao.hovered }
+        Dica { texto: bloco.dados.trofeus === true ? qsTr("Ver todos os troféus") : qsTr("Ver todas as conquistas"); ativa: cartao.hovered }
     }
 }

@@ -7,6 +7,8 @@
 Um teste nunca importa outro `test_*.py`: importar um arquivo de teste de outro roda a coleta de novo.
 """
 
+import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from kyron import aplicativo as aplicativo_modulo
 from kyron import shared
 from kyron.aplicativo import Aplicativo
 from kyron.jogo import Jogo
@@ -32,6 +35,7 @@ from kyron.modelos.saves import SavesDoJogo
 from kyron.modelos.sessao import ModeloDaSessao
 from kyron.modelos.sobre import Sobre
 from kyron.modelos.tarefas import PainelDasTarefas
+from kyron.modelos.tempo_de_jogo import TempoDeJogo
 from kyron.modelos.zerados_manuais import SeletorDeZerados
 from kyron.ponte import Ponte
 from kyron.utils.app_updater import AppUpdater
@@ -91,7 +95,7 @@ def _achar(raiz, nome):
 
 
 def _jogos(*itens):
-    return [Jogo({"game_id": f"imported_{n}", "source": "imported", "name": nome, **extra}) for n, nome, extra in itens]
+    return [Jogo({"game_id": f"imported_{n}", "source": "imported", "name": nome, "executable": "x.exe", **extra}) for n, nome, extra in itens]
 
 
 class _LeitorFalso:
@@ -122,6 +126,9 @@ class _LojaFalsa(QObject):
     def get(self, game_id):
         return self.por_id.get(game_id)
 
+    def __iter__(self):
+        return iter(list(self.por_id.values()))
+
 
 class _App:
     def __init__(self, jogos, animacoes=True, cortina=None, cortina_da_abertura=None):
@@ -139,6 +146,7 @@ class _App:
         self.aplicativo = Aplicativo(self.ponte.fila)
         self.edicao = ModeloDaEdicao(self.aplicativo)
         self.historico = HistoricoDeSessoes(self.loja)
+        self.tempoDeJogo = TempoDeJogo(self.loja)
         # O `SavesDoJogo` liga o `jogo_excluido` da store; uma store de verdade, posta por quem importa o `_App`, fica.
         # A falsa sai no `fechar`: deixada, os testes de outros arquivos achariam os jogos daqui.
         self._store_de_antes = shared.store
@@ -177,7 +185,7 @@ class _App:
             ("filtros", self.filtros), ("paginaTodos", self.todos), ("paginaZerados", self.zerados),
             ("aplicativo", self.aplicativo), ("ponte", self.ponte), ("controle", self.controle),
             ("detalhes", self.detalhes), ("edicao", self.edicao), ("bigPicture", self.big_picture),
-            ("sessao", self.sessao), ("historico", self.historico), ("saves", self.saves),
+            ("sessao", self.sessao), ("historico", self.historico), ("tempoDeJogo", self.tempoDeJogo), ("saves", self.saves),
             ("conquistasDoJogo", self.conquistas), ("preferencias", self.preferencias),
             ("painelDasTarefas", self.painel_das_tarefas),
             ("restauracao", self.restauracao),
@@ -209,6 +217,19 @@ class _App:
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         if shared.store is self.loja:
             shared.store = self._store_de_antes
+
+
+def ligar_animacoes(monkeypatch, tmp_path):
+    """Os próximos `_App` rodam com as animações, que a suíte desliga por um argumento da única `QGuiApplication`: usam uma
+    cópia do QML em que o `Tema` não o olha."""
+    copia = shutil.copytree(QML, tmp_path / "qml")
+    tema = copia / "Tema.qml"
+    texto = tema.read_text(encoding="utf-8")
+    argumento = '!Qt.application.arguments.includes("--sem-animacao-de-dialogo")'
+    assert argumento in texto
+    tema.write_text(texto.replace(argumento, "true"), encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "QML", copia)
+    monkeypatch.setattr(aplicativo_modulo, "_animacoes_do_sistema", lambda: True)  # não depende do ajuste do Windows
 
 
 def _tres():

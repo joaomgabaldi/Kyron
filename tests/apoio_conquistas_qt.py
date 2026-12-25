@@ -29,11 +29,11 @@ class _Detalhes(QObject):
 
     def __init__(self, *jogos):
         super().__init__()
-        self.jogoId = ""
+        self.jogoId = self.idDasConquistas = ""
         self.loja = _Loja(*jogos)
 
     def mostrar(self, game_id):
-        self.jogoId = game_id
+        self.jogoId = self.idDasConquistas = game_id
         self.alterado.emit()
 
 

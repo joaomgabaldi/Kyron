@@ -9,6 +9,7 @@ QML: `lupdate` em `kyron/qml`. O `-target-language` é obrigatório: sem ele o p
 
 import argparse
 import ast
+import os
 import shutil
 import subprocess
 import sys
@@ -103,7 +104,8 @@ def _lupdate(idioma: str, ts: Path) -> None:
 
 
 def _qml_gerado(idioma: str) -> str:
-    temporario = I18N / f"_conferir_qml_{idioma}.ts"
+    # Um por processo: dois ao mesmo tempo no mesmo arquivo apagariam as traduções.
+    temporario = I18N / f"_conferir_qml_{idioma}_{os.getpid()}.ts"
     existente = I18N / f"kyron_qml_{idioma}.ts"
     if existente.exists():
         shutil.copy2(existente, temporario)

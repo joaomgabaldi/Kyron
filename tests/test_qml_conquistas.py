@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -667,4 +668,33 @@ def test_icone_da_conquista_usa_o_fundo_de_7_2_por_cento(app_qt):
     assert _expr(ladrilho, "color.a") == pytest.approx(texto_a * 0.072, abs=0.002)
     estrela = _achar(icone, "estrelaDaConquista")
     assert _expr(estrela, "cor.a") == pytest.approx(texto_a * 0.6, abs=0.01)
+    app.fechar()
+
+
+# -- os troféus do PlayStation ------------------------------------------------------------------
+
+
+def _rotulos(item):
+    """Os textos à vista dentro do item."""
+    achados = [item] if isinstance(item.property("text"), str) and item.property("visible") else []
+    return [i.property("text") for i in achados] + [texto for filho in item.childItems() for texto in _rotulos(filho)]
+
+
+@pytest.mark.parametrize(
+    ("tipo", "esperados"),
+    [
+        ("", ("Conquistas", "Conquistas, 2 de 3", "Desbloqueadas", "Bloqueadas", "Faça algo.")),
+        ("ouro", ("Troféus", "Troféus, 2 de 3", "Desbloqueados", "Bloqueados", "Ouro · Faça algo.")),
+    ],
+)
+def test_textos_das_conquistas_e_dos_trofeus(app_qt, tipo, esperados):
+    titulo, nome, desbloqueadas, bloqueadas, subtitulo = esperados
+    app = _app(replace(CAT, conquistas=tuple(replace(info, tipo=tipo) for info in CAT.conquistas)))
+    _pagina, dialogo = _abrir_lista(app)
+    assert titulo in _rotulos(app.achar("blocoDeConquistas"))
+    assert _expr(app.achar("cartaoDeConquistas"), "Accessible.name") == nome
+    assert dialogo.property("nomeAcessivel") == titulo
+    assert app.achar("secaoDesbloqueadas").property("titulo") == desbloqueadas
+    assert app.achar("secaoBloqueadas").property("titulo") == bloqueadas
+    assert subtitulo in _rotulos(app.achar("secaoDesbloqueadas"))
     app.fechar()

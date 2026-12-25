@@ -1,0 +1,11 @@
+{
+  "trophySetVersion": "01.00",
+  "hasTrophyGroups": false,
+  "trophies": [
+    {"trophyId": 0, "trophyHidden": false, "trophyType": "platinum", "trophyName": "Lorde Prístino", "trophyDetail": "Obtenha todos os troféus.", "trophyIconUrl": "https://psnobj.prod.dl.playstation.net/psnobj/NPWR12345_00/0.png", "trophyGroupId": "default"},
+    {"trophyId": 1, "trophyHidden": false, "trophyType": "gold", "trophyName": "Espada lendária", "trophyDetail": "Obtenha todas as espadas.", "trophyIconUrl": "https://psnobj.prod.dl.playstation.net/psnobj/NPWR12345_00/1.png", "trophyGroupId": "default"},
+    {"trophyId": 2, "trophyHidden": true, "trophyType": "silver", "trophyName": "Fim secreto", "trophyDetail": "Veja o fim secreto.", "trophyIconUrl": "https://psnobj.prod.dl.playstation.net/psnobj/NPWR12345_00/2.png", "trophyGroupId": "default"},
+    {"trophyId": 3, "trophyHidden": false, "trophyType": "bronze", "trophyName": "Primeiro passo", "trophyDetail": "Comece a jornada.", "trophyIconUrl": "https://psnobj.prod.dl.playstation.net/psnobj/NPWR12345_00/3.png", "trophyGroupId": "default"}
+  ],
+  "totalItemCount": 4
+}

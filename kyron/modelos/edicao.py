@@ -33,6 +33,7 @@ from kyron.modelos.seletores import (
     SeletorDoSgdb,
     pasta_do_ludusavi,
 )
+from kyron.playstation import versoes
 from kyron.saves import ludusavi
 from kyron.store.managers.hltb_manager import shared_helper as shared_hltb_helper
 from kyron.utils import capa_video, game_logo, session_fita, session_wallpaper
@@ -247,6 +248,11 @@ class ModeloDaEdicao(QObject):
     @Property(bool, notify=abertoChanged)
     def zerado(self) -> bool:
         return bool(self._jogo and self._jogo.zerado)
+
+    @Property(bool, notify=abertoChanged)
+    def doPlaystation(self) -> bool:  # noqa: N802
+        """O executável, a sessão, as atualizações e os saves são do PC: a tela os esconde."""
+        return bool(self._jogo and self._jogo.do_playstation)
 
     @Property(bool, notify=ocupadoChanged)
     def ocupado(self) -> bool:
@@ -826,7 +832,8 @@ class ModeloDaEdicao(QObject):
     @Slot(str)
     @Slot(str, bool)
     def abrir(self, game_id: str, avancadas: bool = False) -> None:
-        if self._aberto or (jogo := shared.store.get(game_id)) is None:
+        # Entre as versões de um jogo, a que dá ao cartão e à página a capa e os textos: mudar outra não apareceria.
+        if self._aberto or (jogo := shared.store.get(versoes.representante(game_id))) is None:
             return
         self._abrir(jogo)
         if avancadas:

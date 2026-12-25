@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import wave
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,6 +50,11 @@ def test_lista_so_tem_jogos_da_biblioteca_do_mais_recente():
 def test_empate_de_jogado_em_vai_por_nome():
     linhas = [_linha("1", 0, nome="beta"), _linha("2", 0, nome="Alfa")]
     assert [j.nome for j in regras.jogos_da_biblioteca(linhas)] == ["Alfa", "beta"]
+
+
+def test_big_picture_sem_jogo_do_playstation():
+    linhas = [_linha("pc"), replace(_linha("ps"), plataformas=("ps5",)), replace(_linha("dois"), plataformas=("pc", "ps5"))]
+    assert {j.jogo_id for j in regras.jogos_da_biblioteca(linhas)} == {"pc", "dois"}
 
 
 # --- entrada automática e repetição --------------------------------------------------------------

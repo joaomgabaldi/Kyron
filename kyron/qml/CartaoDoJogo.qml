@@ -18,6 +18,10 @@ Rectangle {
     property bool naVista: true
     property bool tocarSempre: false
     property bool temAtualizacao: false
+    property var plataformas: ["pc"]
+    property bool podeAbrir: true
+    // O jogo só do PC não leva selo.
+    readonly property var selos: plataformas.length === 1 && plataformas[0] === "pc" ? [] : plataformas
     readonly property bool animando: capaAnimada !== "" && naVista && (tocarSempre || passando)
         && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
     // Parar pausa no quadro atual (`tocador_capas.py`): o arquivo da cópia fica aberto por 30 s, e só então a capa volta
@@ -96,6 +100,7 @@ Rectangle {
 
     Accessible.role: Accessible.Button
     Accessible.name: nome
+    Accessible.description: selos.join(", ").toUpperCase()
     Accessible.onPressAction: abrirDetalhes(jogoId)
 
     HoverHandler { id: passagem }
@@ -171,6 +176,19 @@ Rectangle {
         }
     }
 
+    Row {
+        x: 6
+        y: cartao.alturaDaCapa - height - 6
+        spacing: 4
+        Repeater {
+            model: cartao.selos
+            SeloDaPlataforma {
+                required property string modelData
+                plataforma: modelData
+            }
+        }
+    }
+
     Girador {
         objectName: "carregando"
         anchors { horizontalCenter: capa.horizontalCenter; verticalCenter: capa.verticalCenter }
@@ -232,6 +250,7 @@ Rectangle {
             BotaoRedondo {
                 id: botaoJogar
                 objectName: "botaoJogar"
+                visible: cartao.podeAbrir
                 x: 6; y: 6
                 icone: "media-playback-start"
                 dica: qsTr("Iniciar")

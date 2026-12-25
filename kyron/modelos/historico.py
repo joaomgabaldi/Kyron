@@ -50,6 +50,7 @@ class HistoricoDeSessoes(QObject):
     # Sinais próprios: trocar o período não refaz as linhas da tabela, e "Mostrar mais" não redesenha o gráfico.
     tabelaMudou = Signal()  # noqa: N815
     graficoMudou = Signal()  # noqa: N815
+    sessaoExcluida = Signal()  # noqa: N815
 
     _p = partial(_prop, notify=alterado)
     _t = partial(_prop, notify=tabelaMudou)
@@ -186,6 +187,7 @@ class HistoricoDeSessoes(QObject):
         jogo.save()
         jogo.update()
         self._reler()
+        self.sessaoExcluida.emit()
 
     @Slot(float, result=str)
     def dica(self, fracao: float) -> str:

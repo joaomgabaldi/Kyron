@@ -6,6 +6,9 @@
 
 As funções puras recebem o `Jogo` e devolvem o texto da linha, ou `""` quando ela some. `DetalhesDoJogo` é o modelo que o QML
 lê (`detalhes`): segue um jogo por vez e busca o logo e o desfoque fora da thread principal.
+
+Um jogo que existe no PC e no PlayStation tem uma página só: a capa, o logo e os textos são sempre os do principal (o do
+cartão da grade), e o Iniciar, os tempos, o tamanho, os DLCs, a atualização e as conquistas são os da versão mostrada.
 """
 
 import ctypes
@@ -24,6 +27,8 @@ from PySide6.QtQuick import QQuickImageProvider
 from kyron.emuladores import ini
 from kyron.jogo import STATUS_LABELS, Jogo, status_label
 from kyron.modelos.ordem import Linha, _url_da_capa, url_da_copia  # noqa: PLC2701
+from kyron.playstation import versoes
+from kyron.playstation.versoes import Versao
 from kyron.utils import copias_animadas, desfoque, game_logo, session_log
 from kyron.utils.format_playtime import format_playtime, format_size
 from kyron.utils.hltb import format_hltb_time
@@ -77,13 +82,15 @@ def adicionado(jogo: Jogo) -> str:
     return _("Adicionado: {}").format(relative_date(jogo.added))
 
 
-def jogado_por_ultimo(jogo: Jogo) -> str:
-    data = relative_date(jogo.last_played) if jogo.last_played else _("nunca")
+def jogado_por_ultimo(*jogos: Jogo) -> str:
+    ultima = versoes.tempo_e_ultima(*jogos)[1]
+    data = relative_date(ultima) if ultima else _("nunca")
     return _("Jogado por último: {}").format(data)
 
 
-def tempo_de_jogo(jogo: Jogo) -> str:
-    return _("Tempo de jogo: {}").format(format_playtime(jogo.playtime)) if jogo.playtime else ""
+def tempo_de_jogo(*jogos: Jogo) -> str:
+    segundos = versoes.tempo_e_ultima(*jogos)[0]
+    return _("Tempo de jogo: {}").format(format_playtime(segundos)) if segundos else ""
 
 
 def tamanho(jogo: Jogo) -> str:
@@ -184,17 +191,18 @@ _PADRAO: dict[str, Any] = {
             "jogoId", "nome", "capa", "capaAnimada", "logo", "desenvolvedora", "publicadora",
             "dataDeLancamento", "nota", "metacritic", "avaliacoes", "genero", "controle", "descricao",
             "adicionado", "jogadoPorUltimo", "tempoDeJogo", "tamanho", "rotuloDoStatus", "status",
-            "dicaDaAnotacao", "anotacao", "fundo", "fundoVivo",
+            "dicaDaAnotacao", "anotacao", "fundo", "fundoVivo", "versao",
         ),
         "",
     ),
     **dict.fromkeys(
-        ("controleRecomendado", "zerado", "carregando", "temAtualizacao", "mostraAnotacao", "anotacaoEditavel", "temSessoes"),
+        ("controleRecomendado", "zerado", "carregando", "temAtualizacao", "mostraAnotacao", "anotacaoEditavel", "temSessoes", "podeAbrir"),
         False,
     ),
     "larguraDoLogo": 0,
     "hltb": {},
     "dlcs": [],
+    "versoes": [],
     "opacidadeDoFundo": 0.3,
 }  # fmt: skip
 
@@ -253,6 +261,8 @@ class DetalhesDoJogo(QObject):
     """O jogo da página de detalhes, em propriedades que o QML lê. Só na thread principal."""
 
     alterado = Signal()
+    # Só quando as versões mudam: os botões recriados a cada `alterado` perderiam o foco.
+    versoesMudaram = Signal()  # noqa: N815
     # O jogo mostrado foi excluído, removido ou saiu dos Jogos Zerados: a página deve fechar.
     sair = Signal()
 
@@ -282,6 +292,7 @@ class DetalhesDoJogo(QObject):
     rotuloDoStatus = _p(str, "rotuloDoStatus")  # noqa: N815
     status = _p(str, "status")  # vazio sem status: o dado da tela somente leitura, não o rótulo do botão
     zerado = _p(bool, "zerado")
+    podeAbrir = _p(bool, "podeAbrir")  # noqa: N815
     carregando = _p(bool, "carregando")
     temAtualizacao = _p(bool, "temAtualizacao")  # noqa: N815
     mostraAnotacao = _p(bool, "mostraAnotacao")  # noqa: N815
@@ -292,6 +303,9 @@ class DetalhesDoJogo(QObject):
     fundo = _p(str, "fundo")
     fundoVivo = _p(str, "fundoVivo")  # noqa: N815
     opacidadeDoFundo = _p(float, "opacidadeDoFundo")  # noqa: N815
+    versao = _p(str, "versao")  # "pc", "ps5" ou "ps4"
+    idDasConquistas = _p(str, "jogoId")  # noqa: N815  # o jogo cujas conquistas a página mostra: o da versão
+    versoes = _prop("QVariantList", "versoes", versoesMudaram)  # os botões; vazia quando não aparecem
     del _p
     statusOpcoes = Property("QVariantList", lambda self: [[k, v] for k, v in STATUS_LABELS.items()], constant=True)  # noqa: N815
 
@@ -304,6 +318,12 @@ class DetalhesDoJogo(QObject):
         # Só referência fraca ao jogo: a página não pode prender um jogo que a store já soltou.
         self._jogo: weakref.ref | None = None
         self._removido = False
+        # Os jogos da versão mostrada (a mesma plataforma pode ter mais de um título), e os que a página ouve.
+        self._mostrados: list[str] = []
+        self._ligados: list[weakref.ref] = []
+        self._irmaos: list[str] = []  # as versões do jogo, a mostrada inclusive
+        self._principal = ""  # de quem são a capa, o logo e os textos
+        self._vista = ""  # como em `FiltrosDaBiblioteca.vista`, na abertura
         # O jogo que a página segue agora; "" depois de `sair`/`esquecer`: resultado atrasado é descartado.
         self._atual = ""
         self._luminancia = _RESERVA
@@ -313,6 +333,7 @@ class DetalhesDoJogo(QObject):
         self._buscas_de_logo: set[str] = set()
         # O `jogo_excluido` sai de threads do importador: a conexão enfileirada leva à principal.
         store.jogo_excluido.connect(self._excluido, Qt.ConnectionType.QueuedConnection)
+        versoes.sinais.mudou.connect(self._versoes_mudaram)
         # Referência fraca: o gancho é global e o modelo pode morrer antes.
         fraca = weakref.ref(self)
         copias_animadas.soltar_da_pagina = lambda game_id: (m := fraca()) and m.soltar_copia(game_id)
@@ -327,26 +348,81 @@ class DetalhesDoJogo(QObject):
 
     @Slot(str, result=bool)
     def mostrar(self, game_id: str) -> bool:
-        """Passa a seguir o jogo; `False` (sem mudar nada) se ele não está na loja."""
+        return self.mostrarNaVista(game_id, "")
+
+    @Slot(str, str, result=bool)
+    def mostrarNaVista(self, game_id: str, vista: str) -> bool:  # noqa: N802
+        """Passa a seguir o jogo, na versão do PC ou na primeira que o filtro mostra (``vista`` como em
+        `FiltrosDaBiblioteca.vista`); `False` (sem mudar nada) se ele não está na loja."""
         jogo = self._store.get(game_id)
         if jogo is None:
             return False
         self._desligar()
-        trocou = self._v["jogoId"] != game_id
-        self._jogo = weakref.ref(jogo)
-        self._atual = game_id
-        self._removido = jogo.removed
-        # Conexão para o próprio QObject: o `atualizado` também sai de outras threads, e chega aqui na principal.
-        jogo.atualizado.connect(self._ao_atualizar)
-        self._atualizar(jogo, trocou)
+        self._vista = vista
+        self._seguir(jogo, "")
         return True
 
-    def _desligar(self) -> None:
-        if self._jogo is not None and (antigo := self._jogo()) is not None:
+    @Slot(str, result=bool)
+    def mostraOJogo(self, game_id: str) -> bool:  # noqa: N802
+        """Se a página segue este jogo, em qualquer versão."""
+        return bool(self._atual) and game_id in (self._atual, *self._irmaos)
+
+    @Slot(str)
+    def escolherVersao(self, plataforma: str) -> None:  # noqa: N802
+        """Troca de versão. A escolha vale só enquanto a página está aberta."""
+        if (jogo := self._mostrado()) is not None:
+            self._seguir(jogo, plataforma)
+
+    def _partes(self, game_id: str) -> tuple[list[Versao], list[Versao]]:
+        """As versões do jogo que estão na biblioteca e, delas, as que o filtro mostra."""
+        # Os grupos se refazem no ciclo seguinte: uma versão que acabou de sair ainda está neles.
+        todas = [p for p in versoes.do_jogo(game_id) if (j := self._store.get(p.game_id)) is not None and not j.removed]
+        return todas, [p for p in todas if not self._vista or (p.plataforma == "pc") == (self._vista == "pc")]
+
+    def _seguir(self, jogo: Jogo, plataforma: str) -> None:
+        """Mostra a versão de ``plataforma`` do jogo; sem ela, a que já está na tela e, na falta das duas, a primeira."""
+        todas, no_filtro = self._partes(jogo.game_id)
+        partes = no_filtro or todas
+        plataformas = list(dict.fromkeys(parte.plataforma for parte in partes))
+        mostrados, principal = [jogo], jogo
+        if plataformas:
+            atual = self._v["versao"] if self._atual else ""
+            plataforma = next((p for p in (plataforma, atual) if p in plataformas), plataformas[0])
+            # Com dois títulos na mesma plataforma, o jogado por último responde pela versão.
+            da_versao = sorted((p for p in partes if p.plataforma == plataforma), key=lambda p: p.ultima, reverse=True)
+            mostrados = [self._store.get(parte.game_id) for parte in da_versao]
+            principal = self._store.get(todas[0].game_id)
+        jogo = mostrados[0]
+        self._irmaos = [parte.game_id for parte in todas]
+        self._ligar([jogo, *(self._store.get(id_) for id_ in self._irmaos)])
+        if self._atual != jogo.game_id:
+            self._removido = jogo.removed
+        self._jogo = weakref.ref(jogo)
+        self._atual = jogo.game_id
+        self._mostrados = [mostrado.game_id for mostrado in mostrados]
+        trocou, self._principal = self._principal != principal.game_id, principal.game_id
+        botoes = [{"plataforma": p, "rotulo": p.upper()} for p in plataformas] if len(plataformas) > 1 else []
+        self._atualizar(mostrados, principal, trocou, botoes)
+
+    def _ligar(self, jogos: list[Jogo]) -> None:
+        """Passa a ouvir o `atualizado` destes jogos, e só deles."""
+        novos = list(dict.fromkeys(jogos))
+        antigos = [jogo for ref in self._ligados if (jogo := ref()) is not None]
+        if novos == antigos:
+            return
+        for jogo in antigos:
             try:
-                antigo.atualizado.disconnect(self._ao_atualizar)
+                jogo.atualizado.disconnect(self._ao_atualizar)
             except (RuntimeError, TypeError):
                 pass
+        self._ligados = [weakref.ref(jogo) for jogo in novos]
+        for jogo in novos:
+            # Conexão para o próprio QObject: o `atualizado` também sai de outras threads, e chega aqui na principal.
+            jogo.atualizado.connect(self._ao_atualizar)
+
+    def _desligar(self) -> None:
+        self._ligar([])
+        self._mostrados, self._irmaos = [], []
         self._jogo = None
         self._atual = ""
         # Um desfoque a caminho não pode travar o fundo se o mesmo jogo voltar a ser mostrado.
@@ -355,15 +431,18 @@ class DetalhesDoJogo(QObject):
 
     def soltar_copia(self, game_id: str) -> None:
         """Esvazia a cópia animada da página, e o ``AnimatedImage`` larga o arquivo. Só na principal."""
-        if game_id == self._atual and self._v["capaAnimada"]:
+        # A capa pode ser a de outra versão.
+        if game_id in (self._principal, *self._irmaos) and self._atual and self._v["capaAnimada"]:
             self._mesclar({"capaAnimada": ""})
             # O ``AnimatedImage`` só larga o arquivo quando destrói o filme, num ``deleteLater``.
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def copia_pronta(self, game_id: str, _resultado: str) -> None:
         """Uma cópia do jogo ficou pronta: a página toca a grande, sem esperar outra mudança. Só na principal."""
-        if game_id == self._atual and (jogo := self._mostrado()) is not None:
-            caminho = jogo.get_cover_path()
+        # A capa pode ser a de outra versão.
+        do_jogo = self._atual and game_id in (self._principal, *self._irmaos)
+        if do_jogo and (jogo := self._store.get(self._principal)) is not None:
+            caminho = versoes.capa_de(jogo)[1]
             # A linha só se refaz sem a cópia grande (o único caso em que a da grade serve).
             url = url_da_copia(caminho, 1) or Linha.de(jogo).capa_animada
             self._mesclar({"capaAnimada": url})
@@ -384,47 +463,66 @@ class DetalhesDoJogo(QObject):
         if jogo is None:
             return
         removido, self._removido = self._removido, jogo.removed
-        if jogo.removed and (not removido or not jogo.zerado):
-            self._desligar()  # a página fecha: sem repetir o `sair` nem buscar logo para quem ninguém vê
-            self.sair.emit()
+        if self._store.get(self._atual) is None or (jogo.removed and (not removido or not jogo.zerado)):
+            self._saiu()
             return
-        self._atualizar(jogo, False)
+        self._seguir(jogo, "")
+
+    def _saiu(self) -> None:
+        """A versão mostrada saiu da biblioteca: a página passa a outra que o filtro mostre ou, sem ela, fecha."""
+        # Pelas versões que a página conhecia: os grupos podem já ter sido refeitos sem a que saiu.
+        for irmao in self._irmaos:
+            no_filtro = [parte for parte in self._partes(irmao)[1] if parte.game_id != self._atual]
+            if no_filtro:
+                self._seguir(self._store.get(no_filtro[0].game_id), "")
+                return
+        self._desligar()  # a página fecha: sem repetir o `sair` nem buscar logo para quem ninguém vê
+        self.sair.emit()
+
+    @Slot(object)
+    def _versoes_mudaram(self, ids: frozenset[str]) -> None:
+        if self._atual in ids:
+            self._ao_atualizar()  # que também vê se a versão mostrada saiu: este aviso pode vir antes do dela
 
     @Slot(str)
     def _excluido(self, game_id: str) -> None:
         if game_id == self._atual:
-            self._desligar()
-            self.sair.emit()
+            self._saiu()
 
-    def _atualizar(self, jogo: Jogo, trocou: bool) -> None:
-        linha = Linha.de(jogo)
+    def _atualizar(self, mostrados: list[Jogo], principal: Jogo, trocou: bool, botoes: list[dict[str, str]]) -> None:
+        jogo = mostrados[0]
+        linha = Linha.de(principal)
+        no_pc = not jogo.do_playstation
+        tempo = tempo_de_jogo(*mostrados)
         campos = {
-            "jogoId": jogo.game_id, "nome": jogo.name, "capa": linha.capa, "capaAnimada": self._copia_animada(jogo.get_cover_path(), linha),
-            "desenvolvedora": jogo.developer or "", "publicadora": jogo.publisher or "",
-            "dataDeLancamento": data_de_lancamento(jogo), "nota": nota(jogo), "metacritic": metacritic(jogo),
-            "avaliacoes": avaliacoes(jogo), "genero": jogo.genre or "", "controle": controle(jogo),
-            "controleRecomendado": bool(jogo.gamepad_recommended), "descricao": jogo.description or "",
-            "hltb": hltb(jogo), "adicionado": adicionado(jogo), "jogadoPorUltimo": jogado_por_ultimo(jogo),
-            "tempoDeJogo": tempo_de_jogo(jogo), "tamanho": tamanho(jogo),
-            "rotuloDoStatus": rotulo_do_status(jogo), "status": status_label(jogo.status), "zerado": jogo.zerado, "carregando": jogo.loading > 0,
-            "temAtualizacao": bool(jogo.has_update and not jogo.zerado),
+            "nome": principal.name, "capa": linha.capa, "capaAnimada": self._copia_animada(versoes.capa_de(principal)[1], linha),
+            "desenvolvedora": principal.developer or "", "publicadora": principal.publisher or "",
+            "dataDeLancamento": data_de_lancamento(principal), "metacritic": metacritic(principal),
+            "avaliacoes": avaliacoes(principal), "genero": principal.genre or "", "controle": controle(principal),
+            "controleRecomendado": bool(principal.gamepad_recommended), "descricao": principal.description or "",
+            "hltb": hltb(principal), "carregando": principal.loading > 0,
+            "jogoId": jogo.game_id, "versao": versoes.plataforma_de(jogo), "versoes": botoes,
+            "nota": nota(jogo), "adicionado": adicionado(jogo), "jogadoPorUltimo": jogado_por_ultimo(*mostrados),
+            "tempoDeJogo": tempo, "tamanho": tamanho(jogo) if no_pc else "",
+            "rotuloDoStatus": rotulo_do_status(jogo), "status": status_label(jogo.status), "zerado": jogo.zerado,
+            "podeAbrir": no_pc and jogo.pode_abrir, "temAtualizacao": bool(no_pc and jogo.has_update and not jogo.zerado),
             "mostraAnotacao": mostra_anotacao(jogo), "dicaDaAnotacao": dica_da_anotacao(jogo),
             "anotacao": jogo.notes or "", "anotacaoEditavel": not jogo.zerado,
             # O total só abre a lista das sessões se elas existem (o tempo restaurado de um backup é um total sem sessões); lido só aqui, a cada mudança, e só de um jogo com tempo.
-            "temSessoes": bool(tempo_de_jogo(jogo)) and bool(session_log.load(jogo.game_id)),
+            "temSessoes": no_pc and bool(tempo) and bool(session_log.load(jogo.game_id)),
         }  # fmt: skip
         if trocou:
             campos.update(logo="", larguraDoLogo=0, fundo="", fundoVivo="", dlcs=[])
             self._luminancia = _RESERVA
             self._chave_do_fundo = ""
-        campos.update(self._logo(jogo))
-        campos.update(self._fundo(jogo, linha.capa))
+        campos.update(self._logo(principal))
+        campos.update(self._fundo(principal, linha.capa))
         campos.update(self._dlcs(jogo))
         self._mesclar(campos)
 
     def _dlcs(self, jogo: Jogo) -> dict[str, Any]:
         """Relê os DLCs fora da principal quando a lista de .ini do jogo muda (a busca dos .ini pode achar outros)."""
-        inis = tuple(jogo.inis or ())
+        inis = tuple(jogo.inis or ()) if not jogo.do_playstation else ()
         if inis == self._inis_dos_dlcs:
             return {}
         self._inis_dos_dlcs = inis
@@ -441,8 +539,11 @@ class DetalhesDoJogo(QObject):
         novo = {**self._v, **campos}
         novo["opacidadeDoFundo"] = opacidade_do_fundo(self._luminancia, _alto_contraste())
         if novo != self._v:
+            versoes_mudaram = novo["versoes"] != self._v["versoes"]
             self._v = novo
             self.alterado.emit()
+            if versoes_mudaram:
+                self.versoesMudaram.emit()
 
     def _tema_mudou(self, *_args: Any) -> None:
         self._mesclar({})
@@ -452,7 +553,7 @@ class DetalhesDoJogo(QObject):
 
     @Slot()
     def jogar(self) -> None:
-        # O botão some na tela de um zerado; isto cobre o que chega por outro caminho.
+        # O botão some na tela de um zerado e na do PlayStation (que o `launch` recusa); isto cobre o que chega por outro caminho.
         if (jogo := self._mostrado()) is not None and not jogo.zerado:
             jogo.launch()
 
@@ -460,7 +561,8 @@ class DetalhesDoJogo(QObject):
     def remover(self) -> None:
         # Um zerado já saiu da biblioteca: o "Desfazer" o traria de volta desinstalado.
         if (jogo := self._mostrado()) is not None and not jogo.zerado:
-            jogo.remove_game()  # o `atualizado` dele fecha a página (`sair`)
+            for mostrado in [m for id_ in self._mostrados if (m := self._store.get(id_)) is not None]:
+                mostrado.remove_game()  # o `atualizado` dele passa a página à outra versão ou a fecha (`sair`)
 
     @Slot()
     def excluir(self) -> None:
@@ -483,7 +585,7 @@ class DetalhesDoJogo(QObject):
 
     @Slot(str)
     def buscarEm(self, site: str) -> None:  # noqa: N802
-        if (jogo := self._mostrado()) is None:
+        if self._mostrado() is None or (jogo := self._store.get(self._principal)) is None:
             return
         if site == "hltb" and jogo.hltb_id:
             abrir_url(f"https://howlongtobeat.com/game/{jogo.hltb_id}")
@@ -526,7 +628,7 @@ class DetalhesDoJogo(QObject):
     def _logo_chegou(self, game_id: str, caminho: Path | None) -> None:
         self._buscas_de_logo.discard(game_id)
         # Julgado contra o jogo na tela, não contra um contador: voltar ao mesmo jogo com a busca de pé não pode descartar o resultado dela.
-        if not caminho or game_id != self._atual:
+        if not caminho or not self._atual or game_id != self._principal:
             return
         if carregado := game_logo.load_logo(caminho):
             self._mesclar({"logo": _url_da_capa(carregado[0]), "larguraDoLogo": carregado[1]})
@@ -536,7 +638,7 @@ class DetalhesDoJogo(QObject):
         if chave and chave == self._chave_do_fundo:
             return {}
         self._chave_do_fundo = chave
-        caminho = jogo.get_cover_path()
+        caminho = versoes.capa_de(jogo)[1]
         if caminho is None:
             self._luminancia = _RESERVA
             return {"fundo": _FUNDO_SEM_CAPA, "fundoVivo": _FUNDO_SEM_CAPA}
@@ -546,7 +648,7 @@ class DetalhesDoJogo(QObject):
         return {}
 
     def _fundo_chegou(self, game_id: str, chave: str, resultado: desfoque.Desfoque | None) -> None:
-        if game_id != self._atual or chave != self._chave_do_fundo:
+        if not self._atual or game_id != self._principal or chave != self._chave_do_fundo:
             return
         if resultado is None:
             self._luminancia = _RESERVA

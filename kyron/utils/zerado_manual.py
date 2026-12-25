@@ -39,7 +39,8 @@ def indice() -> Indice:
     """Os jogos por chave, para várias `situacao` seguidas sem relimpar cada nome da biblioteca."""
     por_chave: Indice = {}
     for posicao, jogo in enumerate(shared.store):
-        if jogo.blacklisted:
+        # O do PlayStation é outra versão: tê-lo no console não impede de pôr o do PC em Jogos Zerados.
+        if jogo.blacklisted or jogo.do_playstation:
             continue
         for chave in _chaves(jogo.name, jogo.steam_appid):
             por_chave.setdefault(chave, []).append((posicao, jogo))

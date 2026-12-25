@@ -173,7 +173,8 @@ MolduraDoDialogo {
         Layout.fillWidth: true
         Layout.fillHeight: true
         enabled: preferencias.brilhoPorDispositivo === null && preferencias.configuracaoDasFitas === null
-            && preferencias.calibracao === null && !loginEpic.aberto && !loginEa.aberto && !confirmacaoDosMetadados.aberto
+            && preferencias.calibracao === null && !loginEpic.aberto && !loginEa.aberto && !loginPlaystation.aberto
+            && !confirmacaoDosMetadados.aberto
             && !confirmacaoDoIdioma.aberto
 
         Keys.onPressed: event => {
@@ -375,6 +376,12 @@ MolduraDoDialogo {
             id: loginEa
             objectName: "janelaDeLoginEa"
             login: preferencias.contas ? preferencias.contas.loginEa : null
+            onRetornoPerdido: dialogo.focarInicial()
+        }
+        JanelaDeLogin {
+            id: loginPlaystation
+            objectName: "janelaDeLoginPlaystation"
+            login: preferencias.contas ? preferencias.contas.loginPlaystation : null
             onRetornoPerdido: dialogo.focarInicial()
         }
     }

@@ -1,0 +1,17 @@
+{
+  "titles": [
+    {
+      "titleId": "CUSA00002_00",
+      "name": "Terceiro Jogo",
+      "imageUrl": "https://image.api.playstation.com/exemplo/ps4b.png",
+      "category": "ps4_game",
+      "service": "none_purchased",
+      "playCount": 1,
+      "firstPlayedDateTime": "2020-02-02T02:02:02Z",
+      "lastPlayedDateTime": "2020-02-02T03:02:02Z",
+      "playDuration": "P1DT2H"
+    }
+  ],
+  "previousOffset": 0,
+  "totalItemCount": 3
+}

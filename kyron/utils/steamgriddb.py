@@ -215,10 +215,14 @@ class SgdbHelper:
 
         # Sem efeito se já há capa e não se prefere o SGDB. Confere todo sufixo que `save_cover` grava: só .tiff/.gif
         # deixava um .webp animado escolhido à mão passar por "sem capa", e o download o apagava.
-        if not prefer_sgdb and any(
-            (shared.covers_dir / f"{game.game_id}{suffix}").is_file()
-            for suffix in (*ANIMATED_SUFFIXES, ".tiff")
-        ):
+        # Num jogo do PlayStation a imagem oficial é a da PSN, que não mora aqui: a preferência não alcança a escolhida à mão.
+        def ja_tem_capa() -> bool:
+            return (not prefer_sgdb or game.do_playstation) and any(
+                (shared.covers_dir / f"{game.game_id}{suffix}").is_file()
+                for suffix in (*ANIMATED_SUFFIXES, ".tiff")
+            )
+
+        if ja_tem_capa():
             return
 
         try:
@@ -262,6 +266,8 @@ class SgdbHelper:
                         # argumento (None é como a edição limpa a capa): passar a falha adiante destruía a capa que o jogo já tinha.
                         if converted is None:
                             raise SgdbNoImageFound()
+                        if ja_tem_capa():  # escolhida à mão durante o download
+                            return
                         save_cover(game.game_id, converted)
                     finally:
                         # Remove o download e o temporário da conversão: `save_cover` copia, e ficariam no %TEMP% para sempre.

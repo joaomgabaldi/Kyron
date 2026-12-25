@@ -120,7 +120,7 @@ def ids_que_dependem_de_atalho(pasta_games: Path) -> list[str]:
         if (
             isinstance(dados, dict)
             and isinstance(dados.get("game_id"), str)
-            and dados.get("source") != "imported"
+            and dados.get("source") not in ("imported", "playstation")
             and not dados.get("removed")
             and not dados.get("blacklisted")
         ):

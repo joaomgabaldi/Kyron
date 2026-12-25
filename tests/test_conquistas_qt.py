@@ -160,7 +160,7 @@ def test_quatro_icones_e_o_resto(pedidos):
 
 def test_cartao_sem_conquistas_e_vazio():
     assert cartao_da_pagina(None, {}) == {
-        "visivel": False, "contagem": "", "porcentagem": "", "fracao": 0.0, "icones": [], "resto": "",
+        "visivel": False, "trofeus": False, "contagem": "", "porcentagem": "", "fracao": 0.0, "icones": [], "resto": "",
     }  # fmt: skip
 
 
@@ -421,7 +421,7 @@ def test_icone_que_nao_chegou_e_pedido_de_novo_depois_da_espera(pedidos, monkeyp
 def test_mudou_de_outro_jogo_nao_refaz(tela, monkeypatch):
     chamadas = []
     original = progresso.do_jogo
-    monkeypatch.setattr(progresso, "do_jogo", lambda jogo: chamadas.append(jogo.game_id) or original(jogo))
+    monkeypatch.setattr(progresso, "do_jogo", lambda jogo, *chave: chamadas.append(jogo.game_id) or original(jogo, *chave))
 
     tela.modelo.mudou("imported_99")
     assert chamadas == []
@@ -499,3 +499,13 @@ def test_falha_ao_montar_esconde_a_vista(tela, monkeypatch, caplog):
     assert tela.modelo.pagina["visivel"] is False
     assert tela.modelo.aberto is True  # a lista aberta não é refeita, então não falha nem fecha
     assert caplog.text.count("Falha ao montar as conquistas") == 1
+
+
+def test_a_pagina_segue_o_id_das_conquistas(tela):
+    """No PS5, as conquistas do jogo do PC somem."""
+    do_ps = _jogo(2)
+    tela.detalhes.loja.por_id[do_ps.game_id] = do_ps
+    assert tela.modelo.pagina["visivel"] is True
+    tela.detalhes.idDasConquistas = do_ps.game_id
+    tela.detalhes.alterado.emit()
+    assert tela.modelo.pagina["visivel"] is False

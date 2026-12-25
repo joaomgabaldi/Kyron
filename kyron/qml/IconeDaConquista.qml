@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
 
-// O ícone de uma conquista. `semLadrilho`: até a imagem chegar (ou se falhar) fica só o espaço vazio.
+// O ícone de uma conquista (ou, com `iconeDoLadrilho`, a capa pequena de um jogo). `semLadrilho`: até a imagem chegar (ou se falhar) fica só o espaço vazio.
 Item {
     id: icone
     objectName: "iconeDaConquista"
@@ -13,6 +13,8 @@ Item {
     property bool cinza: false
     property bool oculta: false
     property bool semLadrilho: false
+    property string iconeDoLadrilho: "starred"
+    property alias assincrona: imagem.asynchronous
     property color corDoLadrilho: Tema.texto
     property color corDaInterrogacao: Qt.alpha(corDoLadrilho, corDoLadrilho.a * 0.6)
 
@@ -40,7 +42,7 @@ Item {
             objectName: "estrelaDaConquista"
             anchors.centerIn: parent
             visible: !icone.oculta
-            nome: "starred"
+            nome: icone.iconeDoLadrilho
             tamanho: Math.floor(icone.tamanho / 2)
             cor: Qt.alpha(icone.corDoLadrilho, icone.corDoLadrilho.a * 0.6)
         }

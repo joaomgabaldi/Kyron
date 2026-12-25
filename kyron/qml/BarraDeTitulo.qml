@@ -12,6 +12,8 @@ Rectangle {
     property string titulo: ""
     property bool sombra: false
     property bool transparente: false
+    // A página tem uma coluna à esquerda: a cor dela sobe até o topo da janela.
+    property bool comLateral: false
     property bool comMaximizar: true
     property bool comFechar: true
     default property alias inicio: areaDoInicio.data
@@ -28,6 +30,17 @@ Rectangle {
         agente.botaoDeSistema("minimizar", minimizar)
         if (comMaximizar) agente.botaoDeSistema("maximizar", maximizar)
         if (comFechar) agente.botaoDeSistema("fechar", fechar)
+    }
+
+    Rectangle {
+        objectName: "lateralDaBarra"
+        width: Tema.larguraDaLateral(barra.width)
+        height: parent.height
+        visible: opacity > 0
+        opacity: barra.comLateral ? 1 : 0
+        color: Tema.cartao
+        Behavior on opacity { enabled: Tema.animacoes; NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Tema.contorno }
     }
 
     Item {

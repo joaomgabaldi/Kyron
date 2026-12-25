@@ -2,16 +2,20 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// A coluna da esquerda das Preferências: título, busca e uma linha por seção (com o contador de opções). Só desenha: quem
-// guarda a seção atual é o diálogo.
+// A coluna da esquerda das Preferências (e das visões do "Tempo de jogo"): título, busca e uma linha por seção (com o
+// contador de opções). Só desenha: quem guarda a seção atual é o diálogo ou a página.
 Rectangle {
     id: lista
     objectName: "listaDeSecoes"
 
     property var secoes: []
     property string secao
+    property string titulo: qsTr("Preferências")
+    property bool comBusca: true
     // Cartão estreito: lista menor e sem contadores, para as linhas da direita não ficarem espremidas.
     property bool compacta: false
+    // Janela estreita: os nomes viram dicas.
+    property bool soIcones: false
     property var contagem: id => 0
     property real raio: 15
     property alias texto: campoDeBusca.text
@@ -38,6 +42,15 @@ Rectangle {
         var item = k >= 0 ? repetidor.itemAt(k) : null  // sem delegates ainda, não há o que mostrar
         if (item) mostrarItem(item)
     }
+    // O controle: vai à seção vizinha; falso se o foco não está nas seções ou não há vizinha.
+    function passar(passo) {
+        for (var i = 0; i < repetidor.count; ++i) {
+            if (!repetidor.itemAt(i).activeFocus) continue
+            irPara(i + passo)
+            return i + passo >= 0 && i + passo < repetidor.count
+        }
+        return false
+    }
     function irPara(indice) {
         if (indice >= 0 && indice < secoes.length) repetidor.itemAt(indice).forceActiveFocus(Qt.TabFocusReason)
     }
@@ -60,7 +73,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.rightMargin: 12
             Layout.leftMargin: 8
-            text: qsTr("Preferências")
+            visible: text !== ""
+            text: lista.titulo
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: Tema.texto
@@ -74,6 +88,7 @@ Rectangle {
             objectName: "campoDeBuscaDasPreferencias"
             Layout.fillWidth: true
             Layout.rightMargin: 12
+            visible: lista.comBusca
             placeholderText: qsTr("Buscar nas Preferências")
             Accessible.name: qsTr("Buscar nas Preferências")
             Keys.onDownPressed: lista.focarSecao(lista.secao)
@@ -134,18 +149,27 @@ Rectangle {
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()
                         Keys.onDownPressed: lista.irPara(index + 1)
-                        Keys.onUpPressed: index === 0 ? campoDeBusca.forceActiveFocus(Qt.TabFocusReason) : lista.irPara(index - 1)
+                        Keys.onUpPressed: index > 0 ? lista.irPara(index - 1) : lista.comBusca && campoDeBusca.forceActiveFocus(Qt.TabFocusReason)
                         Keys.onRightPressed: lista.entrarNasLinhas()
 
+                        Dica {
+                            objectName: "dicaDaSecao"
+                            x: parent.width + 6
+                            y: Math.round((parent.height - height) / 2)
+                            texto: item.text
+                            ativa: lista.soIcones && item.hovered  // pelo teclado, a seção já abre com o nome no título
+                        }
                         contentItem: RowLayout {
                             spacing: 10
                             Icone {
-                                Layout.leftMargin: 12
+                                Layout.leftMargin: lista.soIcones ? 10 : 12
                                 nome: item.modelData.icone
                                 opacity: item.atual ? 1 : 0.8
                             }
                             Text {
+                                objectName: "rotuloDaSecao"
                                 Layout.fillWidth: true
+                                visible: !lista.soIcones
                                 text: item.text
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight

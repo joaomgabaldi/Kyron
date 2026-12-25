@@ -628,7 +628,7 @@ def test_controle_sobe_da_primeira_linha_para_a_barra_e_desce(app_qt):
     grade = app.achar("grade")
     app.leitor.vibracoes.clear()
     app.controle.mover.emit(0, -1)
-    botoes = ["botaoAdicionar", "botaoZerados", "botaoBusca", "botaoMenu"]
+    botoes = ["botaoAdicionar", "botaoTempoDeJogo", "botaoZerados", "botaoBusca", "botaoMenu"]
     com_foco = [n for n in botoes if app.achar(n).property("activeFocus")]
     assert len(com_foco) == 1, "um botão da barra recebe o foco"
     assert app.leitor.vibracoes == [(0.0, 0.14)], "e o controle vibra o tique (C-11)"
@@ -1414,4 +1414,68 @@ def test_cartoes_da_grade_dividem_a_mascara_e_o_solto_tem_a_propria(app_qt):
     assert _achar(a, "mascaraDaCapa") is None
     # A máscara é desenhada no tamanho da capa do cartão: se uma mudar sem a outra, os cantos erram.
     assert (mascara.width(), mascara.height()) == (a.property("larguraDaCapa"), a.property("alturaDaCapa")) == (200, 300)
+    app.fechar()
+
+
+def _do_playstation(nome="Do console", plataforma="ps5"):
+    return Jogo({"game_id": f"playstation_{nome}", "source": "playstation", "name": nome, "executable": "", "plataforma": plataforma})
+
+
+def _cartao(app, nome):
+    return next(c for c in _cartoes(app.achar("grade")) if c.property("nome") == nome)
+
+
+def _selos(cartao):
+    achados, pilha = [], [cartao]
+    while pilha:
+        item = pilha.pop()
+        if item.objectName() == "seloDaPlataforma" and item.isVisible():
+            achados.append(item.property("text"))
+        pilha.extend(item.childItems())
+    return sorted(achados)
+
+
+def test_selo_ps5_no_cartao(app_qt):
+    app = _App([*_tres(), _do_playstation(), _do_playstation("Do antigo", "ps4")])
+    assert _selos(_cartao(app, "Do console")) == ["PS5"]
+    assert _selos(_cartao(app, "Do antigo")) == ["PS4"]
+    app.fechar()
+
+
+def test_jogo_do_pc_sem_selo(app_qt):
+    app = _App([*_tres(), _do_playstation()])
+    assert _selos(_cartao(app, "Alfa")) == []
+    app.fechar()
+
+
+def test_cartao_do_ps_sem_iniciar(app_qt):
+    app = _App([*_tres(), _do_playstation()])
+    cartao = _cartao(app, "Do console")
+    cartao.setProperty("passando", True)  # os botões só existem com o ponteiro em cima
+    assert _esperar(lambda: _achar(cartao, "botaoMais") is not None)
+    assert _achar(cartao, "botaoMais").isVisible()
+    assert not _achar(cartao, "botaoJogar").isVisible()
+    app.fechar()
+
+
+def test_filtro_plataforma_so_com_jogos_do_ps(app_qt):
+    app = _App(_tres())
+    assert app.achar("entrada-plataforma").property("exibido") is False
+    app.modelo.atualizar(_do_playstation())
+    menu = app.achar("menuPrincipal")
+    menu.open()
+    assert _esperar(lambda: app.achar("entrada-plataforma").property("exibido") is True)
+    assert app.achar("plataforma-PC").property("checked") is True
+    assert app.achar("plataforma-PlayStation").property("checked") is True
+
+    menu.setProperty("pagina", "plataforma")
+    QMetaObject.invokeMethod(app.achar("plataforma-PC"), "click", Qt.ConnectionType.DirectConnection)
+    assert _esperar(lambda: app.filtros.vista == "ps")
+    assert app.achar("plataforma-PC").property("checked") is False
+    assert app.achar("limpar").property("exibido") is True
+    menu.setProperty("pagina", "plataforma")
+    QMetaObject.invokeMethod(app.achar("plataforma-PlayStation"), "click", Qt.ConnectionType.DirectConnection)
+    _esperar()
+    assert app.filtros.vista == "ps"
+    assert app.achar("plataforma-PlayStation").property("checked") is True  # a última não desmarca
     app.fechar()

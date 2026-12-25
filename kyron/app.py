@@ -21,6 +21,7 @@ from kyron import idioma  # noqa: E402
 idioma.ativar()
 
 # pylint: disable=wrong-import-position
+import shiboken6
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
@@ -57,6 +58,12 @@ from kyron.modelos.sessao import ModeloDaSessao
 from kyron.modelos.sobre import Sobre
 from kyron.modelos.zerados_manuais import SeletorDeZerados
 from kyron.modelos.tarefas import PainelDasTarefas
+from kyron.modelos.tempo_de_jogo import TempoDeJogo
+from kyron.playstation import biblioteca as playstation_biblioteca
+from kyron.playstation import conta as playstation_conta
+from kyron.playstation import dados as playstation_dados
+from kyron.playstation import sincronizacao as playstation_sincronizacao
+from kyron.playstation import versoes as playstation_versoes
 from kyron.ponte import Ponte
 from kyron.saves import backup_de_saves
 from kyron.emuladores import varredura as varredura_dos_inis
@@ -156,10 +163,11 @@ def _encerrar_em_ordem(*passos) -> None:  # noqa: ANN002
 
 
 def _carregar_contas() -> None:
-    """As contas Microsoft, Epic e EA são lidas do disco antes da interface, sem rede (nunca levantam)."""
+    """As contas Microsoft, Epic, EA e PlayStation são lidas do disco antes da interface, sem rede (nunca levantam)."""
     conta.carregar()
     epic_conta.carregar()
     ea_conta.carregar()
+    playstation_conta.carregar()
 
 
 def _ligar_conquistas(aplicativo: Aplicativo) -> VarreduraConquistas:
@@ -231,6 +239,7 @@ def _fechar(abertura: _Abertura) -> None:
         _de(a.sessao, "devolver"),
         login.cancelar_pendente,
         ea_conta.gravar_pendente,  # o `remid` novo da EA que não coube no disco: última tentativa
+        playstation_conta.gravar_pendente,  # idem, a chave de renovação nova da PSN
         _de(a.novidades, "parar"),  # antes do `stop` do verificador: nenhum resultado do feed chega a uma tela que fecha
         _de(a.verificador, "stop"),
         _de(a.varredura_hltb, "stop"),
@@ -335,6 +344,12 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
 
     _limpar_e_ativar_copias(modelo)
     _carregar_contas()
+    # Aqui mesmo: é o arquivo pequeno que o `talvez` logo abaixo também lê, e só os títulos novos custam algo. Quem ficou sem os dados da Steam na última vez volta à fila.
+    playstation_biblioteca.importar(playstation_dados.titulos())
+    playstation_versoes.recalcular()
+    playstation_sincronizacao.ao_terminar(playstation_versoes.recalcular)
+    # Em thread de trabalho, no máximo uma vez por hora: a abertura não espera a PSN.
+    playstation_sincronizacao.talvez()
 
     from kyron.janela import qwk  # noqa: PLC0415
 
@@ -345,6 +360,7 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
     detalhes = DetalhesDoJogo(shared.store, avisos=avisos)
     abertura.edicao = edicao = ModeloDaEdicao(aplicativo)
     historico = HistoricoDeSessoes(shared.store)
+    tempo_de_jogo = TempoDeJogo(shared.store)
     saves = SavesDoJogo(aplicativo)
     abertura.continuacao = continuacao = ContinuacaoDaRestauracao(aplicativo)
     abertura.painel = painel_das_tarefas = PainelDasTarefas()
@@ -378,6 +394,7 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
         ("filtros", filtros), ("paginaTodos", pagina_biblioteca), ("paginaZerados", pagina_zerados),
         ("aplicativo", aplicativo), ("ponte", ponte), ("controle", controle), ("detalhes", detalhes),
         ("edicao", edicao), ("bigPicture", big_picture), ("sessao", sessao), ("historico", historico),
+        ("tempoDeJogo", tempo_de_jogo),
         ("saves", saves), ("conquistasDoJogo", conquistas), ("preferencias", preferencias),
         ("painelDasTarefas", painel_das_tarefas),
         ("restauracao", continuacao), ("atualizador", atualizador), ("novidades", novidades), ("sobre", sobre),
@@ -387,7 +404,7 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
         contexto.setContextProperty(nome, valor)
     abertura.mantidos = (
         modelo, filtros, pagina_biblioteca, pagina_zerados, ponte, controle, detalhes, avisos, historico, saves, sobre, zerados_manuais,
-        caixa_da_anotacao, cortina_da_abertura,
+        caixa_da_anotacao, cortina_da_abertura, tempo_de_jogo,
     )  # fmt: skip
     # Um app morto no meio da sessão (ou a máquina desligada) não devolveu o papel de parede: desfaz agora.
     session_wallpaper.restaurar_orfaos()
@@ -620,6 +637,9 @@ def main(argv: list[str]) -> int:
     codigo = app.exec()
     # O gancho do log sai antes da destruição do app e do interpretador: um aviso tardio do Qt vai ao stderr.
     qInstallMessageHandler(None)
+    # A tela sai antes dos modelos que ela lê: na ordem do interpretador, cada ligação reclamaria de um modelo já nulo.
+    if abertura.motor is not None:
+        shiboken6.delete(abertura.motor)
     if abertura.aplicativo is not None and abertura.aplicativo.reiniciar:
         # A trava sai antes: o processo novo precisa conseguir tomá-la.
         single_instance.release()

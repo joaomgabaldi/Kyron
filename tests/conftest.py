@@ -80,6 +80,14 @@ def nenhum_jogo_abrindo():
 
 
 @pytest.fixture(autouse=True)
+def versoes_do_teste(monkeypatch):
+    """Os grupos de PC e PlayStation são do módulo: os de um teste não valem no seguinte."""
+    from kyron.playstation import versoes  # noqa: PLC0415
+
+    monkeypatch.setattr(versoes, "_estado", versoes._Estado())  # noqa: SLF001
+
+
+@pytest.fixture(autouse=True)
 def import_time_fixo(monkeypatch):
     """Um `Importer` grava `shared.import_time` com a hora de agora; o teste seguinte não pode herdá-la."""
     monkeypatch.setattr(shared, "import_time", 1_700_000_000, raising=False)
@@ -602,6 +610,7 @@ class FakeGame:
         for key, value in overrides.items():
             setattr(self, key, value)
         self.base_source = self.source.split("_")[0]
+        self.do_playstation = self.base_source == "playstation"
         self.saves = 0
         self.updates = 0
         self.signals: list = []

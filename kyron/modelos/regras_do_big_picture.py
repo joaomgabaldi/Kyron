@@ -77,9 +77,10 @@ def bytes_do_fundo(largura: int, altura: int) -> bytes:
 def jogos_da_biblioteca(linhas: Iterable[Linha]) -> list[Linha]:
     """Os jogos que aparecem na biblioteca, do jogado mais recentemente ao mais antigo.
 
-    O `ModeloDaBiblioteca` já tira bloqueados e pendentes; sobram os desinstalados (ali por causa de Jogos Zerados).
+    O `ModeloDaBiblioteca` já tira bloqueados e pendentes; sobram os desinstalados (ali por causa de Jogos Zerados) e os
+    que só existem no PlayStation, que não abrem daqui.
     """
-    visiveis = [linha for linha in linhas if not linha.removido]
+    visiveis = [linha for linha in linhas if not linha.removido and "pc" in linha.plataformas]
     # Duas ordenações estáveis: nome crescente primeiro, depois jogado_em decrescente.
     visiveis.sort(key=lambda linha: linha.nome.casefold())
     visiveis.sort(key=lambda linha: linha.jogado_em, reverse=True)

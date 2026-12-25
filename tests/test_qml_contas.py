@@ -16,6 +16,8 @@ from kyron.conquistas.ea import conta as ea_conta
 from kyron.conquistas.epic import conta as epic_conta
 from kyron.conquistas.xbox import conta as xbox_conta
 from kyron.modelos.contas import ContasDasLojas
+from kyron.playstation import api as playstation_api
+from kyron.playstation import conta as playstation_conta
 from tests.apoio_qml_biblioteca import _achar, _esperar
 
 QML = Path(__file__).resolve().parent.parent / "kyron" / "qml"
@@ -35,6 +37,7 @@ Window {
         GrupoDasContas { objectName: "grupo"; contas: contasDeTeste; x: 24; y: 24; width: parent.width - 48 }
         JanelaDeLogin { objectName: "janelaEpic"; login: contasDeTeste.loginEpic }
         JanelaDeLogin { objectName: "janelaEa"; login: contasDeTeste.loginEa }
+        JanelaDeLogin { objectName: "janelaPlaystation"; login: contasDeTeste.loginPlaystation }
     }
 }
 """
@@ -77,7 +80,7 @@ class _Tela:
 
 @pytest.fixture
 def desconectadas(monkeypatch):
-    for modulo in (xbox_conta, epic_conta, ea_conta):
+    for modulo in (xbox_conta, epic_conta, ea_conta, playstation_conta):
         monkeypatch.setattr(modulo, "conectada", lambda: False)
 
 
@@ -96,17 +99,23 @@ def test_grupo_tem_os_textos_da_main(tela):
     assert tela.achar("tituloDoGrupoDasContas").property("text") == "Contas"
     assert tela.achar("descricaoDoGrupoDasContas").property("text") == (
         "Entre com as contas das lojas para acompanhar as conquistas dos jogos do Xbox, "
-        "do Game Pass, da Epic Games Store e do EA app."
+        "do Game Pass, da Epic Games Store e do EA app e, no PlayStation, os jogos, o tempo de jogo e os troféus."
     )
-    for chave, titulo in (("microsoft", "Conta Microsoft"), ("epic", "Conta Epic"), ("ea", "Conta EA")):
+    for chave, titulo in (
+        ("microsoft", "Conta Microsoft"), ("epic", "Conta Epic"), ("ea", "Conta EA"), ("playstation", "Conta PlayStation")
+    ):
         assert tela.achar(f"tituloDaConta_{chave}").property("text") == titulo
         assert tela.achar(f"subtituloDaConta_{chave}").property("text") == "Não conectada"
         assert tela.achar(f"botaoDaConta_{chave}").property("text") == "Entrar"
 
 
-def test_as_tres_linhas_estao_na_ordem_e_o_botao_a_direita(tela):
-    topos = [tela.achar(f"botaoDaConta_{c}").mapToScene(tela.achar(f"botaoDaConta_{c}").boundingRect().center()) for c in ("microsoft", "epic", "ea")]
-    assert topos[0].y() < topos[1].y() < topos[2].y()
+def test_as_quatro_linhas_estao_na_ordem_e_o_botao_a_direita(tela):
+    topos = [
+        tela.achar(f"botaoDaConta_{c}").mapToScene(tela.achar(f"botaoDaConta_{c}").boundingRect().center())
+        for c in ("microsoft", "epic", "ea", "playstation")
+    ]
+    assert topos[0].y() < topos[1].y() < topos[2].y() < topos[3].y()
+    assert len({round(t.x()) for t in topos}) == 1
     grupo = tela.achar("grupo")
     assert topos[0].x() > grupo.x() + grupo.width() / 2
 
@@ -144,6 +153,49 @@ def test_entrar_da_epic_abre_a_janela_com_o_campo_de_uma_linha(tela):
     assert tela.achar("botaoCancelarLogin", janela).property("text") == "Cancelar"
     assert tela.achar("botaoConectarLogin", janela).property("text") == "Conectar"
     assert tela.achar("janelaEa").property("visible") is False
+
+
+def test_linha_playstation_entrar_e_sair(monkeypatch, desconectadas, avisos):
+    """Entrar abre a janela do NPSSO com o endereço à vista; o código colado conecta, e Sair desconecta."""
+    conectada = []
+    monkeypatch.setattr(playstation_conta, "conectada", lambda: bool(conectada))
+    monkeypatch.setattr(playstation_conta, "nome", lambda: "Jogador")
+    monkeypatch.setattr(playstation_conta, "conectar", conectada.append)
+    monkeypatch.setattr(playstation_conta, "sair", conectada.clear)
+    abertos = []
+    t = _Tela(avisos, abrir=abertos.append)
+    try:
+        assert t.achar("botaoDaConta_playstation").property("text") == "Entrar"
+        janela = t.achar("janelaPlaystation")
+        t.clicar("botaoDaConta_playstation")
+        assert _esperar(lambda: janela.property("visible") is True)
+        assert abertos == [playstation_api.PAGINA_DE_LOGIN]
+        assert t.achar("tituloDoLogin", janela).property("text") == "Entrar na conta PlayStation"
+        assert t.achar("passosDoLogin", janela).property("text") == "\n".join(
+            (
+                "1. Entre na sua conta na página que foi aberta no navegador.",
+                '2. Abra o endereço abaixo e copie o código exibido em "npsso".',
+                "3. Cole o código abaixo.",
+            )
+        )
+        assert t.achar("rotuloDoCampoDoLogin", janela).property("text") == "Código npsso"
+        endereco = t.achar("enderecoDoLogin", janela)
+        assert endereco.property("visible") is True and endereco.property("text") == playstation_api.PAGINA_DO_NPSSO
+        t.clicar("botaoDaPaginaDoLogin")
+        assert abertos[-1] == playstation_api.PAGINA_DO_NPSSO
+        login = t.contas.loginPlaystation
+        login.texto = '{"npsso":"' + "a" * 64 + '"}'
+        assert login.podeConectar
+        login.conectar()
+        assert _esperar(lambda: t.contas.loginPlaystation is None)
+        assert conectada == ["a" * 64]
+        assert _esperar(lambda: t.achar("botaoDaConta_playstation").property("text") == "Sair")
+        assert t.achar("subtituloDaConta_playstation").property("text") == "Jogador"
+        t.clicar("botaoDaConta_playstation")
+        assert _esperar(lambda: t.achar("botaoDaConta_playstation").property("text") == "Entrar")
+        assert t.achar("subtituloDaConta_playstation").property("text") == "Não conectada"
+    finally:
+        t.fechar()
 
 
 def test_janela_aberta_e_modal_para_o_mouse(tela):

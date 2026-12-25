@@ -602,6 +602,19 @@ def test_a_janela_da_ea_tambem_cobre_as_preferencias(app, monkeypatch):
     assert app.preferencias.contas is None
 
 
+def test_a_janela_da_playstation_tambem_cobre_as_preferencias(app, monkeypatch):
+    monkeypatch.setattr(modulo_das_contas, "_abrir_navegador", lambda _url: None)  # `abrir` falso
+    monkeypatch.setattr(modulo_das_contas.playstation_conta, "conectada", lambda: False)
+    _abrir(app, "contas")
+    QMetaObject.invokeMethod(app.achar("botaoDaConta_playstation"), "click", Qt.ConnectionType.DirectConnection)
+    janela = app.achar("janelaDeLoginPlaystation")
+    assert _esperar(lambda: janela.property("visible") is True)
+    assert app.achar("cartaoDasPreferencias").property("enabled") is False
+    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: janela.property("visible") is False)
+    assert _esperar(lambda: app.achar("cartaoDasPreferencias").property("enabled") is True)
+
+
 def test_textos_das_conquistas_sem_jargao(app):
     _abrir(app, "conquistas")
     todos = "\n".join(_textos(app.achar("paginaDasConquistas")))

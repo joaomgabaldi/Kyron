@@ -19,6 +19,7 @@ import logging
 from kyron import shared
 from kyron.conquistas import historico
 from kyron.jogo import Jogo
+from kyron.playstation import versoes
 from kyron.utils.thread_principal import eh_thread_principal, na_thread_principal
 from kyron.utils import game_logo, session_fita, session_log, session_wallpaper
 from kyron.utils.save_cover import save_cover
@@ -27,10 +28,6 @@ from kyron.utils.save_cover import save_cover
 def agendar(jogo: Jogo) -> None:
     """Pede a ligação na thread principal; seguro de qualquer thread."""
     na_thread_principal(ligar_zerado, jogo)
-
-
-def _vazio(valor) -> bool:
-    return valor in (None, "", 0) or (isinstance(valor, str) and not valor.strip())
 
 
 def _mover_capa(zerado: Jogo, jogo: Jogo) -> None:
@@ -74,14 +71,13 @@ def ligar_zerado(jogo: Jogo) -> bool:
     """Liga ``jogo`` ao zerado de mesmo appID. True: ligou."""
     assert eh_thread_principal(), "ligar_zerado toca a store e a fila de avisos"
     appid = getattr(jogo, "steam_appid", None)
-    if not appid or jogo.removed or jogo.blacklisted:
+    # Os do PlayStation ficam de fora dos dois lados: têm o appID da versão de PC, mas são outro registro.
+    if not appid or jogo.removed or jogo.blacklisted or jogo.do_playstation:
         return False
 
-    zerados = [g for g in shared.store if g.zerado and g.steam_appid == appid]
-    vivos = [
-        g for g in shared.store
-        if not g.removed and not g.blacklisted and g.steam_appid == appid
-    ]
+    do_pc = [g for g in shared.store if g.steam_appid == appid and not g.do_playstation]
+    zerados = [g for g in do_pc if g.zerado]
+    vivos = [g for g in do_pc if not g.removed and not g.blacklisted]
     if len(zerados) != 1 or vivos != [jogo]:
         logging.info(
             "Sem ligação de zerado para o appID %s: %d zerado(s), %d jogo(s) na biblioteca",
@@ -92,9 +88,7 @@ def ligar_zerado(jogo: Jogo) -> bool:
 
     jogo.playtime = (jogo.playtime or 0) + (zerado.playtime or 0)
     jogo.last_played = max(jogo.last_played or 0, zerado.last_played or 0)
-    for campo in ("status", "rating", "notes"):
-        if _vazio(getattr(jogo, campo, None)) and not _vazio(getattr(zerado, campo, None)):
-            setattr(jogo, campo, getattr(zerado, campo))
+    versoes.trazer(zerado, jogo)
 
     session_log.mover_jogo(zerado.game_id, jogo.game_id)
     # As conquistas são do mesmo jogo (mesmo appID); o arquivo do zerado vai embora com o Excluir abaixo.

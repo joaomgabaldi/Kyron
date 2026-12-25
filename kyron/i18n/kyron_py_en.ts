@@ -220,6 +220,10 @@
             <translation>Unable to sign in to the Epic account.</translation>
         </message>
         <message>
+            <source>Troféu oculto</source>
+            <translation>Hidden trophy</translation>
+        </message>
+        <message>
             <source>Conquista oculta</source>
             <translation>Hidden achievement</translation>
         </message>
@@ -300,7 +304,7 @@
         </message>
         <message>
             <source>Informe o nome do executável para rastrear o tempo de jogo.</source>
-            <translation>Enter the executable name to track play time.</translation>
+            <translation>Enter the executable name to track playtime.</translation>
         </message>
         <message>
             <source>O arquivo não pôde ser lido como vídeo.</source>
@@ -645,6 +649,26 @@
             <translation>{} of {}</translation>
         </message>
         <message>
+            <source>Bronze</source>
+            <translation>Bronze</translation>
+        </message>
+        <message>
+            <source>Prata</source>
+            <translation>Silver</translation>
+        </message>
+        <message>
+            <source>Ouro</source>
+            <translation>Gold</translation>
+        </message>
+        <message>
+            <source>Platina</source>
+            <translation>Platinum</translation>
+        </message>
+        <message>
+            <source>{} de {} troféus desbloqueados</source>
+            <translation>{} of {} trophies unlocked</translation>
+        </message>
+        <message>
             <source>{} de {} conquistas desbloqueadas</source>
             <translation>{} of {} achievements unlocked</translation>
         </message>
@@ -677,6 +701,14 @@
             <translation>Unable to open the Epic sign-in window.</translation>
         </message>
         <message>
+            <source>Não foi possível sair da conta PlayStation.</source>
+            <translation>Unable to sign out of the PlayStation account.</translation>
+        </message>
+        <message>
+            <source>Não foi possível abrir a janela de login da PlayStation.</source>
+            <translation>Unable to open the PlayStation sign-in window.</translation>
+        </message>
+        <message>
             <source>Não foi possível sair da conta EA.</source>
             <translation>Unable to sign out of the EA account.</translation>
         </message>
@@ -689,8 +721,8 @@
             <translation>Accounts</translation>
         </message>
         <message>
-            <source>Entre com as contas das lojas para acompanhar as conquistas dos jogos do Xbox, do Game Pass, da Epic Games Store e do EA app.</source>
-            <translation>Sign in with your store accounts to track achievements for Xbox, Game Pass, Epic Games Store, and EA app games.</translation>
+            <source>Entre com as contas das lojas para acompanhar as conquistas dos jogos do Xbox, do Game Pass, da Epic Games Store e do EA app e, no PlayStation, os jogos, o tempo de jogo e os troféus.</source>
+            <translation>Sign in to your store accounts to track achievements in games from Xbox, Game Pass, the Epic Games Store and the EA app and, on PlayStation, your games, playtime and trophies.</translation>
         </message>
         <message>
             <source>Aguardando o login no navegador…</source>
@@ -719,6 +751,10 @@
         <message>
             <source>Conta EA</source>
             <translation>EA account</translation>
+        </message>
+        <message>
+            <source>Conta PlayStation</source>
+            <translation>PlayStation account</translation>
         </message>
         <message>
             <source>História</source>
@@ -770,7 +806,7 @@
         </message>
         <message>
             <source>Tempo de jogo: {}</source>
-            <translation>Play time: {}</translation>
+            <translation>Playtime: {}</translation>
         </message>
         <message>
             <source>Tamanho: {}</source>
@@ -1227,6 +1263,101 @@
             <translation>Unable to save the file</translation>
         </message>
         <message>
+            <source>Resumo</source>
+            <translation>Summary</translation>
+        </message>
+        <message>
+            <source>Jogos</source>
+            <translation>Games</translation>
+        </message>
+        <message>
+            <source>Plataformas</source>
+            <translation>Platforms</translation>
+        </message>
+        <message>
+            <source>Gêneros</source>
+            <translation>Genres</translation>
+        </message>
+        <message>
+            <source>Status</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>Ano de lançamento</source>
+            <translation>Release year</translation>
+        </message>
+        <message>
+            <source>Desenvolvedoras</source>
+            <translation>Developers</translation>
+        </message>
+        <message>
+            <source>Hábitos</source>
+            <translation>Habits</translation>
+        </message>
+        <message>
+            <source>Sem informação</source>
+            <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>Sem gênero</source>
+            <translation>No genre</translation>
+        </message>
+        <message>
+            <source>Tempo de jogo</source>
+            <translation>Playtime</translation>
+        </message>
+        <message>
+            <source>* Inclui {} de tempo registrado antes do histórico de sessões; esse tempo não aparece nos outros períodos.</source>
+            <translation>* Includes {} recorded before the session history began; this time does not appear in the other periods.</translation>
+        </message>
+        <message>
+            <source>do total</source>
+            <translation>of the total</translation>
+        </message>
+        <message numerus="yes">
+            <source>jogo</source>
+            <translation>
+                <numerusform>game</numerusform>
+                <numerusform>games</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Média por sessão no PC</source>
+            <translation>Average session on PC</translation>
+        </message>
+        <message>
+            <source>Média por sessão</source>
+            <translation>Average per session</translation>
+        </message>
+        <message>
+            <source>Plataforma mais jogada</source>
+            <translation>Most played platform</translation>
+        </message>
+        <message>
+            <source>Jogo mais jogado</source>
+            <translation>Most played game</translation>
+        </message>
+        <message>
+            <source>Todo o período</source>
+            <translation>All time</translation>
+        </message>
+        <message>
+            <source>{0} de {1}</source>
+            <translation>{0} {1}</translation>
+        </message>
+        <message>
+            <source>Semana de {0} a {1} de {2}</source>
+            <translation>Week of {2} {0} to {1}</translation>
+        </message>
+        <message>
+            <source>Semana de {0} de {1} a {2} de {3}</source>
+            <translation>Week of {1} {0} to {3} {2}</translation>
+        </message>
+        <message>
+            <source>Os jogos do PlayStation não entram nesta visão, pois o PlayStation não informa os horários.</source>
+            <translation>PlayStation games are not included in this view because PlayStation does not report the times of day.</translation>
+        </message>
+        <message>
             <source>Já está em Jogos Zerados</source>
             <translation>Already in Completed Games</translation>
         </message>
@@ -1257,6 +1388,42 @@
         <message>
             <source>Adicionar “{}” sem dados da Steam</source>
             <translation>Add “{}” without Steam data</translation>
+        </message>
+        <message>
+            <source>PlayStation</source>
+            <translation>PlayStation</translation>
+        </message>
+        <message>
+            <source>A conta PlayStation foi desconectada. Entre novamente para atualizar os jogos, o tempo de jogo e os troféus.</source>
+            <translation>The PlayStation account was disconnected. Sign in again to update your games, playtime and trophies.</translation>
+        </message>
+        <message>
+            <source>Entrar na conta PlayStation</source>
+            <translation>Sign in to your PlayStation account</translation>
+        </message>
+        <message>
+            <source>2. Abra o endereço abaixo e copie o código exibido em "npsso".</source>
+            <translation>2. Open the address below and copy the code shown in "npsso".</translation>
+        </message>
+        <message>
+            <source>Código npsso</source>
+            <translation>npsso code</translation>
+        </message>
+        <message>
+            <source>Abrir o endereço</source>
+            <translation>Open the address</translation>
+        </message>
+        <message>
+            <source>Não foi possível abrir o navegador. Acesse playstation.com manualmente.</source>
+            <translation>Unable to open the browser. Go to playstation.com manually.</translation>
+        </message>
+        <message>
+            <source>O código não foi aceito. Entre novamente na sua conta e copie um novo código.</source>
+            <translation>The code was not accepted. Sign in to your account again and copy a new code.</translation>
+        </message>
+        <message>
+            <source>Não foi possível entrar na conta PlayStation.</source>
+            <translation>Unable to sign in to the PlayStation account.</translation>
         </message>
         <message>
             <source>Preparando {}</source>

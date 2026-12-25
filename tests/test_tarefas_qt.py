@@ -326,6 +326,7 @@ def test_pode_mostrar_regra_pura():
         ((0, "todos", False, False, False), False),
         ((1, "todos", False, False, False), True),
         ((3, "zerados", False, False, False), True),
+        ((1, "tempoDeJogo", False, False, False), True),
         ((1, "jogo", False, False, False), False),
         ((1, "todos", True, False, False), False),
         ((1, "zerados", False, True, False), False),
@@ -342,13 +343,14 @@ def test_sem_tarefa_o_botao_nunca_aparece(cena):
     assert not _a_vista(cena)
 
 
-def test_com_tarefa_aparece_so_nas_duas_bibliotecas_livres(cena, flush_idle):
+def test_com_tarefa_aparece_so_nas_bibliotecas_e_no_tempo_de_jogo_livres(cena, flush_idle):
     tarefas.comecar("Importação", 1)
     flush_idle()
     assert cena.painel.quantas == 1
     assert cena.botao.property("pode") is True
-    cena.janela.setProperty("pagina", "zerados")
-    assert cena.botao.property("pode") is True
+    for pagina in ("zerados", "tempoDeJogo"):
+        cena.janela.setProperty("pagina", pagina)
+        assert cena.botao.property("pode") is True, pagina
     for propriedade, valor in (("pagina", "jogo"), ("modal", True), ("bp", True), ("sess", True)):
         cena.janela.setProperty("pagina", "todos")
         for p, v in (("modal", False), ("bp", False), ("sess", False)):

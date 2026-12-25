@@ -29,7 +29,7 @@ MolduraDoDialogo {
     largura: 520
     altura: 640
     focoInicial: cabecalho.botaoFechar
-    nomeAcessivel: qsTr("Conquistas")
+    nomeAcessivel: conquistasDoJogo.trofeus ? qsTr("Troféus") : qsTr("Conquistas")
     onFecharPedido: conquistasDoJogo.fechar()
     onRetornoPerdido: if (Window.window && Window.window.paginaDoControle) Window.window.paginaDoControle.focarGrade()
     onAbertoChanged: if (aberto) rolagem.contentY = 0
@@ -225,14 +225,14 @@ MolduraDoDialogo {
                 objectName: "secaoDesbloqueadas"
                 Layout.fillWidth: true
                 Layout.topMargin: 12
-                titulo: qsTr("Desbloqueadas")
+                titulo: conquistasDoJogo.trofeus ? qsTr("Desbloqueados") : qsTr("Desbloqueadas")
                 fileiras: conquistasDoJogo.desbloqueadas
             }
             Secao {
                 objectName: "secaoBloqueadas"
                 Layout.fillWidth: true
                 Layout.topMargin: 12
-                titulo: qsTr("Bloqueadas")
+                titulo: conquistasDoJogo.trofeus ? qsTr("Bloqueados") : qsTr("Bloqueadas")
                 fileiras: conquistasDoJogo.bloqueadas
             }
         }

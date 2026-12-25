@@ -17,7 +17,10 @@ from kyron import shared
 from kyron.jogo import Jogo
 from kyron.modelos import detalhes as modulo
 from kyron.modelos.detalhes import _FUNDO_SEM_CAPA, DetalhesDoJogo
+from kyron.playstation import dados, versoes
 from kyron.utils import desfoque, game_logo
+from tests.apoio_edicao import girar
+from tests.apoio_playstation import _ID4, _ID5, _PS4, _PS5, _titulo, app_do_playstation
 
 
 def _jogo(game_id="a", **extra):
@@ -722,3 +725,348 @@ def test_provedor_serve_o_desfoque_e_o_fundo_vivo(app_qt):
     assert provedor.requestImage("jogo%2F1?v=1", QSize(), QSize()).pixelColor(0, 0).red() == 255
     id_vivo = url_do_fundo_vivo("jogo/1", 1).removeprefix("image://desfoque/")
     assert provedor.requestImage(id_vivo, QSize(), QSize()).pixelColor(0, 0).green() == 255
+
+
+# --- PC, PS5 e PS4 na página ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ps(app_qt, monkeypatch):  # noqa: ARG001
+    with app_do_playstation(monkeypatch) as novo:
+        novo.pagina = DetalhesDoJogo(novo.store)
+        novo.sairam = []
+        novo.pagina.sair.connect(lambda: novo.sairam.append(1))
+        yield novo
+        novo.pagina.esquecer()
+
+
+def _botoes(pagina):
+    return [versao["rotulo"] for versao in pagina.versoes]
+
+
+def _nas_duas(ps, **do_pc):
+    """Elden Ring no PC (10 horas) e no PS5 (1 hora)."""
+    pc = ps.pc(**{"playtime": 36000, "last_played": 1_600_000_000, **do_pc})
+    ps.sincronizar(_titulo())
+    return pc
+
+
+def test_abre_em_pc_com_tudo_marcado(ps):
+    _nas_duas(ps)
+    assert ps.pagina.mostrarNaVista("shortcuts_1", "")
+    assert _botoes(ps.pagina) == ["PC", "PS5"]
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.podeAbrir) == ("pc", "shortcuts_1", True)
+    assert ps.pagina.idDasConquistas == "shortcuts_1"
+
+
+def test_escolher_ps5_sair_e_voltar_volta_para_pc(ps):
+    _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.idDasConquistas) == ("ps5", _ID5, _ID5)
+    ps.pagina.esquecer()
+    ps.pagina.mostrar("shortcuts_1")
+    assert (ps.pagina.versao, ps.pagina.jogoId) == ("pc", "shortcuts_1")
+
+
+def test_abrir_outro_jogo_volta_para_pc(ps):
+    _nas_duas(ps)
+    ps.pc(2, nome="Hades")
+    ps.sincronizar(_titulo(), _titulo("PPSA09999_00", "Hades"))
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    ps.pagina.mostrar("shortcuts_2")  # sem o `esquecer`
+    assert (ps.pagina.versao, ps.pagina.jogoId) == ("pc", "shortcuts_2")
+
+
+def test_escolher_uma_plataforma_que_o_jogo_nao_tem_nao_faz_nada(ps):
+    _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps4")
+    assert ps.pagina.versao == "pc"
+
+
+def test_vista_ps_abre_no_ps5_sem_botoes(ps):
+    _nas_duas(ps)
+    assert ps.pagina.mostrarNaVista(_ID5, "ps")
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes) == ("ps5", _ID5, [])
+
+
+def test_vista_pc_abre_no_pc_sem_botoes(ps):
+    _nas_duas(ps)
+    assert ps.pagina.mostrarNaVista("shortcuts_1", "pc")
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes) == ("pc", "shortcuts_1", [])
+
+
+def test_vista_ps_num_jogo_so_do_pc_abre_o_do_pc(ps):
+    """A anotação pedida ao fim de uma sessão do Big Picture, com a biblioteca filtrada."""
+    ps.pc()
+    assert ps.pagina.mostrarNaVista("shortcuts_1", "ps")
+    assert (ps.pagina.versao, ps.pagina.podeAbrir) == ("pc", True)
+
+
+@pytest.mark.parametrize("vista", ["", "ps"])
+def test_so_ps4_e_ps5_mostra_os_dois_e_comeca_no_ps5(ps, vista):
+    ps.sincronizar(_titulo(), _titulo(_PS4, plataforma="ps4", ultima=1_700_000_001))
+    ps.pagina.mostrarNaVista(_ID5, vista)
+    assert _botoes(ps.pagina) == ["PS5", "PS4"]
+    assert ps.pagina.versao == "ps5"
+    ps.pagina.escolherVersao("ps4")
+    assert (ps.pagina.jogoId, ps.pagina.podeAbrir) == (_ID4, False)
+
+
+def test_jogo_so_do_pc_sem_botoes(ps):
+    ps.pc()
+    ps.sincronizar(_titulo(nome="Outro"))
+    ps.pagina.mostrar("shortcuts_1")
+    assert (ps.pagina.versao, ps.pagina.versoes, ps.pagina.idDasConquistas) == ("pc", [], "shortcuts_1")
+
+
+def test_ps5_troca_tempo_e_ultima_vez(ps):
+    _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    assert ps.pagina.tempoDeJogo == "Tempo de jogo: 10 horas"
+    ultima_no_pc = ps.pagina.jogadoPorUltimo
+    ps.pagina.escolherVersao("ps5")
+    assert ps.pagina.tempoDeJogo == "Tempo de jogo: 1 hora"
+    assert ps.pagina.jogadoPorUltimo not in (ultima_no_pc, "Jogado por último: nunca")
+    ps.pagina.escolherVersao("pc")
+    assert (ps.pagina.tempoDeJogo, ps.pagina.jogadoPorUltimo) == ("Tempo de jogo: 10 horas", ultima_no_pc)
+
+
+def test_ps5_nunca_jogado_no_pc_nao_diz_o_do_pc(ps):
+    ps.pc(playtime=36000, last_played=1_600_000_000)
+    ps.sincronizar(_titulo(segundos=0, ultima=0))
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    assert (ps.pagina.tempoDeJogo, ps.pagina.jogadoPorUltimo) == ("", "Jogado por último: nunca")
+
+
+def test_ps5_esconde_iniciar_tamanho_saves_dlcs_e_atualizacao(ps, tmp_path, monkeypatch):
+    lancados = []
+    monkeypatch.setattr(Jogo, "launch", lambda jogo, *_a: lancados.append(jogo.game_id))
+    arquivo = tmp_path / "steam_emu.ini"
+    arquivo.write_text("[DLC]\n1=Expansão\n", encoding="utf-8")
+    _nas_duas(ps, install_size=3 * 1024**3, inis=[str(arquivo)], track_updates=True, update_available_ts=5, update_url="https://x")
+    ps.pagina.mostrar("shortcuts_1")
+    assert _rodar_ate(lambda: ps.pagina.dlcs == ["Expansão"])
+    assert ps.pagina.temAtualizacao and ps.pagina.tamanho and ps.pagina.podeAbrir
+    ps.pagina.escolherVersao("ps5")
+    assert (ps.pagina.podeAbrir, ps.pagina.tamanho, ps.pagina.dlcs, ps.pagina.temAtualizacao) == (False, "", [], False)
+    # Uma mudança no jogo do PC não traz nada de volta.
+    ps.store.get("shortcuts_1").update()
+    girar(0.1)
+    assert (ps.pagina.podeAbrir, ps.pagina.tamanho, ps.pagina.dlcs, ps.pagina.temAtualizacao) == (False, "", [], False)
+    ps.pagina.escolherVersao("pc")
+    assert _rodar_ate(lambda: ps.pagina.dlcs == ["Expansão"])
+    assert lancados == []
+
+
+def test_ps5_tem_a_capa_e_os_textos_do_cartao(ps):
+    _nas_duas(ps, description="Do PC", genre="RPG", developer="FromSoftware", hltb_main=3600, hltb_id=1)
+    shared.covers_dir.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (20, 30), "red").save(shared.covers_dir / "shortcuts_1.tiff")
+    ps.pagina.mostrar("shortcuts_1")
+    campos = ("nome", "capa", "descricao", "genero", "desenvolvedora", "hltb")
+    no_pc = {campo: getattr(ps.pagina, campo) for campo in campos}
+    assert _rodar_ate(lambda: ps.pagina.fundo.startswith("image://desfoque/"))
+    fundo = ps.pagina.fundo
+    ps.pagina.escolherVersao("ps5")
+    assert no_pc["capa"] and {campo: getattr(ps.pagina, campo) for campo in campos} == no_pc
+    assert ps.pagina.fundo == fundo
+
+
+def test_logo_que_chega_com_o_ps5_na_tela_vale(ps, tmp_path):
+    """O logo é do jogo, e não da versão: a busca começou no PC."""
+    _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    Image.new("RGBA", (300, 80), "red").save(tmp_path / "logo.png")
+    ps.pagina._logo_chegou("shortcuts_1", tmp_path / "logo.png")  # noqa: SLF001
+    assert ps.pagina.logo
+
+
+def test_duas_edicoes_no_ps5_um_botao_com_o_tempo_somado(ps):
+    ps.pc()
+    outra = "PPSA05678_00"
+    ps.sincronizar(_titulo(segundos=3600, ultima=1_600_000_000), _titulo(outra, segundos=7200, ultima=1_700_000_000))
+    ps.pagina.mostrar("shortcuts_1")
+    assert _botoes(ps.pagina) == ["PC", "PS5"]
+    ps.pagina.escolherVersao("ps5")
+    assert ps.pagina.tempoDeJogo == "Tempo de jogo: 3 horas"
+    assert ps.pagina.idDasConquistas == f"playstation_{outra}"  # a jogada por último
+    # A outra passa a ser a jogada por último.
+    ps.sincronizar(_titulo(segundos=7200, ultima=1_700_000_500), _titulo(outra, segundos=7200, ultima=1_700_000_000))
+    assert (ps.pagina.idDasConquistas, ps.pagina.tempoDeJogo) == (_ID5, "Tempo de jogo: 4 horas")
+
+
+def test_sincronizacao_com_a_pagina_aberta_poe_os_botoes(ps):
+    ps.pc()
+    ps.sincronizar(_titulo(nome="Outro"))
+    ps.pagina.mostrar("shortcuts_1")
+    avisos = []
+    ps.pagina.versoesMudaram.connect(lambda: avisos.append(1))
+    ps.sincronizar(_titulo("PPSA07777_00"))
+    assert _botoes(ps.pagina) == ["PC", "PS5"]
+    assert (ps.pagina.versao, ps.sairam) == ("pc", [])
+    ps.pagina.escolherVersao("ps5")
+    assert avisos == [1]  # escolher não refaz os botões: o foco ficaria sem dono
+
+
+def test_versoes_separadas_com_o_ps5_na_tela(ps):
+    _nas_duas(ps, description="Do PC")
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    dados.separar(f"ps:111:{_PS5}")
+    versoes.recalcular()
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("ps5", _ID5, [], [])
+    assert ps.pagina.descricao == ""  # agora são dois jogos
+
+
+def test_jogo_do_pc_removido_com_o_ps5_na_tela(ps):
+    pc = _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    ps.pagina.escolherVersao("ps5")
+    pc.remove_game()
+    girar(0.05)
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("ps5", _ID5, [], [])
+    # "Desfazer" traz o botão do PC de volta, sem trocar o que está na tela.
+    pc.removed = False
+    pc.save()
+    pc.update()
+    girar(0.05)
+    assert (_botoes(ps.pagina), ps.pagina.versao) == (["PC", "PS5"], "ps5")
+
+
+@pytest.mark.parametrize("grupos_primeiro", [True, False])
+def test_jogo_do_pc_desinstalado_pela_importacao_passa_ao_ps5(ps, grupos_primeiro):
+    """O `atualizado` da thread do importador chega enfileirado, antes ou depois de os grupos se refazerem."""
+    pc = _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+
+    def importador():
+        pc.removed = True
+        pc.save()
+        pc.update()
+
+    thread = threading.Thread(target=importador)
+    thread.start()
+    thread.join()
+    if grupos_primeiro:
+        versoes.recalcular()
+        assert versoes.do_jogo("shortcuts_1") == ()
+    girar(0.1)
+    assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("ps5", _ID5, [], [])
+
+
+@pytest.mark.parametrize("grupos_primeiro", [True, False])
+def test_jogo_do_pc_excluido_da_store_passa_ao_ps5(ps, grupos_primeiro):
+    pc = _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    pc.removed, pc.status = True, "beaten"
+    ps.store.excluir(pc)
+    if grupos_primeiro:
+        versoes.recalcular()
+    girar(0.1)
+    assert (ps.pagina.versao, ps.sairam) == ("ps5", [])
+
+
+def _capa(game_id, cor="red"):
+    shared.covers_dir.mkdir(parents=True, exist_ok=True)
+    caminho = shared.covers_dir / f"{game_id}.tiff"
+    Image.new("RGB", (20, 30), cor).save(caminho)
+    return caminho
+
+
+def test_jogo_do_pc_sem_capa_usa_a_do_playstation(ps):
+    pc = _nas_duas(ps)
+    ps.pagina.mostrar("shortcuts_1")
+    assert ps.modelo.linha(0).capa == ps.pagina.capa == ""
+    # A capa do PS5 chega depois, com o PC na tela.
+    _capa(_ID5)
+    ps.ps().update()
+    assert f"{_ID5}.tiff" in ps.modelo.linha(0).capa
+    assert ps.pagina.capa == ps.modelo.linha(0).capa
+    assert _rodar_ate(lambda: ps.pagina.fundo.startswith("image://desfoque/"))
+    # A do PC vale mais.
+    _capa("shortcuts_1", "blue")
+    pc.update()
+    assert "shortcuts_1.tiff" in ps.modelo.linha(0).capa
+    assert ps.pagina.capa == ps.modelo.linha(0).capa
+
+
+@pytest.fixture
+def animada(ps, monkeypatch):
+    """O PC sem capa, com a animada do PS5; `pedidas` guarda o que foi ao `preparar`."""
+    from kyron.utils import copias_animadas  # noqa: PLC0415
+
+    ps.pedidas = []
+    monkeypatch.setattr(copias_animadas, "preparar", ps.pedidas.extend)
+    monkeypatch.setattr(copias_animadas, "ao_terminar_copia", None)
+    ps.pc_ = _nas_duas(ps)
+    ps.animada = shared.covers_dir / f"{_ID5}.webp"
+    quadros = [Image.new("RGB", (60, 90), cor) for cor in ("red", "blue")]
+    quadros[0].save(ps.animada, save_all=True, append_images=quadros[1:], duration=100)
+    ps.pc_.update()  # a linha da grade passa a ter a capa
+    return ps
+
+
+def _copiar(origem):
+    from kyron.utils import copias_animadas  # noqa: PLC0415
+
+    for tamanho in copias_animadas.tamanhos():
+        assert copias_animadas.gerar(origem, copias_animadas.caminho_para(origem, tamanho), tamanho)
+
+
+def test_copia_da_capa_animada_emprestada_e_do_dono(animada):
+    """Trocar a capa do PS5 descarta a cópia pelo id dele: com o do PC, a tarefa "Capas animadas" esperaria para sempre."""
+    from kyron.utils import copias_animadas  # noqa: PLC0415
+
+    animada.modelo.ativar_copias()
+    assert animada.pedidas == [(_ID5, animada.animada)]
+    animada.pc_.update()
+    assert animada.pedidas == [(_ID5, animada.animada)] * 2
+
+    # E a grade e a página, que mostram o do PC, a recebem.
+    animada.pagina.mostrar("shortcuts_1")
+    assert animada.pagina.capaAnimada == animada.modelo.linha(0).capa_animada == ""
+    _copiar(animada.animada)
+    copias_animadas.ao_terminar_copia(_ID5, "pronta")
+    copias_animadas.ao_terminar_da_pagina(_ID5, "pronta")
+    assert _ID5 in animada.modelo.linha(0).capa_animada
+    assert _ID5 in animada.pagina.capaAnimada
+
+
+def test_copia_emprestada_que_nao_saiu_nao_e_pedida_de_novo(animada):
+    from kyron.utils import copias_animadas  # noqa: PLC0415
+
+    animada.modelo.ativar_copias()
+    copias_animadas.ao_terminar_copia(_ID5, "falhou")
+    animada.pc_.update()
+    assert len(animada.pedidas) == 1
+
+
+def test_copia_do_ps5_que_falha_nao_condena_a_capa_do_pc(animada):
+    from kyron.utils import copias_animadas  # noqa: PLC0415
+
+    propria = shared.covers_dir / "shortcuts_1.webp"
+    propria.write_bytes(animada.animada.read_bytes())
+    animada.pc_.update()
+    animada.modelo.ativar_copias()
+    copias_animadas.ao_terminar_copia(_ID5, "falhou")
+    animada.pedidas.clear()
+    animada.pc_.update()
+    assert animada.pedidas == [("shortcuts_1", propria)]
+
+
+def test_miniatura_da_capa_emprestada_e_a_do_dono(ps, monkeypatch):
+    """Com o id do jogo do PC, a miniatura ficaria velha quando ele ganhasse ou perdesse a própria capa."""
+    from kyron.utils import miniaturas  # noqa: PLC0415
+
+    ps.modelo._copias_ativas = True  # noqa: SLF001
+    pedidas = []
+    monkeypatch.setattr(miniaturas, "preparar", pedidas.extend)
+    _nas_duas(ps)
+    capa = _capa(_ID5)
+    ps.ps().update()
+    assert pedidas[-1] == (_ID5, capa)

@@ -209,6 +209,8 @@ GridView {
         required property string capaAnimada
         required property string miniatura
         required property bool temAtualizacao
+        required property var plataformas
+        required property bool podeAbrir
         id: celula
         width: grade.cellWidth
         height: grade.cellHeight
@@ -261,6 +263,8 @@ GridView {
             carregando: parent.carregando
             capaAnimada: parent.capaAnimada
             miniatura: parent.miniatura
+            plataformas: parent.plataformas
+            podeAbrir: parent.podeAbrir
             naVista: grade.ativa && grade.visible
                 && parent.y + parent.height > grade.contentYParado && parent.y < grade.contentYParado + grade.height
             tocarSempre: grade.tocarSempre

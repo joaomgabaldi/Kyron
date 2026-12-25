@@ -14,7 +14,7 @@ Window {
     // resolveria para a própria propriedade.
     readonly property var modelo: assistente
     readonly property string paginaAtual: modelo.paginas[modelo.indice] || ""
-    readonly property bool modalAberto: fitas.visible || loginEpic.visible || loginEa.visible || dialogo.visible
+    readonly property bool modalAberto: fitas.visible || loginEpic.visible || loginEa.visible || loginPlaystation.visible || dialogo.visible
     readonly property bool semAgente: typeof comAgente === "undefined"
     readonly property QtObject agente: carga.item
     readonly property real topo: semAgente ? 0 : barra.altura
@@ -403,7 +403,7 @@ Window {
                     nome: "conquistas"
                     compacta: true
                     titulo: qsTr("Conquistas")
-                    descricao: qsTr("Entre com as contas das lojas para acompanhar as conquistas dos seus jogos.")
+                    descricao: qsTr("Entre com as contas das lojas para acompanhar as conquistas dos seus jogos e, no PlayStation, os jogos, o tempo de jogo e os troféus.")
 
                     CartaoDoAviso {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -607,6 +607,11 @@ Window {
         id: loginEa
         objectName: "janelaDeLoginEa"
         login: raiz.modelo.contas.loginEa
+    }
+    JanelaDeLogin {
+        id: loginPlaystation
+        objectName: "janelaDeLoginPlaystation"
+        login: raiz.modelo.contas.loginPlaystation
     }
     DialogoDeAviso {
         id: dialogo

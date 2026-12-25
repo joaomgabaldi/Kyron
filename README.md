@@ -11,7 +11,7 @@
 </div>
 
 Kyron brings together the games on your PC, wherever they come from (Steam, Epic, Ubisoft Connect, EA app, Xbox and
-Game Pass, or any executable), in a single library with covers, metadata, play time, achievements and
+Game Pass, or any executable), in a single library with covers, metadata, playtime, achievements and
 save backups. The interface is available in English and Brazilian Portuguese.
 
 ![Game library](data/screenshots/biblioteca.jpg)
@@ -23,9 +23,11 @@ save backups. The interface is available in English and Brazilian Portuguese.
 - Imports a folder of shortcuts (`.lnk`, `.url` and Microsoft Store and Game Pass apps), when the application
   opens or when you drag shortcuts onto the window. Uninstalled games can be removed from the library automatically.
 - A game remains recognized when its shortcut changes (update, moved folder, replaced executable), without
-  losing play time, cover or history.
+  losing playtime, cover or history.
 - Search, sorting (title, date added, recently played, most played, release date, rating and size on disk)
   and filters by genre, year and status.
+- Games from your PlayStation account (PS4 and PS5) appear in the same library, with playtime, trophies and
+  a platform filter. They are organized here, but only start on the console.
 - Animated covers on hover or all the time.
 - **Big Picture**: a full-screen library for playing from the couch, with complete navigation by Xbox controller.
 
@@ -50,11 +52,11 @@ save backups. The interface is available in English and Brazilian Portuguese.
 
 <p align="center"><img src="data/screenshots/conquistas.png" width="420" alt="Achievements of a game"></p>
 
-### Play time
+### Playtime
 
-- Play time is counted automatically by watching the game process, including games with a separate launcher.
+- Playtime is counted automatically by watching the game process, including games with a separate launcher.
 - Each session is recorded, with a chart of hours per day and the total for the last 7 and 30 days.
-- A PC that is suspended with the game open does not count as play time.
+- A PC that is suspended with the game open does not count as playtime.
 
 ![Session history](data/screenshots/historico.png)
 

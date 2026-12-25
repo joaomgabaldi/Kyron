@@ -67,6 +67,13 @@ QtObject {
     readonly property color borda: mistura(0.15)
     readonly property color aviso: "#505053"
     readonly property color contorno: Qt.rgba(1, 1, 1, 0.07)
+    // A coluna do "Tempo de jogo", na página e na barra de título; na janela estreita, só os ícones.
+    function lateralSoComIcones(larguraDaJanela) { return larguraDaJanela < 600 }
+    function larguraDaLateral(larguraDaJanela) { return lateralSoComIcones(larguraDaJanela) ? 61 : 200 }
+    // As barras do "Tempo de jogo": o PC no texto apagado (o destaque do Windows costuma ser azul) e a PlayStation no azul dela.
+    readonly property color barraDoPc: mistura(0.72)
+    readonly property color barraDaPlaystation: "#3d8ee8"
+    readonly property color trilhoDaBarra: mistura(0.06)
     readonly property real opacidadeDesabilitado: 0.5
     readonly property real opacidadeApagado: 0.55
 

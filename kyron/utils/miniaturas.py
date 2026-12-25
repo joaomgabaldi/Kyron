@@ -31,10 +31,14 @@ def caminho_para(game_id: str) -> Path:
     return shared.miniaturas_dir / f"{game_id}-{largura}x{altura}.png"
 
 
+def _tem_miniatura(capa: Path) -> bool:
+    """A capa guardada e a provisória da PSN; a provisória da edição não sobrevive à sessão."""
+    return capa.parent in (shared.covers_dir, shared.app_dir / "cache" / "playstation")
+
+
 def url(game_id: str, capa: Path | None) -> str:
     """URL ``file:`` da miniatura, ou "" se não há capa, miniatura ou ela é mais velha que a capa. O ``?v=`` a recarrega ao ser refeita."""
-    # A capa provisória da sessão (fora de `covers_dir`) não tem miniatura: ela não sobrevive à sessão.
-    if capa is None or capa.parent != shared.covers_dir:
+    if capa is None or not _tem_miniatura(capa):
         return ""
     miniatura = caminho_para(game_id)
     try:
@@ -85,7 +89,7 @@ def preparar(capas: list[tuple[str, Path]]) -> None:
     """Gera, numa thread de segundo plano e na ordem dada, as miniaturas que faltam ou estão velhas. Não avisa ao terminar."""
     global _thread  # pylint: disable=global-statement
     for game_id, capa in capas:
-        if capa.parent != shared.covers_dir:
+        if not _tem_miniatura(capa):
             continue
         destino = caminho_para(game_id)
         try:

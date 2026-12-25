@@ -280,13 +280,14 @@ def test_fechar_durante_a_restauracao_pula_o_que_ainda_nao_existe(monkeypatch, c
         def __getattr__(self, metodo):
             return lambda: feitos.append(f"{self._nome}.{metodo}")
 
-    for nome in ("login", "ea_conta", "async_manager", "copias_animadas", "icones"):
+    for nome in ("login", "ea_conta", "playstation_conta", "async_manager", "copias_animadas", "icones"):
         monkeypatch.setattr(modulo_app, nome, Anotado(nome))
     monkeypatch.setattr(shared, "aplicativo", None, raising=False)
     with caplog.at_level(logging.ERROR):
         modulo_app._fechar(modulo_app._Abertura())  # noqa: SLF001
     assert feitos == [
-        "login.cancelar_pendente", "ea_conta.gravar_pendente", "async_manager.encerrar", "copias_animadas.encerrar",
+        "login.cancelar_pendente", "ea_conta.gravar_pendente", "playstation_conta.gravar_pendente",
+        "async_manager.encerrar", "copias_animadas.encerrar",
         "icones.encerrar",
     ]  # fmt: skip
     assert "Falha ao encerrar" not in caplog.text

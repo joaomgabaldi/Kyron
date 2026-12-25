@@ -237,7 +237,7 @@ def test_descricao_do_grupo_das_contas(avisos):
     assert grupo.titulo == "Contas"
     assert grupo.descricao == (
         "Entre com as contas das lojas para acompanhar as conquistas dos jogos do Xbox, "
-        "do Game Pass, da Epic Games Store e do EA app."
+        "do Game Pass, da Epic Games Store e do EA app e, no PlayStation, os jogos, o tempo de jogo e os troféus."
     )
 
 

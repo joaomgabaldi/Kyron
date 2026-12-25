@@ -172,7 +172,7 @@ def validar(form: Formulario, jogo: Optional[Jogo]) -> Optional[str]:
     """A primeira mensagem de erro, na ordem do Aplicar; None se o formulário vale."""
     if form.nome == "":
         return _("O título do jogo não pode ficar vazio.")
-    if form.executavel == "" and (jogo is None or not jogo.removed):
+    if form.executavel == "" and (jogo is None or not (jogo.removed or jogo.do_playstation)):
         return _("O executável não pode ficar vazio.")
     lancamento = form.lancamento.strip()
     if lancamento and not format_release_date(lancamento):

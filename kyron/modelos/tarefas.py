@@ -19,7 +19,7 @@
 
 """O que o app está fazendo em segundo plano, num lugar só.
 
-Cada trabalho longo (importação, HowLongToBeat, metadados, tamanho em disco) avisa aqui quando começa, a cada jogo e quando
+Cada trabalho longo (importação, HowLongToBeat, metadados, tamanho em disco, PlayStation) avisa aqui quando começa, a cada jogo e quando
 termina; o botão do canto da biblioteca e a janela "Tarefas em andamento" só leem ``lista``. Os trabalhos rodam em threads:
 toda mudança é entregue na thread principal, na ordem das chamadas (um ``terminar()`` logo depois do ``comecar()`` nunca
 chega antes dele).
@@ -159,7 +159,7 @@ def comecar(nome: str, total: int) -> Tarefa:
 
 
 def pode_mostrar(quantas: int, pagina: str, modal_aberto: bool, big_picture: bool, sessao: bool) -> bool:
-    return quantas > 0 and pagina in ("todos", "zerados") and not (modal_aberto or big_picture or sessao)
+    return quantas > 0 and pagina in ("todos", "zerados", "tempoDeJogo") and not (modal_aberto or big_picture or sessao)
 
 
 def acao_ao_fechar(saves_em_andamento: bool, janela_aberta: bool, tarefas: int) -> str:

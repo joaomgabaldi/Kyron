@@ -1,0 +1,22 @@
+{
+  "titles": [
+    {
+      "npTitleId": "PPSA01234_00",
+      "trophyTitles": [
+        {
+          "npServiceName": "trophy2",
+          "npCommunicationId": "NPWR12345_00",
+          "trophyTitleName": "ELDEN RING",
+          "trophyTitleIconUrl": "https://psnobj.prod.dl.playstation.net/psnobj/NPWR12345_00/titulo.png",
+          "hasTrophyGroups": false,
+          "trophyGroupCount": 1,
+          "rarestTrophies": [],
+          "progress": 40,
+          "earnedTrophies": {"bronze": 1, "silver": 0, "gold": 1, "platinum": 0},
+          "definedTrophies": {"bronze": 1, "silver": 1, "gold": 1, "platinum": 1},
+          "lastUpdatedDateTime": "2023-11-14T22:00:00Z"
+        }
+      ]
+    }
+  ]
+}

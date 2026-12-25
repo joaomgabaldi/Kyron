@@ -99,6 +99,21 @@ def nome_do_mes(mes: int) -> str:
     return qlocale().standaloneMonthName(mes)
 
 
+def nome_curto_do_dia(dia_da_semana: int) -> str:
+    """0 = segunda; "seg." / "Mon"."""
+    return qlocale().dayName(dia_da_semana + 1, QLocale.FormatType.ShortFormat)
+
+
+def nome_curto_do_mes(mes: int) -> str:
+    """1 = janeiro; "jan." / "Jan"."""
+    return qlocale().standaloneMonthName(mes, QLocale.FormatType.ShortFormat)
+
+
+def primeiro_dia_da_semana() -> int:
+    """1 = segunda … 7 = domingo. Segunda em português (o Qt diz domingo para pt_BR), domingo em inglês."""
+    return 1 if _atual == "pt-BR" else 7
+
+
 def decimal(valor: float) -> str:
     """Uma casa decimal, com o separador do idioma e sem separador de milhar ("1234,5" / "1234.5")."""
     local = qlocale()
@@ -112,11 +127,12 @@ _LOJAS = {
     "ea_lang": ("pt_BR", "en_US"),
     "epic": ("pt-BR", "en-US"),
     "xbox": ("pt-BR, pt;q=0.9, en-US;q=0.8", "en-US, en;q=0.9"),
+    "playstation": ("pt-BR", "en-US"),
 }
 
 
 def para_loja(loja: str) -> str:
-    """O código de idioma que a loja espera (`loja` em steam, ea, ea_lang, epic, xbox), lido na hora do pedido."""
+    """O código de idioma que a loja espera (`loja` em steam, ea, ea_lang, epic, xbox, playstation), lido na hora do pedido."""
     pt, en = _LOJAS[loja]
     return pt if _atual == "pt-BR" else en
 

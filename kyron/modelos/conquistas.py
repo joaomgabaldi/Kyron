@@ -22,6 +22,7 @@ from kyron import shared
 from kyron.conquistas import icones, progresso
 from kyron.conquistas.progresso import Linha, Progresso
 from kyron.modelos.ordem import _url_da_capa  # noqa: PLC2701
+from kyron.playstation import versoes
 from kyron.utils import game_logo
 from kyron.utils.relative_date import relative_date
 from kyron.utils.thread_principal import eh_thread_principal, na_thread_principal
@@ -66,10 +67,13 @@ def icone(linha: Linha, mostrar_ocultas: bool, urls: dict[str, str]) -> dict[str
 
 def cartao_da_pagina(atual: Optional[Progresso], urls: dict[str, str]) -> dict[str, Any]:
     if atual is None:
-        return {"visivel": False, "contagem": "", "porcentagem": "", "fracao": 0.0, "icones": [], "resto": ""}
+        return {
+            "visivel": False, "trofeus": False, "contagem": "", "porcentagem": "", "fracao": 0.0, "icones": [], "resto": "",
+        }  # fmt: skip
     resto = atual.feitas - ICONES_NO_CARTAO
     return {
         "visivel": True,
+        "trofeus": atual.trofeus,
         "contagem": _("{} de {}").format(atual.feitas, atual.total),
         "porcentagem": f"{atual.porcentagem}%",
         "fracao": atual.fracao,
@@ -92,6 +96,10 @@ def cartao_da_sessao(atual: Optional[Progresso], mostrar_ocultas: bool, urls: di
     }
 
 
+def _tipo_do_trofeu(tipo: str) -> str:
+    return {"bronze": _("Bronze"), "prata": _("Prata"), "ouro": _("Ouro"), "platina": _("Platina")}.get(tipo, "")
+
+
 def fileira(linha: Linha, mostrar_ocultas: bool, urls: dict[str, str]) -> dict[str, Any]:
     info = linha.info
     oculta = progresso.aparencia(linha, mostrar_ocultas).oculta
@@ -99,9 +107,10 @@ def fileira(linha: Linha, mostrar_ocultas: bool, urls: dict[str, str]) -> dict[s
     if info.porcentagem is not None:
         texto = progresso.porcentagem_em_texto(info.porcentagem)
         porcentagem = f"★ {texto}" if info.rara else texto
+    detalhe = _("Os detalhes aparecem depois do desbloqueio.") if oculta else info.descricao
     return {
-        "titulo": _("Conquista oculta") if oculta else info.titulo,
-        "subtitulo": _("Os detalhes aparecem depois do desbloqueio.") if oculta else info.descricao,
+        "titulo": progresso.titulo_da_oculta(info) if oculta else info.titulo,
+        "subtitulo": " · ".join(filter(None, (_tipo_do_trofeu(info.tipo), detalhe))),
         "icone": icone(linha, mostrar_ocultas, urls),
         "data": (data_por_extenso(linha.quando) or "") if linha.quando else "",
         "porcentagem": porcentagem,
@@ -117,7 +126,7 @@ def _origens(linhas: Any, mostrar_ocultas: bool) -> set[str]:
 _PAGINA_VAZIA = cartao_da_pagina(None, {})
 _SESSAO_VAZIA = cartao_da_sessao(None, False, {})
 _DIALOGO_FECHADO: dict[str, Any] = {
-    "aberto": False, "nome": "", "logo": "", "larguraDoLogo": 0, "resumo": "", "fracao": 0.0,
+    "aberto": False, "trofeus": False, "nome": "", "logo": "", "larguraDoLogo": 0, "resumo": "", "fracao": 0.0,
     "desbloqueadas": [], "bloqueadas": [],
 }  # fmt: skip
 # O que cada vista mostra quando falha ou perde o jogo.
@@ -136,6 +145,7 @@ class ConquistasDoJogo(QObject):
     pagina = _p("QVariantMap", "pagina")
     sessao = _p("QVariantMap", "sessao")
     aberto = _p(bool, "aberto")
+    trofeus = _p(bool, "trofeus")  # se a lista é a dos troféus do PlayStation
     nome = _p(str, "nome")
     logo = _p(str, "logo")
     larguraDoLogo = _p(int, "larguraDoLogo")  # noqa: N815
@@ -177,18 +187,19 @@ class ConquistasDoJogo(QObject):
     def _alvo(self, vista: str) -> str:
         if vista == "sessao":
             return self._jogo_da_sessao
-        return self._detalhes.jogoId if vista == "pagina" else self._dialogo
+        return self._detalhes.idDasConquistas if vista == "pagina" else self._dialogo
 
     def _atual(self, game_id: str) -> Optional[Progresso]:
         jogo = self._loja.get(game_id)
-        return progresso.do_jogo(jogo) if jogo is not None else None
+        # A chave que vale é a do registro que a página edita: o do PC, se o jogo existe nos dois.
+        return progresso.do_jogo(jogo, self._loja.get(versoes.representante(game_id))) if jogo is not None else None
 
     def _refazer(self, vistas: tuple[str, ...] = _VISTAS, game_id: Optional[str] = None) -> None:
-        """Refaz as vistas cujo jogo é ``game_id`` (ou todas). Cada uma no seu `try`: a falha de uma não cala a outra."""
+        """Refaz as vistas cujo jogo é ``game_id``, em qualquer versão (ou todas). Cada uma no seu `try`: a falha de uma não cala a outra."""
         mudou = False
         for vista in vistas:
             alvo = self._alvo(vista)
-            if not alvo or (game_id is not None and alvo != game_id):
+            if not alvo or (game_id is not None and versoes.representante(alvo) != versoes.representante(game_id)):
                 continue
             try:
                 mudou |= getattr(self, f"_montar_{vista}")(alvo)
@@ -225,9 +236,11 @@ class ConquistasDoJogo(QObject):
             self._retrato = (atual, shared.schema.get_boolean("conquistas-mostrar-ocultas"), jogo.name)
         atual, mostrar, nome = self._retrato
         self._pedir("dialogo", _origens(atual.desbloqueadas + atual.bloqueadas, mostrar))
+        resumo = _("{} de {} troféus desbloqueados") if atual.trofeus else _("{} de {} conquistas desbloqueadas")
         return self._guardar({
-            "aberto": True, "nome": nome, "logo": self._logo[0], "larguraDoLogo": self._logo[1],
-            "resumo": _("{} de {} conquistas desbloqueadas").format(atual.feitas, atual.total),
+            "aberto": True, "trofeus": atual.trofeus,
+            "nome": nome, "logo": self._logo[0], "larguraDoLogo": self._logo[1],
+            "resumo": resumo.format(atual.feitas, atual.total),
             "fracao": atual.fracao,
             "desbloqueadas": [fileira(linha, mostrar, self._urls) for linha in atual.desbloqueadas],
             "bloqueadas": [fileira(linha, mostrar, self._urls) for linha in atual.bloqueadas],

@@ -48,6 +48,11 @@ class Progresso:
         return self.feitas * 100 // self.total if self.total else 0
 
     @property
+    def trofeus(self) -> bool:
+        """Se são troféus do PlayStation (só eles têm tipo)."""
+        return any(linha.info.tipo for linha in self.desbloqueadas + self.bloqueadas)
+
+    @property
     def completo(self) -> bool:
         return self.total > 0 and self.feitas == self.total
 
@@ -69,10 +74,12 @@ def montar(cat: Optional[Catalogo], hist: Optional[dict[str, int]]) -> Optional[
     return Progresso(tuple(feitas), tuple(faltam))
 
 
-def do_jogo(game: Any) -> Optional[Progresso]:
+def do_jogo(game: Any, dono_da_chave: Any = None) -> Optional[Progresso]:
     """O progresso do cartão, ou None (cartão oculto): interruptor desligado,
-    sem fonte gravada, conta da loja desconectada ou sem catálogo."""
-    if not getattr(game, "conquistas", True):
+    sem fonte gravada, conta da loja desconectada ou sem catálogo.
+
+    ``dono_da_chave``: o jogo cujo interruptor vale, quando não é o próprio (`playstation/versoes.py`)."""
+    if not getattr(dono_da_chave or game, "conquistas", True):
         return None
     fonte = fontes.gravada(game)
     if not fontes.ativa(fonte):
@@ -108,10 +115,14 @@ def aparencia(linha: Linha, mostrar_ocultas: bool) -> Aparencia:
     return Aparencia(info.icone_cinza or info.icone, not info.icone_cinza, False)
 
 
+def titulo_da_oculta(info: ConquistaInfo) -> str:
+    return _("Troféu oculto") if info.tipo else _("Conquista oculta")
+
+
 def dica(linha: Linha, mostrar_ocultas: bool) -> str:
     if _escondida(linha, mostrar_ocultas):
         return "<b>{}</b>\n{}".format(
-            _escapar(_("Conquista oculta")), _escapar(_("Os detalhes aparecem depois do desbloqueio."))
+            _escapar(titulo_da_oculta(linha.info)), _escapar(_("Os detalhes aparecem depois do desbloqueio."))
         )
     info = linha.info
     partes = [f"<b>{_escapar(info.titulo)}</b>"]

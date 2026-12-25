@@ -15,6 +15,7 @@ from kyron import shared
 from kyron.jogo import Jogo
 from kyron.modelos.ordem import Linha
 from kyron.utils import miniaturas
+from kyron.utils.save_cover import save_cover
 
 
 @pytest.fixture(autouse=True)
@@ -159,3 +160,21 @@ def test_preparar_registra_so_o_que_precisa_de_miniatura(monkeypatch):
     miniaturas.gerar(capa, miniaturas.caminho_para("imported_1"))
     miniaturas.preparar([("imported_1", capa)])
     assert miniaturas._vistos == set()
+
+
+def test_capa_da_psn_ganha_miniatura_e_a_de_uma_capa_retirada_nao_fica(app_qt, monkeypatch):  # noqa: ARG001
+    """Sem a capa da pessoa volta a valer a da PSN, mais velha que a miniatura feita daquela."""
+    jogo = Jogo({"game_id": "playstation_A", "source": "playstation", "name": "A", "executable": ""})
+    jogo.capa_da_psn.parent.mkdir(parents=True)
+    _capa().replace(jogo.capa_da_psn)
+    miniaturas.preparar([("playstation_A", jogo.capa_da_psn)])
+    for _ in range(200):
+        if miniaturas.url("playstation_A", jogo.capa_da_psn):
+            break
+        time.sleep(0.01)
+    assert Linha.de(jogo).miniatura != ""
+    save_cover("playstation_A", _capa("escolhida.tiff"))
+    miniaturas.gerar(jogo.get_cover_path(), miniaturas.caminho_para("playstation_A"))
+    save_cover("playstation_A", None)
+    assert jogo.get_cover_path() == jogo.capa_da_psn
+    assert Linha.de(jogo).miniatura == ""

@@ -252,3 +252,19 @@ def test_linha_le_a_capa_uma_vez(monkeypatch):
     monkeypatch.setattr(jogo, "get_cover_path", lambda: chamadas.append(1))
     Linha.de(jogo)
     assert len(chamadas) == 1
+
+
+def test_linha_diz_a_plataforma_e_se_abre():
+    pc = Linha.de(_jogo("a", "Alfa", executable="x.exe"))
+    assert (pc.plataformas, pc.pode_abrir) == (("pc",), True)
+    for plataforma, esperada in (("ps5", "ps5"), ("ps4", "ps4"), ("xbox", "ps5"), ("", "ps5")):  # registro editado à mão
+        ps = Linha.de(Jogo({"game_id": "p", "source": "playstation", "name": "P", "executable": "", "plataforma": plataforma}))
+        assert (ps.plataformas, ps.pode_abrir) == ((esperada,), False)
+
+
+def test_filtro_de_plataforma():
+    pc, ps5, ps4 = (_linha(p, plataformas=(p,)) for p in ("pc", "ps5", "ps4"))
+    dos_dois = _linha("dois", plataformas=("pc", "ps5"))
+    linhas = [pc, ps5, ps4, dos_dois]
+    for vista, esperados in (("", ["pc", "ps5", "ps4", "dois"]), ("pc", ["pc", "dois"]), ("ps", ["ps5", "ps4", "dois"])):
+        assert [x.jogo_id for x in linhas if ordem.passa(x, "", "", "", "", vista)] == esperados, vista

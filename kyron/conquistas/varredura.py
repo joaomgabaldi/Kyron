@@ -31,6 +31,9 @@ _ESPERA_IMPORTACAO = 30
 
 
 def participa(game: Any) -> bool:
+    # Os troféus são da sincronização da PSN; aqui o jogo ficaria sem fonte, e a gravada seria esquecida.
+    if getattr(game, "do_playstation", False):
+        return False
     if not getattr(game, "conquistas", True):
         return False
     if game.blacklisted:

@@ -26,6 +26,7 @@ from kyron import assistente as modulo
 from kyron import shared
 from kyron.assistente import Assistente
 from kyron.conquistas.epic import conta as epic_conta
+from kyron.playstation import conta as playstation_conta
 from kyron.modelos import big_picture
 from kyron.utils import backup, session_fita, window_geometry
 from tests.apoio_janela_atualizacao import achar, avaliar, esperar
@@ -381,7 +382,7 @@ def test_textos_das_telas(janela):
     assert titulo("linhaCapasAnimadas") == "Capas animadas"
     assert texto("titulo_conquistas") == "Conquistas"
     assert texto("descricao_conquistas") == (
-        "Entre com as contas das lojas para acompanhar as conquistas dos seus jogos."
+        "Entre com as contas das lojas para acompanhar as conquistas dos seus jogos e, no PlayStation, os jogos, o tempo de jogo e os troféus."
     )
     assert janela.achar("grupoDaChaveDaSteam").property("titulo") == "Steam Web API"
     assert titulo("linhaDaChaveDaSteam") == "Chave da API"
@@ -669,6 +670,27 @@ def test_grupo_das_contas_no_assistente_nao_repete_o_texto_da_pagina(janela):
     assert not janela.achar("tituloDoGrupoDasContas").isVisible()
     assert not janela.achar("descricaoDoGrupoDasContas").isVisible()
     assert janela.achar("tituloDaConta_microsoft").property("text") == "Conta Microsoft"
+
+
+def test_assistente_mostra_a_conta_playstation(janela):
+    janela.ir_para("conquistas")
+    assert janela.achar("tituloDaConta_playstation").property("text") == "Conta PlayStation"
+    assert janela.achar("subtituloDaConta_playstation").property("text") == "Não conectada"
+    assert janela.achar("botaoDaConta_playstation").property("text") == "Entrar"
+
+
+def test_assistente_abre_o_login_da_playstation(janela, monkeypatch):
+    janela.ir_para("conquistas")
+    contas = janela.modelo.contas
+    abertos = []
+    monkeypatch.setattr(contas, "_abrir", abertos.append)
+    contas.clicarPlaystation()
+    assert contas.loginPlaystation is not None and abertos == [playstation_conta.PAGINA_DE_LOGIN]
+    assert esperar(lambda: janela.achar("janelaDeLoginPlaystation").isVisible())
+    assert janela.raiz.property("modalAberto") is True
+    contas.loginPlaystation.fechar()
+    assert esperar(lambda: contas.loginPlaystation is None)
+    assert janela.raiz.property("modalAberto") is False
 
 
 def test_pagina_das_conquistas_rola_ate_a_chave_da_steam(janela):
