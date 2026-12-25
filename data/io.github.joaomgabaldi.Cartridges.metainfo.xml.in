@@ -28,7 +28,7 @@
   </requires>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="2.3.0">
+    <release version="2.3.0" date="2026-12-25">
       <description translate="no">
         <ul>
           <li>Nova tela Tempo de jogo, que reúne o tempo de todos os jogos, inclusive os do PlayStation, por jogo, plataforma, gênero e período.</li>
