@@ -33,12 +33,22 @@
         <ul>
           <li>Nova tela Tempo de jogo, que reúne o tempo de todos os jogos, inclusive os do PlayStation, por jogo, plataforma, gênero e período.</li>
           <li>Os jogos do PlayStation agora aparecem na biblioteca, com troféus e filtro por plataforma.</li>
+          <li>Python atualizado para 3.15.3.</li>
+          <li>idna atualizada para 3.22.</li>
+          <li>tinytuya atualizada para 1.22.0.</li>
+          <li>urllib3 atualizada para 2.8.1.</li>
+          <li>Ludusavi atualizado para 0.32.1.</li>
         </ul>
       </description>
       <description xml:lang="en">
         <ul>
           <li>New Playtime screen that brings together the time spent on all your games, PlayStation included, by game, platform, genre and period.</li>
           <li>PlayStation games now appear in the library, with trophies and a platform filter.</li>
+          <li>Python updated to 3.15.3.</li>
+          <li>idna updated to 3.22.</li>
+          <li>tinytuya updated to 1.22.0.</li>
+          <li>urllib3 updated to 2.8.1.</li>
+          <li>Ludusavi updated to 0.32.1.</li>
         </ul>
       </description>
     </release>

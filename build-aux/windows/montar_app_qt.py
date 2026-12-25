@@ -45,7 +45,7 @@ RAIZ = Path(__file__).resolve().parent.parent.parent
 PYTHON_VERSAO = (RAIZ / ".python-version").read_text(encoding="utf-8").strip()
 PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSAO}/python-{PYTHON_VERSAO}-embed-amd64.zip"
 # O mesmo SHA-256 do resumo assinado no .sigstore publicado ao lado do arquivo na página da release.
-PYTHON_SHA256 = "d012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62"
+PYTHON_SHA256 = "7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50"
 
 # Build "essentials" do gyan.dev, um dos indicados em ffmpeg.org para Windows; traz a libwebp que a capa de vídeo usa.
 # O SHA-256 é o publicado ao lado do arquivo, em <FFMPEG_URL>.sha256.
@@ -58,13 +58,13 @@ FFMPEG_LICENCA = f"{_FFMPEG_PASTA}/LICENSE"
 # GPLv3 §6: a fonte correspondente, o commit que a página do build publica para esta versão.
 FFMPEG_FONTE = "https://github.com/FFmpeg/FFmpeg/commit/74e4393595"
 
-LUDUSAVI_VERSAO = "0.31.0"
+LUDUSAVI_VERSAO = "0.32.1"
 _LUDUSAVI = f"ludusavi-v{LUDUSAVI_VERSAO}"
 _LUDUSAVI_BASE = f"https://github.com/mtkennerly/ludusavi/releases/download/v{LUDUSAVI_VERSAO}"
 LUDUSAVI_URL = f"{_LUDUSAVI_BASE}/{_LUDUSAVI}-win64.zip"
-LUDUSAVI_SHA256 = "f47a8ad8c708f01d2eb124704973beffab205e292f5287a10fc4a101f8d68706"
+LUDUSAVI_SHA256 = "54d7f2d086f42cb6713d5910f7596e57c26f7276d74efe5580fc1445f9c7998c"
 LUDUSAVI_LEGAL_URL = f"{_LUDUSAVI_BASE}/{_LUDUSAVI}-legal.zip"
-LUDUSAVI_LEGAL_SHA256 = "9fce11fc44942efdd5969928d89b106c229f9a041d7a713c424a6da981660ebf"
+LUDUSAVI_LEGAL_SHA256 = "468be158811fe75da629217c15b21e5d581838ef7979e931012fe525d5d5b6ac"
 LUDUSAVI_LICENCA = f"{_LUDUSAVI}-legal.txt"
 
 MARCADOR = ".montado-por-montar_app_qt"
