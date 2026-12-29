@@ -1014,3 +1014,87 @@ def test_concluir_fecha_o_assistente_das_fitas_aberto(monkeypatch):
     assert session_fita._assistente_aberto is True
     assistente.concluir()
     assert session_fita._assistente_aberto is False
+
+
+# -- a atualização nas boas-vindas --------------------------------------------------------------------------------------
+
+
+def _por_no_estado(janela, buscando=False, baixando=False, progresso=0.0):
+    atualizador = janela.modelo.atualizador
+    atualizador._buscando, atualizador._baixando, atualizador._progresso = buscando, baixando, progresso  # noqa: SLF001
+    atualizador.alterado.emit()
+    esperar(limite=0.05)
+
+
+def _visiveis(janela):
+    nomes = ("botoesDasBoasVindas", "procurandoAtualizacoes", "baixandoAtualizacao")
+    return [nome for nome in nomes if janela.achar(nome).isVisible()]
+
+
+def test_boas_vindas_escondem_os_botoes_enquanto_procura(janela):
+    assert _visiveis(janela) == ["botoesDasBoasVindas"]
+    altura = janela.achar("titulo_boas_vindas").mapToScene(QPointF(0, 0)).y()
+
+    _por_no_estado(janela, buscando=True)
+
+    assert _visiveis(janela) == ["procurandoAtualizacoes"]
+    assert janela.achar("titulo_boas_vindas").mapToScene(QPointF(0, 0)).y() == altura  # nada pula de lugar
+
+
+def test_boas_vindas_mostram_o_download_e_cancelar_devolve_os_botoes(janela, schema):
+    _por_no_estado(janela, baixando=True, progresso=0.42)
+
+    assert _visiveis(janela) == ["baixandoAtualizacao"]
+    assert janela.achar("porcentagemNasBoasVindas").property("text") == "42 %"
+    assert janela.achar("barraNasBoasVindas").property("value") == pytest.approx(0.42)
+
+    _clicar(janela.achar("botaoCancelarNasBoasVindas"))
+    esperar(limite=0.05)
+
+    assert _visiveis(janela) == ["botoesDasBoasVindas"]
+    assert janela.pagina() == "boas_vindas"
+    assert not schema.get_boolean("assistente-concluido")
+
+
+def test_foco_vai_ao_cancelar_e_volta_ao_comecar(janela):
+    comecar, cancelar = janela.achar("botaoComecar"), janela.achar("botaoCancelarNasBoasVindas")
+    assert esperar(lambda: comecar.property("activeFocus") is True)
+
+    _por_no_estado(janela, buscando=True)
+    QTest.keyClick(janela.raiz, Qt.Key.Key_Return)  # um Enter durante a busca não pula de tela
+    assert janela.pagina() == "boas_vindas"
+
+    _por_no_estado(janela, baixando=True)
+    assert esperar(lambda: cancelar.property("activeFocus") is True)
+
+    _por_no_estado(janela)
+    assert esperar(lambda: comecar.property("activeFocus") is True)
+
+
+def test_falha_do_download_vira_aviso_no_assistente():
+    assistente, _, _ = _assistente()
+
+    assistente.atualizador._finish(None, assistente.atualizador._cancel)  # noqa: SLF001
+
+    assert assistente.avisos.texto == "Não foi possível baixar a atualização"
+
+
+def test_fechar_no_x_para_a_atualizacao(schema):
+    assistente, _, _ = _assistente()
+    atualizador = assistente.atualizador
+
+    assert assistente.fecharNoX() is True
+
+    assert atualizador._stopped is True and atualizador._cancel.is_set()  # noqa: SLF001
+    assert not schema.get_boolean("assistente-concluido")
+
+
+def test_mostrar_assistente_procura_atualizacao_uma_vez(app_qt, monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(modulo.AppUpdater, "atualizar_sozinho", lambda self: chamadas.append(self))
+    j = _Janela(app_qt, monkeypatch)
+    try:
+        assert chamadas == [j.modelo.atualizador]
+        assert j.abertura.atualizador is j.modelo.atualizador  # o Windows desligando também o para
+    finally:
+        j.fechar()

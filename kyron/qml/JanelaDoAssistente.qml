@@ -53,6 +53,11 @@ Window {
         }
     }
     onPaginaAtualChanged: Qt.callLater(raiz.recuperarFoco)
+    // Enquanto procura ou baixa a versão nova, as boas-vindas trocam os botões pelo andamento.
+    readonly property bool procurando: modelo.atualizador.buscando
+    readonly property bool baixando: modelo.atualizador.baixando
+    onProcurandoChanged: Qt.callLater(raiz.recuperarFoco)
+    onBaixandoChanged: Qt.callLater(raiz.recuperarFoco)
     onModalAbertoChanged: if (!modalAberto) Qt.callLater(() => Qt.callLater(raiz.recuperarFoco))
     // O tamanho só depois do `setup`: antes, o QWindowKit o sobrescreve.
     Component.onCompleted: {
@@ -239,34 +244,98 @@ Window {
                     imagem: raiz.modelo.imagens.logo
                     titulo: qsTr("Boas-vindas ao Kyron")
                     descricao: qsTr("Reúna os seus jogos em uma única biblioteca, com capas, tempo de jogo e conquistas. Configure o essencial em poucos passos.")
-                    primeiro: botaoComecar
+                    primeiro: raiz.baixando ? botaoCancelarAtualizacao : raiz.procurando ? null : botaoComecar
 
-                    Column {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 12
-                        // A validação do backup leva segundos: um segundo clique restauraria duas vezes.
-                        enabled: !raiz.modelo.preparando
+                    // A altura é a dos botões nos três estados: o logo e o título não pulam.
+                    Item {
+                        width: parent.width
+                        height: botoesDasBoasVindas.implicitHeight
 
-                        BotaoDoModal {
-                            id: botaoComecar
-                            objectName: "botaoComecar"
+                        Column {
+                            id: botoesDasBoasVindas
+                            objectName: "botoesDasBoasVindas"
+                            visible: !raiz.procurando && !raiz.baixando
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: qsTr("Começar")
-                            destaque: true
-                            onClicked: raiz.modelo.avancar()
+                            spacing: 12
+                            // Escondido, o botão com o foco ainda responderia ao Enter. A validação do backup leva segundos: um segundo clique restauraria duas vezes.
+                            enabled: visible && !raiz.modelo.preparando
+
+                            BotaoDoModal {
+                                id: botaoComecar
+                                objectName: "botaoComecar"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("Começar")
+                                destaque: true
+                                onClicked: raiz.modelo.avancar()
+                            }
+                            BotaoDoModal {
+                                objectName: "botaoRestaurar"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("Restaurar um backup")
+                                onClicked: cargaDoBackup.active ? cargaDoBackup.item.open() : cargaDoBackup.active = true
+                            }
+                            Botao {
+                                objectName: "botaoPularConfiguracao"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                estilo: "plano"
+                                text: qsTr("Pular configuração")
+                                onClicked: raiz.modelo.concluir()
+                            }
                         }
-                        BotaoDoModal {
-                            objectName: "botaoRestaurar"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: qsTr("Restaurar um backup")
-                            onClicked: cargaDoBackup.active ? cargaDoBackup.item.open() : cargaDoBackup.active = true
+                        Column {
+                            objectName: "procurandoAtualizacoes"
+                            visible: raiz.procurando
+                            anchors.centerIn: parent
+                            spacing: 12
+                            Girador {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 32
+                                height: 32
+                                running: raiz.modelo.animar
+                                Accessible.name: qsTr("Procurando atualizações…")
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("Procurando atualizações…")
+                                textFormat: Text.PlainText
+                                color: Tema.texto
+                                font { family: Tema.fonte; pixelSize: Tema.corpo }
+                            }
                         }
-                        Botao {
-                            objectName: "botaoPularConfiguracao"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            estilo: "plano"
-                            text: qsTr("Pular configuração")
-                            onClicked: raiz.modelo.concluir()
+                        Column {
+                            objectName: "baixandoAtualizacao"
+                            visible: raiz.baixando
+                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+                            spacing: 12
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("Baixando atualização…")
+                                textFormat: Text.PlainText
+                                color: Tema.texto
+                                font { family: Tema.fonte; pixelSize: Tema.corpo }
+                            }
+                            BarraDeProgresso {
+                                objectName: "barraNasBoasVindas"
+                                width: parent.width
+                                value: raiz.modelo.atualizador.progresso
+                                corDaTrilha: Tema.botaoSobre
+                                Accessible.name: qsTr("Baixando atualização…")
+                            }
+                            Text {
+                                objectName: "porcentagemNasBoasVindas"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: Math.round(raiz.modelo.atualizador.progresso * 100) + " %"
+                                textFormat: Text.PlainText
+                                color: Tema.textoSecundario
+                                font { family: Tema.fonte; pixelSize: Tema.legenda }
+                            }
+                            BotaoDoModal {
+                                id: botaoCancelarAtualizacao
+                                objectName: "botaoCancelarNasBoasVindas"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("Cancelar")
+                                onClicked: raiz.modelo.atualizador.cancelar()
+                            }
                         }
                     }
                 }

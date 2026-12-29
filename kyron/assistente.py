@@ -38,6 +38,7 @@ from kyron.modelos import big_picture
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.contas import ContasDasLojas
 from kyron.utils import backup, open_uri, session_fita, window_geometry
+from kyron.utils.app_updater import AppUpdater
 from kyron.utils.thread_principal import na_thread_principal
 
 _log = logging.getLogger(__name__)
@@ -141,6 +142,8 @@ class Assistente(QObject):
         self._avisos = FilaDeAvisos(self)
         # O texto do grupo, que as Preferências mostram, a página do assistente já explica: a tela o esconde.
         self._contas = ContasDasLojas(self._avisos, parent=self)
+        # As boas-vindas procuram e instalam a versão nova antes dos botões; quem começa a busca é o `_mostrar_assistente`.
+        self._atualizador = AppUpdater(self, avisar=self._avisos.adicionar)
         self._monitores = window_geometry.monitores_da_sessao()
         self._paginas = [p for p in PAGINAS if p != "monitores" or self._monitores]
         self._rotulos: list[str] = []
@@ -170,6 +173,7 @@ class Assistente(QObject):
     rodapeVisivel = Property(bool, lambda self: 0 < self._indice < len(self._paginas) - 1, notify=alterado)  # noqa: N815
     avisos = Property(QObject, lambda self: self._avisos, constant=True)
     contas = Property(QObject, lambda self: self._contas, constant=True)
+    atualizador = Property(QObject, lambda self: self._atualizador, constant=True)
     configuracaoDasFitas = Property(QObject, lambda self: self._config, notify=alterado)  # noqa: N815
     # Relido a cada troca de tela: o ajuste do Windows pode mudar com a janela aberta.
     animar = Property(bool, lambda self: self._animar, notify=animarMudou)
@@ -256,6 +260,7 @@ class Assistente(QObject):
     def _sair(self) -> None:
         """Uma vez só, em qualquer das três saídas: um login pendente não fica preso a uma janela que sai."""
         self._saindo = True
+        self._atualizador.stop()
         self._contas.fechar()
         # Sem fechar o assistente das fitas, a recuperação delas ficaria desligada pelo resto da sessão.
         if self._config is not None:

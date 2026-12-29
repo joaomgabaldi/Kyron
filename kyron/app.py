@@ -571,6 +571,9 @@ def _mostrar_assistente(app: AplicacaoQt, argv: list[str], abertura: _Abertura, 
         logging.getLogger(__name__).error("A janela do assistente não carregou; a biblioteca abre sem ele")
         return False
     modelo.definir_janela(motor.rootObjects()[0])
+    # O `_abrir` troca pelo atualizador da biblioteca; até lá, o `_fechar` para este.
+    abertura.atualizador = modelo.atualizador
+    modelo.atualizador.atualizar_sozinho()
     return True
 
 
