@@ -84,7 +84,7 @@ def _apagados(iss: str) -> set[str]:
     return pastas
 
 
-def _atalhos_apagados(iss: str) -> list[str]:
+def _arquivos_apagados(iss: str) -> list[str]:
     return re.findall(r'^Type: files; Name: "([^"]+)"$', _secao(iss, "InstallDelete"), re.M)
 
 
@@ -160,10 +160,17 @@ def test_iss_de_desenvolvimento_usa_os_nomes_novos(renderizado):
     assert "AppId={{3C2D6B0E-5F71-4A8B-9E24-7D1A0C9B6F35}\n" in dev
 
 
-def test_iss_apaga_atalhos_antigos(final, renderizado):
-    assert _atalhos_apagados(final) == ["{autoprograms}\\Cartridges.lnk", "{autodesktop}\\Cartridges.lnk"]
+def test_iss_apaga_atalhos_antigos_e_o_marcador(final, renderizado):
+    # As versões até a 2.3.0 instalavam o marcador da montagem.
+    marcador = f"{{app}}\\{montar_app_qt.MARCADOR}"
+    assert _arquivos_apagados(final) == [
+        marcador,
+        "{autoprograms}\\Cartridges.lnk",
+        "{autodesktop}\\Cartridges.lnk",
+    ]
     dev = _ramo(renderizado, "DESENVOLVIMENTO", "Repo", "PastaApp")
-    assert _atalhos_apagados(dev) == [
+    assert _arquivos_apagados(dev) == [
+        marcador,
         "{autoprograms}\\Cartridges Qt (desenvolvimento).lnk",
         "{autodesktop}\\Cartridges Qt (desenvolvimento).lnk",
     ]
@@ -204,6 +211,13 @@ def test_iss_final_empacota_a_pasta_montada(final, renderizado):
     assert "..\\..\\" not in final
     # Os dois canais exigem os /D: sem eles o ISCC para, em vez de empacotar outra pasta.
     assert renderizado.index("#ifndef Repo") < renderizado.index("#ifdef DESENVOLVIMENTO")
+
+
+@pytest.mark.parametrize("definidos", [("Repo", "PastaApp"), ("DESENVOLVIMENTO", "Repo", "PastaApp")])
+def test_iss_nao_instala_o_marcador_da_montagem(renderizado, definidos):
+    iss = _ramo(renderizado, *definidos)
+    pasta = next(l for l in _secao(iss, "Files").splitlines() if "{#PastaApp}" in l)
+    assert f'Excludes: "\\{montar_app_qt.MARCADOR}"' in pasta
 
 
 def test_iss_usa_a_versao_do_shared(renderizado):

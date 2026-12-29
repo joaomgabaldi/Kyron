@@ -153,6 +153,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Atualizar por cima deixaria em {app} o que saiu do app entre versões, e `.py` e `.pyc` (por hash)
 ; precisam ser trocados juntos. No canal final saem também as pastas da versão anterior (GTK).
 ; A biblioteca e as preferências ficam fora de {app}.
+; Marcador da montagem, que as versões até a 2.3.0 instalavam.
+Type: files; Name: "{app}\.montado-por-montar_app_qt"
 #ifdef DESENVOLVIMENTO
 Type: filesandordirs; Name: "{app}\bin"
 Type: filesandordirs; Name: "{app}\python"
@@ -175,7 +177,7 @@ Type: files; Name: "{autodesktop}\Cartridges.lnk"
 #endif
 
 [Files]
-Source: "{#PastaApp}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{#PastaApp}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Excludes: "\.montado-por-montar_app_qt"
 Source: "{#Repo}\build-aux\windows\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
