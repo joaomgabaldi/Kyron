@@ -58,13 +58,13 @@ FFMPEG_LICENCA = f"{_FFMPEG_PASTA}/LICENSE"
 # GPLv3 §6: a fonte correspondente, o commit que a página do build publica para esta versão.
 FFMPEG_FONTE = "https://github.com/FFmpeg/FFmpeg/commit/74e4393595"
 
-LUDUSAVI_VERSAO = "0.32.1"
+LUDUSAVI_VERSAO = "0.32.2"
 _LUDUSAVI = f"ludusavi-v{LUDUSAVI_VERSAO}"
 _LUDUSAVI_BASE = f"https://github.com/mtkennerly/ludusavi/releases/download/v{LUDUSAVI_VERSAO}"
 LUDUSAVI_URL = f"{_LUDUSAVI_BASE}/{_LUDUSAVI}-win64.zip"
-LUDUSAVI_SHA256 = "54d7f2d086f42cb6713d5910f7596e57c26f7276d74efe5580fc1445f9c7998c"
+LUDUSAVI_SHA256 = "75bcbfa61330b3b4b730e4bacaa67a226a7ae5416d890e45490ea597fcf4ba54"
 LUDUSAVI_LEGAL_URL = f"{_LUDUSAVI_BASE}/{_LUDUSAVI}-legal.zip"
-LUDUSAVI_LEGAL_SHA256 = "468be158811fe75da629217c15b21e5d581838ef7979e931012fe525d5d5b6ac"
+LUDUSAVI_LEGAL_SHA256 = "e6676e6c6aab3d06e06e4936502e271be21b66d7a0687a8051b8b4dbdb76e5a7"
 LUDUSAVI_LICENCA = f"{_LUDUSAVI}-legal.txt"
 
 MARCADOR = ".montado-por-montar_app_qt"
