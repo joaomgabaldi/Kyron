@@ -325,7 +325,7 @@ def test_central_em_alta_so_estatica(app_qt, tmp_path):
     assert _avaliar(em_alta, "sourceSize.height") == round(900 * 1.25)
     assert _avaliar(_achar(capa, "capa"), "fillMode") == 0 == _avaliar(em_alta, "fillMode")  # Stretch: 2:3 sem corte
     assert em_alta.property("source").toString() != ""
-    assert em_alta.property("visible") is True  # pronta: só então aparece
+    assert _esperar(lambda: em_alta.property("visible") is True)  # carrega em segundo plano: só aparece pronta
     assert _achar(lateral, "capaEmAlta").property("source").toString() == ""
     assert _achar(lateral, "capaEmAlta").property("visible") is False
     assert _achar(animada, "capaEmAlta").property("source").toString() == ""

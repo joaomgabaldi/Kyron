@@ -31,15 +31,13 @@ from pathlib import Path
 
 import pytest
 
+from kyron import shared
 from kyron.saves import backup_de_saves, conferencia, config
 from kyron.saves.pasta import dentro
 
 # Lido no import, antes de qualquer monkeypatch do `sys.executable`.
 EXE = Path(sys.executable).parent / "ludusavi.exe"
-pytestmark = [
-    pytest.mark.skipif(not EXE.is_file(), reason=f"{EXE} não existe"),
-    pytest.mark.usefixtures("settings"),
-]
+pytestmark = pytest.mark.skipif(not EXE.is_file(), reason=f"{EXE} não existe")
 
 NOME = "Jogo Real"
 APPID = "2999999"
@@ -119,8 +117,10 @@ def fixture_jogo(request, tmp_path, monkeypatch, store, make_game):
     """O jogo na biblioteca, com a pasta de saves dele (`steam_settings/<appid>`) vazia.
 
     O exe de verdade só é liberado no fim, com o executor e a guarda já no lugar."""
-    (tmp_path / "ludusavi").mkdir()
-    (tmp_path / "ludusavi" / "manifest.yaml").write_text("{}", encoding="utf-8")
+    # A pasta do app separada da do jogo, como na vida real: a restauração nunca grava dentro da do app.
+    monkeypatch.setattr(shared, "app_dir", tmp_path / "app")
+    (tmp_path / "app" / "ludusavi").mkdir(parents=True)
+    (tmp_path / "app" / "ludusavi" / "manifest.yaml").write_text("{}", encoding="utf-8")
     # As pastas de emulador ficam no %APPDATA% e no Público de verdade.
     monkeypatch.setattr(config, "pastas_de_emulador", lambda _appid: [])
     monkeypatch.setattr(backup_de_saves, "executor", _executor(tmp_path))
@@ -327,7 +327,7 @@ def test_real_save_fora_da_copia_nao_e_sobrescrito(jogo, flush_idle, avisos, tmp
     vivo = tmp_path / "Vivo" / "s.sav"
     vivo.parent.mkdir()
     vivo.write_bytes(b"v1")
-    arquivo = tmp_path / "ludusavi" / "manifest.yaml"
+    arquivo = tmp_path / "app" / "ludusavi" / "manifest.yaml"
     arquivo.write_text(json.dumps({NOME: {"files": {vivo.as_posix(): {}}}}), encoding="utf-8")
     (saves_de(jogo) / "x.sav").write_bytes(b"v1")
     backup(jogo, flush_idle)
