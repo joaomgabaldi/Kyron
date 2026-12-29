@@ -329,6 +329,14 @@ Window {
                                 color: Tema.textoSecundario
                                 font { family: Tema.fonte; pixelSize: Tema.legenda }
                             }
+                            Text {
+                                objectName: "avisoDoFechamento"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("O Kyron será reiniciado ao final.")
+                                textFormat: Text.PlainText
+                                color: Tema.textoSecundario
+                                font { family: Tema.fonte; pixelSize: Tema.legenda }
+                            }
                             BotaoDoModal {
                                 id: botaoCancelarAtualizacao
                                 objectName: "botaoCancelarNasBoasVindas"

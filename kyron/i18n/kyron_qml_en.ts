@@ -1324,6 +1324,22 @@
         <translation>Skip setup</translation>
     </message>
     <message>
+        <source>Procurando atualizações…</source>
+        <translation>Checking for updates…</translation>
+    </message>
+    <message>
+        <source>Baixando atualização…</source>
+        <translation>Downloading update…</translation>
+    </message>
+    <message>
+        <source>O Kyron será reiniciado ao final.</source>
+        <translation>Kyron will restart when it finishes.</translation>
+    </message>
+    <message>
+        <source>Cancelar</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
         <source>Seus jogos</source>
         <translation>Your games</translation>
     </message>

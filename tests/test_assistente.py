@@ -1047,6 +1047,11 @@ def test_boas_vindas_mostram_o_download_e_cancelar_devolve_os_botoes(janela, sch
     assert _visiveis(janela) == ["baixandoAtualizacao"]
     assert janela.achar("porcentagemNasBoasVindas").property("text") == "42 %"
     assert janela.achar("barraNasBoasVindas").property("value") == pytest.approx(0.42)
+    # Ninguém perguntou nada: sem isto a janela sumiria sem explicação, com o pedido de administrador do Windows em seguida.
+    aviso = janela.achar("avisoDoFechamento")
+    assert aviso.property("text") == "O Kyron será reiniciado ao final."
+    bloco = janela.achar("baixandoAtualizacao")
+    assert bloco.height() <= bloco.parentItem().height()
 
     _clicar(janela.achar("botaoCancelarNasBoasVindas"))
     esperar(limite=0.05)
