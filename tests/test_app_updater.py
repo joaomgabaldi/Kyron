@@ -787,3 +787,118 @@ def test_buscar_agora_poe_a_resposta_na_fila_de_avisos(busca, monkeypatch):
     AppUpdater().buscarAgora()
 
     assert adicionados == [FORA_DA_INSTALACAO]
+
+
+# -- a atualização automática das boas-vindas ---------------------------------
+
+
+@pytest.fixture
+def sozinho(busca, monkeypatch):
+    """A fixture ``busca`` com o download trocado por um espião e o prazo guardado em vez de contado."""
+    busca.baixados = []
+    busca.prazos = []
+    busca.sairam = _sem_sair(monkeypatch)
+    busca.instalados = []
+    monkeypatch.setattr(app_updater, "_abrir_instalador", busca.instalados.append)
+    monkeypatch.setattr(app_updater, "download_installer", lambda release, *_a: busca.baixados.append(release.version))
+    monkeypatch.setattr(app_updater.QTimer, "singleShot", lambda ms, fn: busca.prazos.append((ms, fn)))
+    busca.updater = AppUpdater(avisar=busca.avisos.append)
+    busca.estados = []
+    busca.updater.alterado.connect(lambda: busca.estados.append((busca.updater.buscando, busca.updater.baixando)))
+    return busca
+
+
+def _segurar_a_busca(monkeypatch):
+    """A thread da busca só roda quando o teste chama o que ficou na lista."""
+    presas = []
+    monkeypatch.setattr(
+        app_updater.threading, "Thread", lambda target, **_kw: types.SimpleNamespace(start=lambda: presas.append(target))
+    )
+    return presas
+
+
+def test_atualizar_sozinho_com_versao_nova_baixa_sem_perguntar(sozinho):
+    sozinho.updater.atualizar_sozinho()
+
+    assert sozinho.baixados == ["2026.09.10"]
+    assert [c.name for c in sozinho.instalados] == ["Kyron-2026.09.10.exe"]
+    assert sozinho.sairam == [1]
+    assert sozinho.perguntas == [] and sozinho.avisos == []
+    # Nem por um instante os botões voltam entre a busca e o download.
+    assert (False, False) not in sozinho.estados
+
+
+@pytest.mark.parametrize("caso", ["mesma versão", "sem rede", "sem instalador"])
+def test_atualizar_sozinho_sem_novidade_ou_sem_rede_fica_calado(sozinho, monkeypatch, caso):
+    if caso == "mesma versão":
+        monkeypatch.setattr(app_updater.shared, "VERSION", "2026.09.10")
+    elif caso == "sem rede":
+
+        def get(_url, **_kw):
+            raise app_updater.requests.ConnectionError("sem rede")
+
+        monkeypatch.setattr(app_updater.requests, "get", get)
+    else:
+        monkeypatch.setattr(app_updater, "parse_release", lambda _data: None)
+
+    sozinho.updater.atualizar_sozinho()
+
+    assert sozinho.estados == [(True, False), (False, False)]
+    assert sozinho.baixados == [] and sozinho.avisos == []
+
+
+def test_atualizar_sozinho_fora_da_instalacao_nao_busca(sozinho, monkeypatch):
+    monkeypatch.setattr(app_updater, "installed_root", lambda: None)
+    monkeypatch.setattr(app_updater, "_buscar_release", lambda: pytest.fail("buscou fora da instalação"))
+
+    sozinho.updater.atualizar_sozinho()
+
+    assert sozinho.estados == [] and sozinho.updater.buscando is False
+
+
+def test_atualizar_sozinho_desiste_no_prazo_e_descarta_a_resposta_tardia(sozinho, monkeypatch):
+    presas = _segurar_a_busca(monkeypatch)
+    sozinho.updater.atualizar_sozinho()
+    assert sozinho.updater.buscando is True
+    [(ms, vencer)] = sozinho.prazos
+    assert ms == 5000
+
+    vencer()
+    assert sozinho.updater.buscando is False
+    presas[0]()  # a resposta chega tarde, com a pessoa já configurando
+
+    assert sozinho.baixados == [] and sozinho.updater.baixando is False
+
+
+def test_o_prazo_nao_interrompe_um_download_ja_comecado(sozinho, monkeypatch):
+    presas = _segurar_a_busca(monkeypatch)
+    sozinho.updater.atualizar_sozinho()
+    presas[0]()  # a busca responde; o download fica preso na thread dele
+    assert sozinho.updater.baixando is True
+
+    sozinho.prazos[0][1]()
+
+    assert sozinho.updater.baixando is True
+
+
+def test_atualizar_sozinho_com_hash_errado_avisa_e_nao_instala(sozinho, monkeypatch):
+    def recusa(*_a):
+        raise ValueError("o SHA256 do instalador baixado não confere")
+
+    monkeypatch.setattr(app_updater, "download_installer", recusa)
+
+    sozinho.updater.atualizar_sozinho()
+
+    assert sozinho.avisos == ["Não foi possível baixar a atualização"]
+    assert sozinho.instalados == [] and sozinho.sairam == []
+    assert sozinho.updater.baixando is False and sozinho.updater.buscando is False
+
+
+def test_atualizar_sozinho_depois_do_stop_nao_baixa(sozinho, monkeypatch):
+    presas = _segurar_a_busca(monkeypatch)
+    sozinho.updater.atualizar_sozinho()
+
+    sozinho.updater.stop()
+    presas[0]()
+
+    assert sozinho.baixados == [] and sozinho.updater.baixando is False

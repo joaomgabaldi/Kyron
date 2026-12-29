@@ -19,7 +19,7 @@
 
 """Avisa quando saiu uma versão nova do Kyron e instala, se a pessoa quiser.
 
-A cada abertura do app instalado, uma thread pergunta ao GitHub a última release; se a tag for mais nova que ``shared.VERSION``, a principal mostra as notas com "Agora não"/"Atualizar". No "Atualizar", o instalador é baixado para ``%TEMP%\\Cartridges-update``, conferido pelo SHA256 do GitHub e aberto em modo silencioso; o app fecha e o instalador o reabre. Não confundir com ``updates_checker`` (atualizações dos jogos).
+A cada abertura do app instalado, uma thread pergunta ao GitHub a última release; se a tag for mais nova que ``shared.VERSION``, a principal mostra as notas com "Agora não"/"Atualizar". No "Atualizar", o instalador é baixado para ``%TEMP%\\Cartridges-update``, conferido pelo SHA256 do GitHub e aberto em modo silencioso; o app fecha e o instalador o reabre. Nas boas-vindas da primeira abertura não há pergunta: ``atualizar_sozinho`` baixa e instala antes da configuração. Não confundir com ``updates_checker`` (atualizações dos jogos).
 """
 
 import hashlib
@@ -53,6 +53,9 @@ INSTALLER_ARGUMENTS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG /FORCECLOSEAPPL
 MAX_INSTALLER_BYTES = 512 * 1024 * 1024
 
 ASK_RETRY_SECONDS = 60
+
+# Quanto as boas-vindas esperam pela resposta do GitHub antes de liberar os botões.
+PRAZO_DA_BUSCA = 5
 
 _NORMAL = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 _DATA = re.compile(r"^\d{4}\.\d{2}\.\d{2}$")
@@ -235,8 +238,10 @@ class AppUpdater(QObject):
 
     alterado = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(self, parent: QObject | None = None, avisar: Optional[Callable[[str], None]] = None) -> None:
         super().__init__(parent)
+        # Quem mostra a falha do download; sem ele, a fila de avisos do app.
+        self._avisar = avisar
         # Ligado pelo Cancelar ou pelo fechamento: o download para no próximo pedaço e um resultado tardio é descartado.
         self._cancel = threading.Event()
         self._stopped = False
@@ -309,6 +314,40 @@ class AppUpdater(QObject):
                 return
             na_thread_principal(self._perguntar_agora, release, responder)
 
+        threading.Thread(target=work, daemon=True).start()
+
+    def atualizar_sozinho(self) -> None:
+        """As boas-vindas: busca por até ``PRAZO_DA_BUSCA`` segundos e, com versão nova, baixa e instala sem perguntar. Só a falha do download avisa."""
+        if installed_root() is None:
+            return
+        self._definir_busca(True)
+        # Ligado pelo prazo ou pela resposta, o que vier primeiro; o outro é descartado.
+        encerrada = threading.Event()
+        eu = weakref.ref(self)
+
+        def encerrar(release: Optional[Release]) -> None:
+            updater = eu()
+            if updater is None or updater._stopped or encerrada.is_set():  # noqa: SLF001
+                return
+            encerrada.set()
+            if release is None:
+                updater._definir_busca(False)  # noqa: SLF001
+                return
+            # Sem emitir aqui: o `_download` emite já com `baixando`, e os botões não piscam entre um e outro.
+            updater._buscando = False  # noqa: SLF001
+            updater._download(release)  # noqa: SLF001
+
+        def work() -> None:
+            release = None
+            try:
+                release = _buscar_release()
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                logging.info("Busca de versão nova nas boas-vindas falhou: %s", error)
+            if release is not None and not is_newer(release.version, shared.VERSION):
+                release = None
+            na_thread_principal(encerrar, release)
+
+        QTimer.singleShot(PRAZO_DA_BUSCA * 1000, lambda: encerrar(None))
         threading.Thread(target=work, daemon=True).start()
 
     @Slot()
@@ -471,5 +510,7 @@ class AppUpdater(QObject):
         self._perguntando = False
         self._baixando = False
         self.alterado.emit()
-        if shared.aplicativo is not None:
+        if self._avisar is not None:
+            self._avisar(message)
+        elif shared.aplicativo is not None:
             shared.aplicativo.avisos.adicionar(message)
