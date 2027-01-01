@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import pytest
 from PySide6.QtCore import Q_ARG, QMetaObject, QPoint, QSize, Qt, QUrl
-from PySide6.QtGui import QFontDatabase, QImage
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 
 from kyron import idioma
@@ -597,15 +597,6 @@ def test_convite_da_conta(app_qt):
 
 
 # --- janela estreita ---------------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def com_a_fonte_do_app(app_qt):  # noqa: ARG001
-    """Sem ela, o offscreen mede os textos com outra."""
-    ids = [QFontDatabase.addApplicationFont(f"C:/Windows/Fonts/{nome}.ttf") for nome in ("segoeui", "segoeuib", "seguisb")]
-    yield
-    for id_ in ids:
-        QFontDatabase.removeApplicationFont(id_)
 
 
 def _centro(item):

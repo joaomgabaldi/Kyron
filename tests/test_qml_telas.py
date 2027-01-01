@@ -8,7 +8,7 @@ das Preferências (QML offscreen)."""
 import pytest
 from PIL import Image
 from PySide6.QtCore import Q_ARG, QCoreApplication, QMetaObject, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QFontDatabase, QWheelEvent
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 
 from kyron import shared
@@ -21,10 +21,7 @@ from tests.apoio_qml_preferencias import _abrir, _avaliar, app  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
-def _preparo(app_qt, monkeypatch):  # noqa: ARG001
-    """Sem as fontes, o offscreen mediria os textos em quadradinhos."""
-    for arquivo in ("segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"):
-        QFontDatabase.addApplicationFont("C:/Windows/Fonts/" + arquivo)
+def _preparo(com_a_fonte_do_app, monkeypatch):  # noqa: ARG001
     monkeypatch.setattr(Jogo, "launch", lambda self, *a, **k: True)
 
 

@@ -483,6 +483,17 @@ def flush_idle(app_qt):  # noqa: ARG001
     return girar
 
 
+@pytest.fixture
+def com_a_fonte_do_app(app_qt):  # noqa: ARG001
+    """Sem ela, o offscreen mede os textos com outra. Sai no fim: no teste seguinte, mudaria o desenho das letras."""
+    from PySide6.QtGui import QFontDatabase  # noqa: PLC0415
+
+    ids = [QFontDatabase.addApplicationFont(f"C:/Windows/Fonts/{nome}.ttf") for nome in ("segoeui", "segoeuib", "seguisb")]
+    yield
+    for id_ in ids:
+        QFontDatabase.removeApplicationFont(id_)
+
+
 class AvisosAnotados:
     """No lugar da `FilaDeAvisos`: guarda os textos e a última chamada inteira."""
 
