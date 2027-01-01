@@ -1014,6 +1014,25 @@ def test_atualizar_cache_grava_o_config_antes(store, make_game, falso, esperar, 
     assert backup_de_saves.tem_backup(jogo) is True
 
 
+def test_a_abertura_baixa_a_lista_de_jogos_que_falta(store, falso, esperar, tmp_path):
+    """Sem a lista, a edição não deixa escolher o jogo do Ludusavi; antes, ela só vinha no primeiro backup de saves."""
+    _sem_manifesto(tmp_path)
+    falso.baixa_manifesto = True
+    backup_de_saves.atualizar_cache()
+    esperar()
+    backup_de_saves.atualizar_cache()  # já baixada: não baixa de novo
+    esperar()
+    assert falso.chamou("manifest") == [["manifest", "update", "--force"]]
+
+
+def test_a_abertura_sem_rede_nao_incomoda(store, falso, esperar, tmp_path):
+    _sem_manifesto(tmp_path)
+    backup_de_saves.atualizar_cache()
+    esperar()
+    assert falso.chamou("manifest") == [["manifest", "update", "--force"]]
+    assert toasts() == [] and titulos() == []
+
+
 def test_restaurar_uma_versao(store, make_game, falso, esperar, monkeypatch):
     vistas = []
     comecar = tarefas.comecar

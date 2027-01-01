@@ -358,6 +358,7 @@ def atualizar_cache() -> None:
 def _atualizar_cache(biblioteca: list[Jogo]) -> None:
     with _trava:
         _ler_versoes(biblioteca)
+        _garantir_manifesto(_pasta_config())  # a edição precisa da lista para oferecer a escolha do jogo
 
 
 def _restaurar_um(
