@@ -64,9 +64,22 @@ def test_copia_sem_sobrescrever(tmp_path, schema):
         [arquivo(fora, "Halo.lnk", b"novo"), arquivo(fora, "Doom.lnk")]
     )
 
-    assert resultado == Resultado(copiados=1, ja_existiam=1, ignorados=0)
+    assert resultado == Resultado(copiados=2, ja_existiam=0, ignorados=0)
     assert (pasta / "Halo.lnk").read_bytes() == b"velho"
+    assert (pasta / "Halo (2).lnk").read_bytes() == b"novo"
     assert (pasta / "Doom.lnk").is_file()
+
+
+def test_o_mesmo_atalho_solto_de_novo_nao_e_copiado_outra_vez(tmp_path, schema):
+    pasta = pasta_de_atalhos(tmp_path, schema)
+    arquivo(pasta, "Halo.lnk", b"velho")
+    fora = tmp_path / "Downloads"
+    fora.mkdir()
+    novo = arquivo(fora, "Halo.lnk", b"novo")
+
+    assert soltar_atalhos.copiar([novo]) == Resultado(copiados=1, ja_existiam=0, ignorados=0)
+    assert soltar_atalhos.copiar([novo]) == Resultado(copiados=0, ja_existiam=1, ignorados=0)
+    assert sorted(c.name for c in pasta.iterdir()) == ["Halo (2).lnk", "Halo.lnk"]
 
 
 def test_atalho_ja_dentro_da_pasta_conta_como_copiado(tmp_path, schema):

@@ -917,7 +917,7 @@ def test_versoes_separadas_com_o_ps5_na_tela(ps):
     _nas_duas(ps, description="Do PC")
     ps.pagina.mostrar("shortcuts_1")
     ps.pagina.escolherVersao("ps5")
-    dados.separar(f"ps:111:{_PS5}")
+    dados.separar([f"ps:111:{_PS5}"])
     versoes.recalcular()
     assert (ps.pagina.versao, ps.pagina.jogoId, ps.pagina.versoes, ps.sairam) == ("ps5", _ID5, [], [])
     assert ps.pagina.descricao == ""  # agora são dois jogos

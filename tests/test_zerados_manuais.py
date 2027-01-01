@@ -340,3 +340,35 @@ def test_situacao_com_indice_decide_como_a_varredura(store):
 
     estado, existente = zerado_manual.situacao("Hades", None, indice)
     assert (estado, existente.game_id) == ("biblioteca", "shortcuts_m17")
+
+
+def test_desinstalados_em_ordem_sem_exilar_acentos(store):
+    from kyron.modelos.zerados_manuais import candidatos  # noqa: PLC0415
+
+    for numero, nome in enumerate(("Zelda", "Ésquilo", "Alien")):
+        jogo(store, numero, name=nome, removed=True)
+    assert [j.name for j in candidatos()] == ["Alien", "Ésquilo", "Zelda"]
+
+
+def test_situacao_ignora_acentos(store):
+    from kyron.utils import zerado_manual  # noqa: PLC0415
+
+    jogo(store, 1, name="Pokémon", removed=True, status="beaten")
+    assert zerado_manual.situacao("Pokemon")[0] == "zerado"
+    assert zerado_manual.adicionar("POKEMON") is None
+
+
+def test_hltb_fora_do_ar_conta_como_sem_resposta(store, monkeypatch):
+    from kyron.store.managers import hltb_manager  # noqa: PLC0415
+    from kyron.utils.hltb import HLTBGameNotFoundError, HLTBUnavailableError  # noqa: PLC0415
+
+    gerente = hltb_manager.HLTBManager()
+    for erro, esperado in ((HLTBUnavailableError("x"), True), (HLTBGameNotFoundError("x"), None)):
+
+        def falhar(_game, erro=erro):
+            raise erro
+
+        monkeypatch.setattr(gerente, "_fetch", falhar)
+        dados = {}
+        gerente.main(jogo(store, 900), dados)
+        assert dados.get("sem_resposta") is esperado

@@ -21,25 +21,30 @@
 import logging
 import threading
 import weakref
+from pathlib import Path
 from time import time
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from PySide6.QtCore import Qt, QTimer
 
-from kyron import shared
+from kyron import carga, shared
 from kyron.errors.error_producer import ErrorProducer
 from kyron.errors.friendly_error import FriendlyError
+from kyron.importer.shortcuts_source import sem_atalho_na_pasta
 from kyron.importer.source import Source, SourceScanError
 from kyron.jogo import Jogo
 from kyron.modelos import tarefas
 from kyron.store.managers import async_manager
 from kyron.store.managers.async_manager import AsyncManager
 from kyron.store.pipeline import Pipeline
-from kyron.utils import restauracao
+from kyron.utils import copias_da_importacao, restauracao
 from kyron.utils.thread_principal import na_thread_principal
 
 if TYPE_CHECKING:
     from kyron.aplicativo import Aplicativo
+
+# A partir de quantos jogos ausentes de uma vez, sendo a maior parte da biblioteca, a pessoa decide.
+_SUMICO_MINIMO = 5
 
 
 # pylint: disable=too-many-instance-attributes
@@ -48,6 +53,9 @@ class Importer(ErrorProducer):
     # O id do aviso do resumo na fila (`FilaDeAvisos`); o da importação anterior
     # sai da tela quando a próxima começa.
     summary_toast: Optional[int] = None
+
+    # O pedido da pergunta do sumiço em massa: aberta, a importação seguinte não faz outra.
+    _pergunta: Any = None
 
     sources: set[Source]
 
@@ -84,6 +92,8 @@ class Importer(ErrorProducer):
         # A tarefa na janela de tarefas nasce com o primeiro jogo novo e
         # termina com a importação; ver `monitor_import`.
         self.tarefa: Optional[tarefas.Tarefa] = None
+        # A cópia da biblioteca é feita uma vez, e só se a importação mudar algo.
+        self._copiou = False
         # O último (feitos, total) entregue à tarefa: o monitor roda a cada
         # 100 ms e só entrega quando o par muda.
         self._progresso: Optional[tuple[int, int]] = None
@@ -126,6 +136,8 @@ class Importer(ErrorProducer):
         self._relogio.setInterval(100)
         self._relogio.timeout.connect(self._tic)
         self._relogio.start()
+
+        shared.store.antes_de_mudar = self._copiar_antes
 
         # Uma importação por vez: coleta os erros e reinicia os cancellables dos managers.
         self.collect_errors()
@@ -189,6 +201,8 @@ class Importer(ErrorProducer):
             self.remove_games()
         except Exception:  # noqa: BLE001
             logging.exception("Erro ao encerrar a importação")
+        shared.store.antes_de_mudar = None
+        shared.store.achados, shared.store.sumiu = set(), lambda _jogo: False
         # Fora do `try`: com erro acima, os jogos novos ainda chegam à varredura.
         self.imported_game_ids = shared.store.new_game_ids
         shared.store.new_game_ids = set()
@@ -236,11 +250,16 @@ class Importer(ErrorProducer):
                     jogo.update()
 
     def remove_games(self) -> None:
+        """Tira da biblioteca os jogos cujo atalho não foi encontrado. Muitos de uma vez costuma ser a pasta, e não desinstalação: pergunta antes."""
         if not shared.schema.get_boolean("remove-missing"):
+            return
+        if not restauracao.disponivel():
+            # Sem a lista dos restaurados sem atalho, eles seriam tomados por ausentes.
+            logging.warning("A lista de jogos sem atalho não pôde ser lida; nenhum jogo sai da biblioteca agora")
             return
 
         keys = shared.schema.list_keys()
-
+        ausentes, total = [], 0
         for game in shared.store:
             if game.removed:
                 continue
@@ -257,17 +276,71 @@ class Importer(ErrorProducer):
                 not shared.schema.get_boolean(game.base_source)
             ):
                 continue
-            if game.game_id in shared.store.duplicate_game_ids:
-                continue
             if game.game_id in shared.store.new_game_ids:
                 continue
+            total += 1
+            if game.game_id not in shared.store.duplicate_game_ids:
+                ausentes.append(game)
 
+        if len(ausentes) >= _SUMICO_MINIMO and len(ausentes) * 2 > total:
+            self._perguntar_dos_ausentes(ausentes)
+        else:
+            self._marcar_ausentes(ausentes)
+
+    def _marcar_ausentes(self, ausentes: list[Jogo]) -> None:
+        if ausentes:
+            self._copiar_antes()
+        for game in ausentes:
             logging.debug("Removing missing game %s (%s)", game.name, game.game_id)
-
-            game.removed = True
+            game.marcar_removido(ausente=True)
             game.save()
             game.update()
             self.removed_game_ids.add(game.game_id)
+
+    def _perguntar_dos_ausentes(self, ausentes: list[Jogo]) -> None:
+        if any(pedido is Importer._pergunta for pedido in self.aplicativo._pilha):  # noqa: SLF001
+            return
+        logging.warning("%d atalhos não encontrados de uma vez; a pessoa decide", len(ausentes))
+
+        def responder(remover: bool) -> None:
+            if not remover:
+                return  # a próxima importação pergunta de novo, se eles seguirem sumidos
+            seguem = [game for game in ausentes if shared.store.get(game.game_id) is game and not game.removed]
+            try:
+                seguem = sem_atalho_na_pasta(seguem)  # a pergunta ficou na tela: a pasta pode ter voltado
+            except OSError as error:
+                logging.warning("Não foi possível ler a pasta de atalhos: %s", error)
+                self.aplicativo.pedir_dialogo(
+                    _("Não foi possível ler a pasta de atalhos"),
+                    _("Verifique se a pasta está disponível e tente importar novamente."),
+                    [],
+                    lambda: None,
+                )
+                return
+            self._marcar_ausentes(seguem)
+            if nomes := self._nomes_de(self.removed_game_ids):
+                self.aplicativo.avisos.adicionar(
+                    self.summarize_names(nomes, _("Removido: {}"), _("Removidos: {}")), _("Desfazer"), self._devolver_ausentes
+                )
+
+        corpo = _("Não foram encontrados os atalhos de {} jogos. Deseja removê-los da biblioteca?").format(len(ausentes))
+        corpo += "\n" + _("Você poderá restaurá-los depois em Preferências > Importação.")
+        from kyron.aplicativo import _Pedido  # noqa: PLC0415  (importa este módulo)
+
+        # Sem o `pedir_confirmacao`: o botão de sair diz o que acontece. O foco começa nele, e o Esc o aciona.
+        sinal = (_("Atalhos não encontrados"), corpo, _("Remover"), _("Manter na biblioteca"), False)
+        Importer._pergunta = _Pedido("confirmacao", sinal, responder)
+        self.aplicativo._empilhar(Importer._pergunta)  # noqa: SLF001
+
+    def _copiar_antes(self) -> None:
+        """Guarda a biblioteca antes da primeira mudança desta importação. A falha não a impede."""
+        if self._copiou:
+            return
+        self._copiou = True
+        try:
+            copias_da_importacao.guardar()
+        except Exception:  # noqa: BLE001
+            logging.exception("Não foi possível guardar a cópia de antes da importação")
 
     """Import Actions — Threaded; None of this should touch GUI"""
 
@@ -278,12 +351,16 @@ class Importer(ErrorProducer):
         if not source.is_available:
             logging.info("Source %s skipped, not available", source.source_id)
             return
+        # O que um arquivo preso deixou para depois na abertura ou na última importação.
+        carga.retomar(shared.store)
         iterator = iter(source)
 
         logging.info("Scanning source %s", source.source_id)
         # Se a varredura foi até o fim: só assim `remove_games` pode agir sobre os jogos desta fonte, pois uma varredura incompleta não distingue jogo ausente de não visto.
         scan_complete = False
         scan_failed = False
+        # A varredura inteira antes do primeiro jogo: só com ela se sabe quem perdeu o atalho e pode ser o que chega.
+        itens: list[tuple[Jogo, dict]] = []
         while True:
             try:
                 iteration_result = next(iterator)
@@ -317,15 +394,35 @@ class Importer(ErrorProducer):
                     type(iteration_result),
                 )
                 continue
+            itens.append((game, additional_data))
 
-            pipeline: Optional[Pipeline] = shared.store.add_game(
-                game, additional_data
-            )
+        shared.store.achados = {game.game_id for game, _dados in itens}
+        if scan_complete and not scan_failed and getattr(source, "viu_a_pasta_inteira", False):
+            shared.store.sumiu = lambda jogo: self._perdeu_o_atalho(jogo, source)
+
+        for game, additional_data in itens:
+            try:
+                pipeline: Optional[Pipeline] = shared.store.add_game(
+                    game, additional_data
+                )
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                # Um arquivo preso custa este jogo, não os atalhos seguintes; visto, ele não é ausente.
+                logging.exception("Não foi possível importar %s (%s)", game.name, game.game_id)
+                self.report_error(error)
+                shared.store.duplicate_game_ids.add(game.game_id)
+                continue
             if pipeline is not None:
                 logging.info("Imported %s (%s)", game.name, game.game_id)
                 with self._pipelines_lock:
                     self.game_pipelines.add(pipeline)
                 self._contar_ao_avancar(pipeline)
+
+        if (nao_leu := getattr(source, "nao_leu", None)) is not None:
+            shared.store.duplicate_game_ids |= {
+                game.game_id
+                for game in shared.store
+                if game.base_source == source.source_id and game.shortcut_path and nao_leu(game.shortcut_path)
+            }
 
         if scan_complete and not scan_failed:
             self.scanned_source_ids.add(source.source_id)
@@ -333,6 +430,14 @@ class Importer(ErrorProducer):
             logging.info(
                 "Keeping %s games: the scan did not finish", source.source_id
             )
+
+    @staticmethod
+    def _perdeu_o_atalho(jogo: Jogo, source: Source) -> bool:
+        """É da biblioteca e desta fonte, a varredura não o achou e o arquivo do atalho não existe. Numa unidade desconectada, não se sabe."""
+        if jogo.removed or jogo.base_source != source.source_id or jogo.game_id in shared.store.achados or not jogo.shortcut_path:
+            return False
+        atalho = Path(jogo.shortcut_path)
+        return not source.nao_leu(jogo.shortcut_path) and Path(atalho.anchor).exists() and not atalho.is_file()
 
     def _contar_ao_avancar(self, pipeline: Pipeline) -> None:
         """Conta o fim do pipeline quando ele avançar. Um escopo por pipeline: uma lambda criada
@@ -395,24 +500,31 @@ class Importer(ErrorProducer):
     def undo_import(self, *_args: object) -> None:
         # O jogo pode ter sumido desde a importação (removido à mão): ids ausentes são pulados.
         for game_id in self.imported_game_ids:
-            if game := shared.store.get(game_id):
-                game.removed = True
+            if (game := shared.store.get(game_id)) and not game.removed:
+                game.marcar_removido()
                 game.update()
                 game.save()
 
-        for game_id in self.removed_game_ids:
-            if game := shared.store.get(game_id):
-                game.removed = False
-                game.update()
-                game.save()
-
+        self._devolver_ausentes()
         self.imported_game_ids = set()
-        self.removed_game_ids = set()
         if self.__class__.summary_toast is not None:
             self.aplicativo.avisos.dispensar(self.__class__.summary_toast)
             self.__class__.summary_toast = None
 
         logging.info("Import undone")
+
+    def _devolver_ausentes(self) -> None:
+        for game_id in self.removed_game_ids:
+            # Só o que ainda está fora: a pessoa pode já tê-lo restaurado.
+            if (game := shared.store.get(game_id)) and game.removed:
+                game.restaurar()
+                game.update()
+                game.save()
+        self.removed_game_ids = set()
+
+    @staticmethod
+    def _nomes_de(game_ids: set[str]) -> list[str]:
+        return [game.name for game_id in game_ids if (game := shared.store.get(game_id))]
 
     @staticmethod
     def summarize_names(names: list[str], singular: str, plural: str) -> str:
@@ -432,11 +544,9 @@ class Importer(ErrorProducer):
             for pipeline in pipelines
             if not (pipeline.game.blacklisted or pipeline.game.removed)
         ]
-        removed_names = [
-            game.name
-            for game_id in self.removed_game_ids
-            if (game := shared.store.get(game_id))
-        ]
+        # Os que voltaram à biblioteca com os dados que tinham não passam por pipeline.
+        added_names += self._nomes_de(self.imported_game_ids - {pipeline.game.game_id for pipeline in pipelines})
+        removed_names = self._nomes_de(self.removed_game_ids)
 
         parts = []
         if added_names:

@@ -137,16 +137,19 @@ def test_o_mesmo_atalho_de_sempre_nao_mexe_no_zerado(store, make_game):
     assert tumba.saves == 0
 
 
-def test_reinstalar_um_desinstalado_comum_segue_como_antes(store, make_game, app_dirs, flush_idle):
-    tumba = make_game(game_id="shortcuts_c", removed=True, shortcut_mtime=100)
-    store.add_game(tumba, {"skip_save": True})
+def test_reinstalar_um_desinstalado_comum_devolve_o_jogo_com_tudo(store, make_game, app_dirs):
+    removido = make_game(game_id="shortcuts_c", removed=True, shortcut_mtime=100, playtime=36000, notes="capítulo 7")
+    store.add_game(removido, {"skip_save": True})
     (app_dirs.games / "shortcuts_c.json").write_text("{}", encoding="utf-8")
 
     novo = make_game(game_id="shortcuts_c", shortcut_mtime=200)
-    store.add_game(novo, {}, run_pipeline=False)
+    assert store.add_game(novo, {}, run_pipeline=False) is None
 
-    assert store.get("shortcuts_c") is novo
-    assert not (app_dirs.games / "shortcuts_c.json").exists()
+    assert store.get("shortcuts_c") is removido
+    assert (removido.removed, removido.playtime, removido.notes) == (False, 36000, "capítulo 7")
+    assert removido.shortcut_mtime == 200
+    assert "shortcuts_c" in store.new_game_ids
+    assert (app_dirs.games / "shortcuts_c.json").exists()
 
 
 def test_atalho_renomeado_de_zerado_e_seguido(store, make_game, tmp_path):

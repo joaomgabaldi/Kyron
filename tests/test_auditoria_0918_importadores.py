@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 from hashlib import sha256
 
 import pytest
@@ -275,7 +276,8 @@ def test_b18_elevado_passa_o_comando_entre_aspas(monkeypatch):
     comando = 'start "" "C:\\Dir (x86)\\x.exe" -cfg "C:\\a b\\c.ini"'
     run_executable._elevate_worker(comando)
 
-    assert chamadas[0][0] == "cmd.exe"
+    cmd = Path(chamadas[0][0])
+    assert cmd.is_absolute() and cmd.is_file() and cmd.name == "cmd.exe"
     assert chamadas[0][1] == f'/c "{comando}"'
 
 

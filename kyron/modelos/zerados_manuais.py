@@ -26,7 +26,9 @@ from kyron.utils import zerado_manual
 from kyron.utils.format_playtime import format_playtime
 from kyron.utils.name_cleaner import clean_for_search
 from kyron.utils.relative_date import relative_date
+from kyron.utils.pausa_geral import aviso_do_limite, sem_esperar
 from kyron.utils.steam import SteamError, SteamGameNotFoundError
+from kyron.utils.texto import sem_acento_nem_caixa
 from kyron.utils.thread_principal import na_thread_principal
 
 MOTIVO = {
@@ -43,7 +45,7 @@ def candidatos() -> list[Jogo]:
             for jogo in shared.store
             if jogo.removed and not jogo.blacklisted and not jogo.zerado and not versoes.encoberto(jogo)
         ),
-        key=lambda jogo: jogo.name.casefold(),
+        key=lambda jogo: sem_acento_nem_caixa(jogo.name),
     )
 
 
@@ -60,12 +62,13 @@ def _buscar_na_steam(seletor_fraco: "weakref.ref[SeletorDeZerados]", texto: str,
     aviso = ""
     achados: list[tuple[dict, Any]] = []
     try:
-        achados = zerado_manual.helper_da_steam().find_candidates(clean_for_search(texto))
+        with sem_esperar():
+            achados = zerado_manual.helper_da_steam().find_candidates(clean_for_search(texto))
     except SteamGameNotFoundError:
         aviso = _("Nenhum jogo encontrado na Steam.")
     except (SteamError, requests.RequestException) as erro:
         logging.warning("Busca de zerado na Steam falhou: %s", erro)
-        aviso = _("Não foi possível concluir a busca na Steam.")
+        aviso = aviso_do_limite(erro) or _("Não foi possível concluir a busca na Steam.")
     except Exception:  # noqa: BLE001  (uma thread que morre deixaria o indicador girando para sempre)
         logging.exception("Busca de zerado na Steam falhou")
         aviso = _("Não foi possível concluir a busca na Steam.")

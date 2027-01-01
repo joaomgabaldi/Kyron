@@ -12,14 +12,19 @@ ModalDaRestauracao {
     onSaiu: restauracao.cancelarConflito()
 
     Row {
+        id: cabecalhoDoConflito
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 14
         ModalDaRestauracao.Capa { width: 44; height: 66; fonte: restauracao.conflito.capa || "" }
         Text {
             objectName: "nomeDoConflito"
             anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, cabecalhoDoConflito.parent.width - 44 - cabecalhoDoConflito.spacing)
             text: restauracao.conflito.nome || ""
             textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
             color: Tema.texto
             font { family: Tema.fonte; pixelSize: Tema.titulo2; weight: Tema.pesoTitulo2 }
         }
@@ -79,7 +84,7 @@ ModalDaRestauracao {
     Row {
         width: parent.width
         spacing: 12
-        Cartao { rotulo: qsTr("Backup"); objeto: "Backup"; icone: "drive-harddisk"; dados: restauracao.conflito.backup || ({}) }
+        Cartao { rotulo: restauracao.conflito.rotulo || ""; objeto: "Backup"; icone: "drive-harddisk"; dados: restauracao.conflito.backup || ({}) }
         Item {
             width: 24
             height: 24
@@ -104,7 +109,7 @@ ModalDaRestauracao {
         BotaoDoModal {
             id: botaoBackup
             objectName: "botaoManterBackup"
-            text: qsTr("Manter backup")
+            text: restauracao.conflito.rotuloDeManter || ""
             onClicked: restauracao.decidir("backup")
         }
         BotaoDoModal {
@@ -123,6 +128,7 @@ ModalDaRestauracao {
         width: parent.width
         text: restauracao.conflito.dica || ""
         textFormat: Text.PlainText
+        wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
         color: Tema.textoSecundario
         font { family: Tema.fonte; pixelSize: Tema.legenda }

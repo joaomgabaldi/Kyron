@@ -472,11 +472,11 @@ def test_adopted_tombstone_with_a_newer_shortcut_is_a_reinstall(store, make_game
     store.duplicate_game_ids = set()
 
     scanned = make_game(game_id=NEW_ID, shortcut_path=LNK, shortcut_mtime=999)
-    pipeline = store.add_game(scanned, {"identity_anchor": LNK})
+    assert store.add_game(scanned, {"identity_anchor": LNK}) is None
 
-    assert pipeline is not None
     assert NEW_ID in store.new_game_ids
-    assert store.get(NEW_ID) is scanned
+    assert store.get(NEW_ID) is tomb
+    assert tomb.removed is False
 
 
 def test_an_unchanged_shortcut_at_a_tombstones_path_stays_removed(store, make_game):
@@ -515,7 +515,7 @@ def test_a_recreated_shortcut_at_a_tombstones_path_comes_back(store, make_game):
     store.duplicate_game_ids = set()
 
     arrival = make_game(game_id=NEW_ID, shortcut_path=LNK, shortcut_mtime=900)
-    assert store.add_game(arrival, {"identity_anchor": LNK}) is not None
+    assert store.add_game(arrival, {"identity_anchor": LNK}) is None
 
     assert NEW_ID in store.new_game_ids
     assert [game.game_id for game in store if not game.removed] == [NEW_ID]

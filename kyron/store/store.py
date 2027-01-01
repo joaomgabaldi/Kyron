@@ -20,23 +20,27 @@
 import json
 import logging
 import re
+import uuid
 import weakref
+from functools import lru_cache
 from pathlib import Path
 from threading import RLock
-from typing import Any, Generator, MutableMapping, Optional
+from typing import Any, Callable, Generator, MutableMapping, Optional
 
 from PySide6.QtCore import QObject, Qt, Signal
 
 from kyron import shared
 from kyron.conquistas import historico
-from kyron.jogo import ANIMATED_SUFFIXES, PERSISTED_ATTRS, Jogo
+from kyron.jogo import FICAM_NO_EXCLUIDO, PERSISTED_ATTRS, Jogo
+from kyron.store.managers import async_manager
 from kyron.store.managers.manager import Manager
 from kyron.store.pipeline import Pipeline
-from kyron.utils import copias_animadas, miniaturas, session_log
-from kyron.utils.gravar_atomico import gravar_atomico
-from kyron.utils.logo_arquivos import IMAGE_SUFFIXES, remove_logo
+from kyron.utils import copias_animadas, miniaturas, session_log, troca_de_id
+from kyron.utils.gravar_atomico import apagar_insistindo, gravar_atomico
+from kyron.utils.ler_json import ler_json
+from kyron.utils.name_cleaner import clean_game_name
 from kyron.utils.run_executable import aumid_from_command
-from kyron.utils.wallhaven import IMAGE_SUFFIXES as WALLPAPER_SUFFIXES
+from kyron.utils.title_match import tokenize
 
 
 def _path_key(path: str) -> str:
@@ -87,81 +91,52 @@ def _is_derived_command(game: Jogo) -> bool:
     )
 
 
-def _dump_json_atomic(path: Path, data: dict, **dump_kwargs: Any) -> None:
-    """Escreve via `gravar_atomico`, como o FileManager: uma queda no meio deixa só um ``.tmp`` órfão (o loader o ignora), não um JSON truncado."""
-    gravar_atomico(path, json.dumps(data, **dump_kwargs))
+@lru_cache(maxsize=4096)
+def _palavras(nome: str) -> tuple[str, ...]:
+    return tuple(tokenize(nome, x_e_numero=False))
 
 
-def _migrate_game_files(old_id: str, new_id: str) -> None:
-    """Move tudo o que está arquivado sob ``old_id`` para ``new_id``: JSON, capa, logo, papel de parede (imagem + registro da escolha) e cor da fita de LED.
+def _nomes(jogo: Jogo) -> set[tuple[str, ...]]:
+    """Os nomes que reconhecem o jogo: o dele, que a pessoa pode ter editado, e o do arquivo do atalho."""
+    do_atalho = clean_game_name(Path(jogo.shortcut_path.replace("\\", "/")).stem) if jogo.shortcut_path else ""
+    return {_palavras(jogo.name), _palavras(do_atalho)} - {()}
 
-    Melhor esforço: um arquivo que não move fica onde está, para não derrubar a adoção.
+
+def _migrate_game_files(old_id: str, new_id: str) -> bool:
+    """Passa tudo o que está guardado sob ``old_id`` para ``new_id``: registro, capa, logo, papel de parede, cor da fita, conquistas, sessões e mesclas.
+
+    O registro novo vai primeiro para o disco, com a marca do velho, e o velho só sai no fim (ver `utils/troca_de_id.py`). Melhor esforço: o que não passa fica onde está e não derruba a adoção. ``False``: ficou algo, e `troca_de_id.terminar` acaba depois.
     """
-    record = shared.games_dir / f"{new_id}.json"
-    moves = [(shared.games_dir / f"{old_id}.json", record)]
-    for suffix in (*ANIMATED_SUFFIXES, ".tiff"):
-        moves.append(
-            (shared.covers_dir / f"{old_id}{suffix}", shared.covers_dir / f"{new_id}{suffix}")
-        )
-    for suffix in (".json", *IMAGE_SUFFIXES):
-        moves.append(
-            (shared.logos_dir / f"{old_id}{suffix}", shared.logos_dir / f"{new_id}{suffix}")
-        )
-    for suffix in (".json", *WALLPAPER_SUFFIXES):
-        moves.append(
-            (
-                shared.wallpapers_dir / f"{old_id}{suffix}",
-                shared.wallpapers_dir / f"{new_id}{suffix}",
-            )
-        )
-
-    moves.append(
-        (shared.fitas_dir / f"{old_id}.json", shared.fitas_dir / f"{new_id}.json")
-    )
-    moves.extend(copias_animadas.pares_de_migracao(old_id, new_id))
-
-    for source, dest in moves:
-        try:
-            if source.exists():
-                source.replace(dest)
-        except OSError as error:
-            logging.warning("Could not move %s to %s: %s", source, dest, error)
-
-    # O histórico de conquistas não está em `moves`: o `historico` é dono do arquivo e do lock.
-    historico.mover(old_id, new_id)
-
-    # O registro guarda o próprio id, e mover o arquivo não o muda. Feito aqui e não no `save()` do chamador porque isto roda antes de `legacy.game_id` ser trocado: um `save()` agora gravaria o id velho no arquivo já renomeado e a adoção se desfaria a cada abertura.
-    # Só o id: `executable` e `shortcut_path` ficam velhos no disco numa tumba comum (nunca lançada), mas não num zerado, em que o ramo de reinstalação do `add_game` os mantém atuais (desmarcar "Zerado" decide a volta à biblioteca por eles).
-    # O caminho velho pode casar, e o que evita problema é o `shortcut_mtime`, que a adoção não toca: atalho inalterado é o mesmo que a pessoa apagou (herda a tumba); um recriado tem mtime novo e volta pelo ramo de reinstalação.
+    # O que estiver na fila com o id velho sai antes: depois, recriaria o registro apagado.
+    async_manager.esperar_gravacoes()
+    velho, tudo = troca_de_id.registro(old_id), True
     try:
-        if record.exists():
-            with record.open(encoding="utf-8") as file:
-                data = json.load(file)
-            if isinstance(data, dict) and data.get("game_id") != new_id:
-                data["game_id"] = new_id
-                _dump_json_atomic(record, data, indent=4, sort_keys=True)
-    except (OSError, ValueError) as error:
-        logging.warning("Could not restamp the record for %s: %s", new_id, error)
-
-    # Os dois registros de como a imagem foi escolhida nomeiam o arquivo, então o rename acima tem de ser refletido neles; senão a imagem é baixada de novo (ou perdida, se escolhida à mão).
-    for kind, sidecar in (
-        ("logo", shared.logos_dir / f"{new_id}.json"),
-        ("wallpaper", shared.wallpapers_dir / f"{new_id}.json"),
-    ):
+        data = ler_json(velho)
+        if not isinstance(data, dict):
+            raise ValueError("registro fora do formato")
+        # O registro guarda o próprio id, e este roda antes de `legacy.game_id` ser trocado: um `save()` agora gravaria o id velho.
+        data |= {"game_id": new_id, "incorporado": [old_id, data.get("added", 0)]}
         try:
-            if not sidecar.exists():
-                continue
-            with sidecar.open(encoding="utf-8") as file:
-                data = json.load(file)
-            if not isinstance(data, dict) or not data.get("file"):
-                continue
-            data["file"] = str(data["file"]).replace(old_id, new_id, 1)
-            _dump_json_atomic(sidecar, data)
-        except (OSError, ValueError) as error:
-            logging.warning("Could not update the %s record for %s: %s", kind, new_id, error)
+            gravar_atomico(troca_de_id.registro(new_id), json.dumps(data, indent=4, sort_keys=True))
+        except OSError as error:
+            # Sem o registro novo no disco, nada sai do id velho: fechado o app agora, é ele que volta.
+            logging.warning("Could not write the record of %s as %s: %s", old_id, new_id, error)
+            return False
+    except FileNotFoundError:
+        pass  # ainda não foi gravado: o `save()` de quem chama o cria
+    except (OSError, ValueError, RecursionError) as error:
+        logging.warning("Could not re-file the record of %s as %s: %s", old_id, new_id, error)
+        tudo = False
 
-    # As sessões também são arquivadas pelo id: sem isto o histórico ficava preso ao id antigo.
-    session_log.mover_jogo(old_id, new_id)
+    tudo &= troca_de_id.levar_arquivos(old_id, new_id)
+    tudo &= troca_de_id.levar_historico(old_id, new_id)
+    if tudo:
+        try:
+            apagar_insistindo(velho)
+        except OSError as error:
+            logging.warning("Could not delete the old record of %s: %s", new_id, error)
+            tudo = False
+    return tudo
 
 
 class Store(QObject):
@@ -193,6 +168,15 @@ class Store(QObject):
         self.duplicate_game_ids = set()
         # (fonte base, caminho do atalho) -> Jogo: a âncora de `adopt_legacy_game`, indexada para não varrer a biblioteca a cada jogo importado.
         self._games_by_shortcut = {}
+        # Os ids cujo registro existe no disco e não pôde ser lido (preso, ou de uma versão mais nova): nenhum jogo é criado nem gravado por cima.
+        self.nao_lidos: set[str] = set()
+        # Quantos registros estragados a carga pôs de lado.
+        self.estragados = 0
+        # Chamada antes da primeira mudança de uma importação (`Importer` a liga e desliga): a cópia de antes de importar.
+        self.antes_de_mudar: Optional[Callable[[], None]] = None
+        # Da importação em curso (`Importer`): os ids que a varredura achou e, só se ela viu a pasta inteira, quem é da biblioteca e perdeu o atalho.
+        self.achados: set[str] = set()
+        self.sumiu: Callable[[Jogo], bool] = lambda _jogo: False
         # O `add_game` roda nas threads da importação enquanto a principal percorre a store; um `for game in store` direto levantava "dictionary changed size during iteration" e matava a varredura de atualizações.
         self._lock = RLock()
 
@@ -241,9 +225,12 @@ class Store(QObject):
 
     def proximo_id_importado(self) -> str:
         """O próximo ``imported_N`` livre: o id de um jogo que não veio de
-        fonte nenhuma (adicionado à mão, ou um zerado recriado pelo backup)."""
+        fonte nenhuma (adicionado à mão, ou um zerado recriado pelo backup).
+
+        Um arquivo que não foi lido também ocupa o número dele."""
         with self._lock:
-            ids = list(self.source_games.get("imported", {}))
+            ids = list(self.games_by_id)
+        ids += [arquivo.name.split(".", 1)[0] for arquivo in shared.games_dir.glob("imported_*")]
         numbers = [0]
         for game_id in ids:
             if not game_id.startswith("imported_"):
@@ -268,11 +255,7 @@ class Store(QObject):
         else:
             self.pipeline_managers.discard(self.managers[manager_type])
 
-    def excluir(self, game: Jogo, apagar_sessoes: bool = True) -> None:
-        """Apaga um zerado: arquivos, sessões e o lugar dele na store.
-
-        Sem tumba (ao contrário do "Remover"; o do PlayStation deixa uma): um zerado reinstalado tem atalho na pasta, e o próximo import o traz de volta como jogo vivo novo. ``apagar_sessoes=False`` é a ligação por appID (`ligacao_zerado`), em que as sessões já mudaram de dono.
-        """
+    def _tirar(self, game: Jogo) -> None:
         with self._lock:
             self.source_games.get(game.base_source, {}).pop(game.game_id, None)
             self.games_by_id.pop(game.game_id, None)
@@ -280,50 +263,130 @@ class Store(QObject):
                 key = (game.base_source, _path_key(game.shortcut_path))
                 if self._games_by_shortcut.get(key) is game:
                     del self._games_by_shortcut[key]
-        self.cleanup_game(game, apagar_sessoes=apagar_sessoes)
-        # Aqui e não em `cleanup_game`, que também roda na reinstalação (`add_game`); o histórico de conquistas só some com o Excluir.
+
+    def _por(self, game: Jogo) -> None:
+        with self._lock:
+            self.source_games.setdefault(game.base_source, {})[game.game_id] = game
+            self.games_by_id[game.game_id] = game
+            self._index_shortcut(game)
+
+    def excluir(self, game: Jogo, apagar_sessoes: bool = True) -> bool:
+        """Apaga o jogo de vez: registro, imagens, escolhas, sessões, conquistas e o lugar dele na store.
+
+        ``False``: algo não pôde ser apagado, e o jogo continua onde estava, para tentar de novo. O do PlayStation deixa um registro vazio. ``apagar_sessoes=False``: as sessões já mudaram de dono.
+        """
+        self._tirar(game)
+        async_manager.esperar_gravacoes()
         historico.apagar(game.game_id)
+        if apagar_sessoes:
+            troca_de_id.levar_mesclas(game.game_id, "")
+        if historico.caminho(game.game_id).exists() or not self.cleanup_game(game, apagar_sessoes=apagar_sessoes):
+            self._por(game)
+            return False
+        self._apagar_depois_das_gravacoes(game.game_id)
         if game.do_playstation:
             # Sem um registro de removido, a próxima sincronização da PSN traria o jogo de volta.
             # O mesmo objeto, esvaziado: uma busca de dados em curso termina gravando-o, e outro objeto seria desfeito por ela.
-            ficam = ("game_id", "source", "name", "executable", "plataforma", "added", "version")
             for campo in PERSISTED_ATTRS:
-                if campo not in ficam:
+                if campo not in FICAM_NO_EXCLUIDO:
                     setattr(game, campo, getattr(Jogo, campo))
-            game.removed = True
-            with self._lock:
-                self.source_games.setdefault(game.base_source, {})[game.game_id] = game
-                self.games_by_id[game.game_id] = game
-            game.save()
+            game.removed = game.excluido = True
+            self._por(game)
+            self.gravar(game)  # na hora: uma queda antes dele traria o jogo de volta
+            game.save()  # de novo pela fila, que esquece um conteúdo velho por gravar e avisa se não couber
+        return True
 
-    def cleanup_game(self, game: Jogo, apagar_sessoes: bool = True) -> None:
-        # A capa pode ser .tiff parado ou animada (.gif/.webp/.apng). O papel de parede da sessão e a cor da fita também são por id: deixados, um jogo reinstalado herdaria as escolhas fixas do removido.
-        for path in (
-            shared.games_dir / f"{game.game_id}.json",
-            *(
-                shared.covers_dir / f"{game.game_id}{suffix}"
-                for suffix in (*ANIMATED_SUFFIXES, ".tiff")
-            ),
-            shared.wallpapers_dir / f"{game.game_id}.json",
-            *(
-                shared.wallpapers_dir / f"{game.game_id}{suffix}"
-                for suffix in WALLPAPER_SUFFIXES
-            ),
-            shared.fitas_dir / f"{game.game_id}.json",
-        ):
-            path.unlink(missing_ok=True)
+    def cleanup_game(self, game: Jogo, apagar_sessoes: bool = True) -> bool:
+        """Apaga os arquivos do jogo; o que estiver preso fica, com uma linha no log. Devolve se tudo saiu.
 
-        remove_logo(game.game_id)
+        O registro é o último, e só sai com o resto: uma queda ou um arquivo preso no meio deixa o jogo em "Jogos removidos", e não imagens e sessões sem dono que outro jogo herdaria.
+        """
+        tudo = True
+        for path in troca_de_id.arquivos_do_jogo(game.game_id):
+            try:
+                apagar_insistindo(path)
+            except OSError as error:
+                logging.warning("Could not delete %s: %s", path, error)
+                tudo = False
 
         copias_animadas.apagar(game.game_id)
         miniaturas.apagar(game.game_id)
 
-        # Um jogo reinstalado com o mesmo id não pode herdar as sessões do apagado (exceto na ligação por appID, em que elas já mudaram de dono).
+        # Um jogo com o mesmo id não pode herdar as sessões do apagado (exceto quando elas já mudaram de dono).
         if apagar_sessoes:
-            session_log.apagar_jogo(game.game_id)
+            tudo &= session_log.apagar_jogo(game.game_id)
+        if not tudo:
+            return False
 
-        # Roda numa thread do importador: a janela recebe isto enfileirado.
+        try:
+            apagar_insistindo(troca_de_id.registro(game.game_id))
+        except OSError as error:
+            logging.warning("Could not delete the record of %s: %s", game.game_id, error)
+            return False
+
+        # A janela recebe isto enfileirado.
         self.jogo_excluido.emit(game.game_id)
+        return True
+
+    def _apagar_depois_das_gravacoes(self, game_id: str) -> None:
+        """Apaga de novo o registro quando a fila do `FileManager` andar: uma gravação em curso com este id o recriaria."""
+        if not any(getattr(manager, "executor", "") == "gravacao" for manager in self.managers.values()):
+            return
+
+        def apagar() -> None:
+            # O id pode já ser de outro jogo, com a gravação dele atrás desta na fila.
+            if self.games_by_id.get(game_id) is None:
+                try:
+                    apagar_insistindo(troca_de_id.registro(game_id))
+                except OSError as error:
+                    logging.warning("Could not delete the record of %s: %s", game_id, error)
+
+        async_manager.rodar_na_gravacao(apagar)
+
+    def gravar(self, game: Jogo) -> bool:
+        """Grava o registro agora, na thread de quem chama, para só depois apagar o que ele substitui. ``False``: não gravou.
+
+        Espera a fila: um pedido mais velho deste jogo cobriria o que foi confirmado."""
+        async_manager.esperar_gravacoes()
+        dados = {campo: getattr(game, campo, getattr(Jogo, campo, None)) for campo in PERSISTED_ATTRS}
+        try:
+            gravar_atomico(troca_de_id.registro(game.game_id), json.dumps(dados, indent=4, sort_keys=True))
+        except OSError:
+            logging.exception("Não foi possível gravar %s", game.game_id)
+            return False
+        return True
+
+    def absorver(self, de: Jogo, para: Jogo, mudar: Callable[[], None]) -> bool:
+        """Junta ``de`` em ``para`` e exclui ``de``: ``mudar`` põe em ``para`` os campos dele; sessões, conquistas e mesclas passam sozinhas.
+
+        ``False``: não foi possível gravar, e os dois ficam como estavam. Sessões presas ficam no disco sob o id velho, e a abertura seguinte acaba a troca.
+        """
+        antes = {campo: getattr(para, campo, None) for campo in PERSISTED_ATTRS}
+        mudar()
+        para.incorporado = [de.game_id, de.added]
+        if not self.gravar(para):
+            for campo, valor in antes.items():
+                setattr(para, campo, valor)
+            return False
+        tudo = troca_de_id.levar_historico(de.game_id, para.game_id)
+        self._tirar(de)
+        if tudo:
+            tudo = self.cleanup_game(de)
+            self._apagar_depois_das_gravacoes(de.game_id)
+        if not tudo:
+            self.jogo_excluido.emit(de.game_id)
+        if tudo:
+            para.incorporado = None
+        para.save()
+        return True
+
+    def terminar_trocas(self) -> None:
+        """Acaba as trocas de id que um arquivo preso ou uma queda interrompeu (`utils/troca_de_id.py`)."""
+        for game in self:
+            # Gravado antes: com o disco cheio, o registro velho pode ser o único que existe.
+            if (par := getattr(game, "incorporado", None)) and self.gravar(game) and troca_de_id.terminar(*par, game.game_id):
+                game.incorporado = None
+                game.save()
 
     @staticmethod
     def _refresh_derived_executable(stored_game: Jogo, game: Jogo) -> bool:
@@ -380,12 +443,35 @@ class Store(QObject):
         self._index_shortcut(game)
 
     def apontar_atalho(self, game: Jogo, shortcut_path: str) -> None:
-        """Faz ``game`` reclamar o atalho em ``shortcut_path`` (escolha manual na janela de pendências da restauração).
+        """Faz ``game`` reclamar o atalho em ``shortcut_path`` (escolha manual em "Jogos sem atalho" e em "Jogos removidos").
 
-        A próxima varredura o acha por esse caminho (a âncora) e o adota sob o id do atalho."""
+        A próxima varredura o acha por esse caminho (a âncora) e o adota sob o id do atalho. Um jogo adicionado à mão passa a ser do atalho já aqui: a âncora só vale dentro da mesma fonte."""
         with self._lock:
+            if game.base_source == "imported":
+                self.source_games.get("imported", {}).pop(game.game_id, None)
+                game.source = game.base_source = "shortcuts"
+                self.source_games.setdefault("shortcuts", {})[game.game_id] = game
             self._reindex_shortcut(game, shortcut_path)
         game.save()
+
+    def preterir(self, game: Jogo) -> bool:
+        """Num conflito de dados, a pessoa ficou com outro registro: ``game`` vai para "Jogos removidos" (ou fica lá) com tudo, sem o atalho, que é do outro. ``False``: não gravou, e nada muda."""
+        campos = ("removed", "ausente", "removido_em", "zerado_removido", "preterido", "shortcut_path")
+        antes = {campo: getattr(game, campo) for campo in campos}
+        if not game.removed:
+            game.marcar_removido()
+        game.ausente, game.preterido, game.shortcut_path = False, True, ""
+        if not self.gravar(game):
+            for campo, valor in antes.items():
+                setattr(game, campo, valor)
+            return False
+        with self._lock:
+            chave = (game.base_source, _path_key(antes["shortcut_path"]))
+            if self._games_by_shortcut.get(chave) is game:
+                del self._games_by_shortcut[chave]
+        game.save()
+        game.update()
+        return True
 
     def adopt_legacy_game(self, game: Jogo) -> Optional[Jogo]:
         """Reaproveita um jogo guardado sob o id de ``game``, mantendo tudo o que ele tem; devolve o adotado ou None.
@@ -436,12 +522,99 @@ class Store(QObject):
             ]
         return candidatos[0] if len(candidatos) == 1 else None
 
+    def candidato_removido(self, game: Jogo, appid: Optional[str], so_appid: bool = False) -> Optional[Jogo]:
+        """O jogo que ``game`` (um atalho que acabou de chegar) traz de volta: o de mesmo appID ou, sem nenhum, o de mesmo nome.
+
+        Só sem dúvida: um único jogo com essa identidade, removido ou cujo atalho esta varredura não achou mais. O que a pessoa removeu pede um atalho mais novo; e um cujo próprio atalho continua no lugar não é este.
+        """
+        with self._lock:
+            outros = [
+                jogo
+                for jogo in self.games_by_id.values()
+                if jogo is not game and not jogo.blacklisted and not jogo.do_playstation and not jogo.preterido
+            ]
+        achados = [jogo for jogo in outros if appid and jogo.steam_appid == appid]
+        if not achados and not so_appid:
+            # Dois appIDs diferentes são dois jogos, mesmo com o mesmo nome (o original e o remake).
+            nomes = _nomes(game)
+            achados = [jogo for jogo in outros if not (appid and jogo.steam_appid) and nomes & _nomes(jogo)]
+        if len(achados) != 1:
+            return None
+        [jogo] = achados
+        if not jogo.removed:
+            return jogo if self.sumiu(jogo) else None
+        if jogo.zerado or jogo.game_id in self.achados:
+            return None
+        if not jogo.ausente and game.shortcut_mtime <= jogo.shortcut_mtime:
+            return None
+        if jogo.shortcut_path and Path(jogo.shortcut_path).is_file():
+            return None
+        return jogo
+
+    def _vivo_no_lugar_de(self, removido: Jogo, game: Jogo, alvo: Optional[str]) -> Optional[Jogo]:
+        """O jogo da biblioteca a que pertence o atalho ``game``, cujo id está com um ``removido``: o que aponta para este arquivo, ou o adicionado à mão que abre o mesmo alvo."""
+        with self._lock:
+            vivo = self._games_by_shortcut.get((game.base_source, _path_key(game.shortcut_path)))
+            if (
+                vivo is not None
+                and vivo is not removido
+                and not vivo.removed
+                and self.games_by_id.get(vivo.game_id) is vivo
+            ):
+                return vivo
+        if removido.blacklisted or removido.zerado or not alvo:
+            return None
+        return self._candidato_manual(game, alvo)
+
+    def _dar_outro_id(self, jogo: Jogo) -> None:
+        """Libera o id de um removido para o jogo da biblioteca que é do mesmo atalho; ele segue em "Jogos removidos", sem atalho."""
+        antigo, novo = jogo.game_id, f"{jogo.base_source}_{uuid.uuid4().hex[:16]}"
+        tudo = _migrate_game_files(antigo, novo)
+        with self._lock:
+            self.source_games.get(jogo.base_source, {}).pop(antigo, None)
+            self.games_by_id.pop(antigo, None)
+            jogo.game_id = novo
+            jogo.incorporado = None if tudo else [antigo, jogo.added]
+            self._games_by_shortcut.pop((jogo.base_source, _path_key(jogo.shortcut_path)), None)
+            jogo.shortcut_path = ""
+        self._por(jogo)
+        self.capa_trocou_de_id.emit(antigo, novo)
+        jogo.save()
+        jogo.update()
+
+    def _devolver(self, jogo: Jogo, game: Jogo) -> None:
+        """O atalho ``game`` trouxe ``jogo`` de volta à biblioteca, com tudo o que ele tinha."""
+        logging.info("Restoring %s (%s)", jogo.name, jogo.game_id)
+        self._vai_mudar()
+        with self._lock:
+            self._refresh_derived_executable(jogo, game)
+            jogo.executable = jogo.executable or game.executable
+            if game.shortcut_mtime > jogo.shortcut_mtime:
+                jogo.shortcut_mtime = game.shortcut_mtime
+                jogo.inis = None  # a instalação é outra: o próximo play procura de novo
+                jogo.install_size_ts = 0
+            jogo.zerado_removido = False  # instalado de novo, o lugar dele é a biblioteca
+            jogo.restaurar()
+            self._reindex_shortcut(jogo, game.shortcut_path or jogo.shortcut_path)
+        self.new_game_ids.add(jogo.game_id)
+        jogo.save()
+        jogo.update()
+
+    def _id_ocupado(self, game_id: str) -> bool:
+        """Há uma troca inacabada que ainda vai tirar daqui o que está no disco sob ``game_id``: outro jogo neste id iria junto."""
+        return any((par := getattr(outro, "incorporado", None)) and par[0] == game_id for outro in self)
+
+    def _vai_mudar(self) -> None:
+        if self.antes_de_mudar is not None:
+            self.antes_de_mudar()
+
     def _adotar(self, legacy: Jogo, game: Jogo) -> Jogo:
         legacy_id = legacy.game_id
+        self._vai_mudar()
 
         # Fora do lock de propósito: são uns doze arquivos, e a thread principal espera por esse lock; uma fonte é varrida por um só worker.
         logging.info("Adopting %s as %s (was %s)", legacy.name, game.game_id, legacy_id)
-        _migrate_game_files(legacy_id, game.game_id)
+        tudo = _migrate_game_files(legacy_id, game.game_id)
 
         with self._lock:
             if (mapping := self.source_games.get(legacy.base_source)) is not None:
@@ -459,6 +632,7 @@ class Store(QObject):
                 legacy.base_source = game.base_source
                 legacy.shortcut_mtime = game.shortcut_mtime
             legacy.game_id = game.game_id
+            legacy.incorporado = None if tudo else [legacy_id, legacy.added]
             # Retira a chave antiga: a âncora autoriza migrar arquivos, e outro jogo que importasse do nome liberado acharia este e levaria seu save, capa e logo.
             self._reindex_shortcut(legacy, game.shortcut_path)
 
@@ -467,6 +641,8 @@ class Store(QObject):
         self.capa_trocou_de_id.emit(legacy_id, game.game_id)
 
         legacy.save()
+        if tudo:
+            self._apagar_depois_das_gravacoes(legacy_id)
         return legacy
 
     def _conectar_managers(self, game: Jogo) -> None:
@@ -487,35 +663,55 @@ class Store(QObject):
     ) -> Optional[Pipeline]:
 
         if game.version > shared.SPEC_VERSION:
+            logging.warning("%s é de uma versão mais nova do Kyron; o registro fica como está", game.game_id)
+            self.nao_lidos.add(game.game_id)
             return None
 
         stored_game = self.get(game.game_id)
+        if stored_game is None and game.game_id in self.nao_lidos:
+            logging.warning("%s tem um registro que não foi lido; nada é criado por cima", game.game_id)
+            self.duplicate_game_ids.add(game.game_id)
+            game.removed = True  # quem o criou (a sincronização da PSN) não o põe na fila de buscas, que o gravaria
+            return None
 
-        # Nada sob este id, mas o atalho pode já estar arquivado sob outro: adota em vez de importar um duplicado que `remove_games` apagaria.
-        if stored_game is None and additional_data.get("identity_anchor"):
+        da_varredura = bool(additional_data.get("identity_anchor"))
+        alvo = additional_data.get("alvo")
+        reinstalado = False
+
+        if stored_game is None and da_varredura and self._id_ocupado(game.game_id):
+            # Fica para a próxima importação, que acaba a troca antes; até lá, o jogo deste atalho não é ausente.
+            dono = self._games_by_shortcut.get((game.base_source, _path_key(game.shortcut_path)))
+            self.duplicate_game_ids |= {game.game_id, dono.game_id if dono is not None else game.game_id}
+            return None
+
+        # Nada sob este id, mas o atalho pode já estar arquivado sob outro: adota em vez de importar um duplicado que `remove_games` tiraria.
+        if stored_game is None and da_varredura:
             stored_game = self.adopt_legacy_game(game)
-        # Nem pelo id nem pela âncora: pode ser o atalho de um jogo que a
-        # pessoa adicionou à mão antes.
-        if (
-            stored_game is None
-            and additional_data.get("identity_anchor")
-            and additional_data.get("alvo")
-        ):
-            stored_game = self.adotar_manual(game, additional_data["alvo"])
-        # O id cai num jogo excluído do mesmo atalho (o arquivo, com a mesma
-        # data, volta a ser só ignorado). Se a pessoa já o adicionou à mão de
-        # novo, é esse que vale: o excluído sai, como na reinstalação.
+            # Nem pelo id nem pela âncora: pode ser o atalho de um jogo que a pessoa adicionou à mão antes.
+            if stored_game is None and alvo:
+                stored_game = self.adotar_manual(game, alvo)
+            # Ou a reinstalação, noutro lugar, de um jogo que saiu da biblioteca.
+            if stored_game is None and (
+                removido := self.candidato_removido(game, additional_data.get("steam_appid") or game.steam_appid)
+            ):
+                stored_game = self._adotar(removido, game)
+                reinstalado = True
+                if not stored_game.removed:  # o de um removido é o `_devolver`, adiante
+                    stored_game.inis, stored_game.install_size_ts = None, 0  # a instalação é outra
+                    stored_game.save()
+        # O id está com um jogo removido, mas o atalho é de um que está na biblioteca: o id passa para este, e o removido segue guardado sob outro.
         elif (
             stored_game is not None
             and stored_game.removed
-            and not stored_game.blacklisted
-            and not stored_game.zerado
-            and additional_data.get("identity_anchor")
-            and additional_data.get("alvo")
-            and (candidato := self._candidato_manual(game, additional_data["alvo"]))
+            and da_varredura
+            and (vivo := self._vivo_no_lugar_de(stored_game, game, alvo))
         ):
-            self.cleanup_game(stored_game)
-            stored_game = self._adotar(candidato, game)
+            self._vai_mudar()
+            self._dar_outro_id(stored_game)
+            if self._id_ocupado(game.game_id):
+                self.duplicate_game_ids |= {game.game_id, vivo.game_id}  # como acima
+                return None
+            stored_game = self._adotar(vivo, game)
 
         # Jogo removido lido do disco fica como tumba: continua na store (as varreduras sabem que foi removido), mas não passa pelo pipeline, o que impede o atalho ainda presente de recriar um jogo excluído.
         # Fica conectada aos managers como um jogo vivo: o save() e o update() de um zerado precisam chegar ao disco e à tela.
@@ -534,6 +730,11 @@ class Store(QObject):
 
         if not stored_game:
             logging.debug("New store game %s (%s)", game.name, game.game_id)
+            self._vai_mudar()
+            # O id voltou a ser usado: uma troca inacabada de outro jogo não pode mais apagá-lo.
+            for outro in self if not additional_data.get("skip_save") else ():
+                if (par := getattr(outro, "incorporado", None)) and par[0] == game.game_id:
+                    outro.incorporado = None
             self.new_game_ids.add(game.game_id)
         elif stored_game.removed:
             with self._lock:
@@ -544,16 +745,19 @@ class Store(QObject):
             if not ainda_la:
                 self.duplicate_game_ids.add(game.game_id)
                 return None
+            mais_novo = game.shortcut_mtime > stored_game.shortcut_mtime
+            # O mesmo atalho de antes, que uma varredura não viu: não é reinstalação, e o jogo volta de onde saiu.
+            so_sumiu = stored_game.ausente and not mais_novo
             # Um zerado reinstalado continua zerado até a pessoa desmarcar; o atalho novo só é anotado (desmarcar decide a volta à biblioteca por ele). `era_zerado` e não `stored_game.zerado` de novo, porque o seletor pode ter marcado a tumba nesse meio-tempo.
-            if era_zerado:
+            if era_zerado and not so_sumiu:
                 caminho_sumiu = bool(stored_game.shortcut_path) and not Path(
                     stored_game.shortcut_path
                 ).is_file()
-                if game.shortcut_mtime > stored_game.shortcut_mtime or (
-                    caminho_sumiu and game.shortcut_path
-                ):
+                if mais_novo or (caminho_sumiu and game.shortcut_path):
+                    self._vai_mudar()
                     stored_game.executable = game.executable
                     stored_game.shortcut_mtime = game.shortcut_mtime
+                    stored_game.ausente = False
                     if (
                         game.shortcut_path
                         and game.shortcut_path != stored_game.shortcut_path
@@ -563,16 +767,22 @@ class Store(QObject):
                     stored_game.save()
                 self.duplicate_game_ids.add(game.game_id)
                 return None
-            # Casa com uma tumba: o jogo só volta se este atalho for mais novo que o removido (reinstalação); senão é o mesmo atalho ainda na pasta e a importação é ignorada.
-            if game.shortcut_mtime <= stored_game.shortcut_mtime:
-                logging.debug("Ignoring removed game %s (%s)", game.name, game.game_id)
-                self.duplicate_game_ids.add(game.game_id)
+            if not stored_game.blacklisted and (reinstalado or so_sumiu or mais_novo):
+                self._devolver(stored_game, game)
                 return None
-            logging.debug(
-                "Reinstall detected, restoring %s (%s)", game.name, game.game_id
-            )
-            self.cleanup_game(stored_game)
-            self.new_game_ids.add(game.game_id)
+            # A pessoa o removeu, e este é o mesmo atalho, ainda na pasta. Só o caminho é acompanhado: "Restaurar jogo" precisa dele.
+            logging.debug("Ignoring removed game %s (%s)", game.name, game.game_id)
+            if (
+                game.shortcut_path
+                and game.shortcut_path != stored_game.shortcut_path
+                and not (stored_game.shortcut_path and Path(stored_game.shortcut_path).exists())
+            ):
+                self._vai_mudar()
+                with self._lock:
+                    self._reindex_shortcut(stored_game, game.shortcut_path)
+                stored_game.save()
+            self.duplicate_game_ids.add(game.game_id)
+            return None
         else:
             # Duplicado, ignorado; mantém o mtime do atalho atual para a tumba refletir o arquivo real (só mudança futura conta como reinstalação).
             changed = False
@@ -600,6 +810,7 @@ class Store(QObject):
             with self._lock:
                 self._index_shortcut(stored_game)
             if changed:
+                self._vai_mudar()
                 stored_game.save()
             logging.debug("Duplicate store game %s (%s)", game.name, game.game_id)
             self.duplicate_game_ids.add(game.game_id)

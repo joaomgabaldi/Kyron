@@ -14,12 +14,14 @@ from PySide6.QtCore import Qt
 
 from kyron import shared
 from kyron.jogo import Jogo
+from kyron.store.managers import async_manager
 from kyron.store.managers.file_manager import FileManager
 from kyron.store.managers.manager import Manager
 
 # O que a versão anterior (GTK) grava para um jogo novo com estes campos. Escrito à mão de propósito: se um padrão
 # ou uma chave mudar, o arquivo do jogo deixa de ser o mesmo para a versão anterior.
 _FICHA_GTK = {
+    "capa_manual": False,
     "appid_manual": False,
     "aviso_dos_inis_ligado": False,
     "idioma_proprio": "",
@@ -68,6 +70,12 @@ _FICHA_GTK = {
     "plataforma": "",
     "marcas": None,
     "antes_da_mescla": None,
+    "ausente": False,
+    "removido_em": 0,
+    "zerado_removido": False,
+    "preterido": False,
+    "excluido": False,
+    "incorporado": None,
     "steam_review": None,
     "track_process": False,
     "track_updates": False,
@@ -91,6 +99,7 @@ def _jogo(game_id="shortcuts_abc", **campos) -> Jogo:
 
 
 def _ficha(game_id: str) -> dict:
+    async_manager.esperar_gravacoes()
     return json.loads((shared.games_dir / f"{game_id}.json").read_text(encoding="utf-8"))
 
 
@@ -155,6 +164,7 @@ def test_excluir_emite_jogo_excluido_e_solta_o_jogo(store):
     gc.collect()
 
     assert excluidos == [("shortcuts_abc",)]
+    async_manager.esperar_gravacoes()
     assert not (shared.games_dir / "shortcuts_abc.json").exists()
     assert ref() is None, "a ligação com os managers não pode prender o jogo"
 

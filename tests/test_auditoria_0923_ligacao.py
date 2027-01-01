@@ -313,3 +313,49 @@ def test_brilho_proprio_do_zerado_vai_para_o_jogo(store, ligar):
     assert ligar(vivo) is True
     assert session_fita.brilho_escolhido(vivo.game_id) == 300
     assert not session_fita.escolhida(vivo.game_id)
+
+
+def test_a_capa_escolhida_a_mao_do_jogo_fica(store, ligar, write_asset):
+    zerado = jogo(store, 40, removed=True, status="beaten", steam_appid="140", capa_manual=True)
+    vivo = jogo(store, 41, steam_appid="140", capa_manual=True)
+    write_asset("covers", f"{zerado.game_id}.tiff", b"capa-do-zerado")
+    write_asset("covers", f"{vivo.game_id}.tiff", b"capa-escolhida")
+    assert ligar(vivo) is True
+    assert (shared.covers_dir / f"{vivo.game_id}.tiff").read_bytes() == b"capa-escolhida"
+
+
+def test_a_capa_escolhida_a_mao_do_zerado_passa_com_a_marca(store, ligar, write_asset):
+    zerado = jogo(store, 42, removed=True, status="beaten", steam_appid="142", capa_manual=True)
+    vivo = jogo(store, 43, steam_appid="142")
+    write_asset("covers", f"{zerado.game_id}.tiff", b"capa-do-zerado")
+    write_asset("covers", f"{vivo.game_id}.tiff", b"capa-baixada")
+    assert ligar(vivo) is True
+    assert (shared.covers_dir / f"{vivo.game_id}.tiff").read_bytes() == b"capa-do-zerado"
+    assert vivo.capa_manual is True
+
+
+@pytest.mark.parametrize("qual", ["logo", "papel", "cor"])
+def test_escolha_que_nao_foi_copiada_mantem_o_zerado(store, ligar, write_asset, tmp_path, monkeypatch, qual):
+    from PIL import Image  # noqa: PLC0415
+
+    from kyron.utils import game_logo, session_fita, session_wallpaper  # noqa: PLC0415
+
+    zerado = jogo(store, 44, removed=True, status="beaten", steam_appid="144")
+    vivo = jogo(store, 45, steam_appid="144")
+    write_asset("covers", f"{zerado.game_id}.tiff", b"capa-do-zerado")
+    write_asset("covers", f"{vivo.game_id}.tiff", b"capa-do-vivo")
+    imagem = tmp_path / "a.png"
+    Image.new("RGBA", (64, 32), "red").save(imagem)
+    if qual == "logo":
+        assert game_logo.save_manual_logo(zerado.game_id, zerado.name, imagem)
+        monkeypatch.setattr(game_logo, "save_manual_logo", lambda *_a: None)
+    elif qual == "papel":
+        assert session_wallpaper.salvar_escolha(zerado.game_id, zerado.name, imagem, session_wallpaper.Posicoes())
+        monkeypatch.setattr(session_wallpaper, "salvar_escolha", lambda *_a: None)
+    else:
+        session_fita.salvar_cor(zerado.game_id, zerado.name, session_fita.Cor(10, 500, 500))
+        monkeypatch.setattr(session_fita, "salvar_cor", lambda *_a: None)
+
+    assert ligar(vivo) is False
+    assert store.get(zerado.game_id) is zerado
+    assert (shared.covers_dir / f"{vivo.game_id}.tiff").read_bytes() == b"capa-do-vivo"

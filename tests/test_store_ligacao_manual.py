@@ -176,9 +176,17 @@ def test_nao_liga_com_dois_candidatos(store, make_game, seed):
     assert store.get("imported_2") is outro and outro.source == "imported"
 
 
-@pytest.mark.parametrize("campo", ["removed", "blacklisted"])
-def test_nao_liga_jogo_fora_da_biblioteca(store, make_game, seed, campo):
-    jogo = seed(manual(make_game, **{campo: True}))
+def test_atalho_de_um_manual_removido_o_traz_de_volta(store, make_game, seed):
+    jogo = seed(manual(make_game, removed=True, playtime=77))
+
+    store.add_game(escaneado(make_game), dados())
+
+    assert store.get(NOVO) is jogo
+    assert (jogo.removed, jogo.source, jogo.playtime) == (False, "shortcuts", 77)
+
+
+def test_nao_liga_jogo_bloqueado(store, make_game, seed):
+    jogo = seed(manual(make_game, blacklisted=True))
 
     store.add_game(escaneado(make_game), dados())
 
@@ -266,8 +274,8 @@ def tumba(store, make_game, **kw):
 
 
 def test_liga_manual_quando_o_atalho_e_de_um_jogo_excluido(store, make_game, seed):
-    """O caso real: o mesmo .lnk, com a mesma data, já era um jogo excluído."""
-    tumba(store, make_game)
+    """O caso real: o mesmo .lnk, com a mesma data, já era um jogo removido. O id passa, e o removido segue guardado."""
+    removido = tumba(store, make_game, playtime=500)
     jogo = seed(manual(make_game, playtime=77))
 
     store.add_game(escaneado(make_game), dados())
@@ -277,7 +285,9 @@ def test_liga_manual_quando_o_atalho_e_de_um_jogo_excluido(store, make_game, see
     assert jogo.source == "shortcuts"
     assert jogo.playtime == 77
     assert store.get(MANUAL) is None
-    assert len(store) == 1
+    assert store.get(removido.game_id) is removido
+    assert removido.game_id not in (NOVO, MANUAL)
+    assert (removido.removed, removido.playtime, removido.shortcut_path) == (True, 500, "")
 
 
 @pytest.mark.parametrize("campos", [{"blacklisted": True}, {"status": "beaten"}])

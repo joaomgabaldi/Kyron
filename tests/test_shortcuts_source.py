@@ -12,6 +12,11 @@ only a launch detail.
 These tests drive the real ``__iter__`` with the two PowerShell calls replaced, because the guards live in the generator.
 """
 
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from kyron.importer import shortcuts_source as ss
@@ -491,3 +496,76 @@ def test_lnk_aumid_nao_informa_alvo(scan):
     )
 
     assert "alvo" not in result[1]
+
+
+# ---------------------------------------------------------------------------
+# PowerShell de verdade
+# ---------------------------------------------------------------------------
+
+
+_CRIAR = (
+    "$shell=New-Object -ComObject Shell.Application;$wsh=New-Object -ComObject WScript.Shell;"
+    "foreach($i in (Get-Content -LiteralPath $env:KYRON_TESTE -Encoding UTF8 -Raw | ConvertFrom-Json)){"
+    "  $s=$wsh.CreateShortcut((Join-Path $i.pasta 'base.lnk'));$s.TargetPath=$i.alvo_ansi;$s.Save();"
+    "  $l=$shell.Namespace($i.pasta).ParseName('base.lnk').GetLink;"
+    "  if($i.alvo){$l.Path=$i.alvo;$l.Arguments=$i.argumentos;$l.Save()};"
+    "  Rename-Item -LiteralPath (Join-Path $i.pasta 'base.lnk') $i.nome}"
+)
+
+
+def test_atalhos_com_nome_ou_alvo_fora_do_alfabeto_do_windows(tmp_path, monkeypatch):
+    comum = tmp_path / "jogo.exe"
+    japones = tmp_path / "東方.exe"
+    aproximado = tmp_path / "Ōkami.exe"
+    for exe in (comum, japones, aproximado):
+        exe.write_bytes(b"")
+    itens = [
+        {"nome": "東方.lnk", "alvo_ansi": str(comum), "alvo": "", "argumentos": ""},
+        {"nome": "alvo.lnk", "alvo_ansi": str(comum), "alvo": str(japones), "argumentos": "-perfil 夢"},
+        {"nome": "aproximado.lnk", "alvo_ansi": str(comum), "alvo": str(aproximado), "argumentos": ""},
+    ]
+    lista = tmp_path / "itens.json"
+    lista.write_text(json.dumps([{**item, "pasta": str(tmp_path)} for item in itens]), encoding="utf-8")
+    monkeypatch.setenv("KYRON_TESTE", str(lista))
+    subprocess.run([ss._powershell(), "-NoProfile", "-Command", _CRIAR], check=True, timeout=60, capture_output=True)  # noqa: SLF001
+
+    lidos = ss.resolve_lnk_targets([tmp_path / item["nome"] for item in itens])
+    alvos = {Path(caminho).name: (dados["Target"], dados["Arguments"]) for caminho, dados in lidos.items()}
+    assert alvos["東方.lnk"] == (str(comum), "")
+    assert alvos["alvo.lnk"] == (str(japones), "-perfil 夢")
+    assert alvos["aproximado.lnk"] == (str(aproximado), "")
+
+
+def test_powershell_do_sistema_e_lista_temporaria_imprevisivel(tmp_path, monkeypatch):
+    chamadas = []
+
+    def rodar(comando, **opcoes):
+        lista = Path(opcoes["env"]["KYRON_LNK_LIST"])
+        chamadas.append((comando[0], lista, lista.read_text(encoding="utf-8")))
+        raise OSError("sem PowerShell")
+
+    monkeypatch.setattr(ss.subprocess, "run", rodar)
+    for _ in range(2):
+        assert ss.resolve_lnk_targets([tmp_path / "a.lnk"]) == {}
+    (programa, primeira, conteudo), (_, segunda, _) = chamadas
+    assert Path(programa).is_absolute() and Path(programa).is_file()
+    assert conteudo == str(tmp_path / "a.lnk")
+    assert primeira != segunda
+    assert not primeira.exists() and not segunda.exists()
+
+
+@pytest.mark.parametrize(("silenciosa", "erros"), [(False, 1), (True, 0)])
+def test_atalho_recusado_por_seguranca_e_dito_no_fim_da_importacao(scan, monkeypatch, silenciosa, erros):
+    relatados = []
+    monkeypatch.setattr(
+        ss.shared, "importer", SimpleNamespace(silenciosa=silenciosa, report_error=relatados.append), raising=False
+    )
+    achados = scan(
+        {"100% Orange.lnk": "x", "Ruim.url": '[InternetShortcut]\nURL=steam://run/1" & calc', "Bom.url": "[InternetShortcut]\nURL=steam://run/2"},
+        {"100% Orange.lnk": {"Target": "D:\\Jogos\\100% Orange\\a.exe"}},
+    )
+    assert [achado[0].name for achado in achados] == ["Bom"]
+    assert len(relatados) == erros
+    if erros:
+        assert relatados[0].title == "Alguns atalhos não foram importados"
+        assert relatados[0].subtitle.endswith(": 100% Orange.lnk, Ruim.url")

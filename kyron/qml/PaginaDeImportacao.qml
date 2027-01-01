@@ -26,6 +26,15 @@ Column {
 
         InterruptorDaPreferencia { chave: "auto-import"; titulo: qsTr("Importar jogos automaticamente") }
         InterruptorDaPreferencia { chave: "remove-missing"; titulo: qsTr("Remover jogos desinstalados") }
+        LinhaDeAcao {
+            buscavel: true
+            objectName: "linhaDosRemovidos"
+            titulo: qsTr("Jogos removidos")
+            subtitulo: qsTr("Restaure jogos que saíram da biblioteca ou exclua-os definitivamente.")
+            quebraDoSubtitulo: Text.Wrap
+            icone: "go-next"
+            onAcionada: jogosRemovidos.abrir()
+        }
     }
 
     GrupoDePreferencias {

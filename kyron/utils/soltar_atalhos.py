@@ -10,7 +10,9 @@ Os arquivos vêm de qualquer programa, então só passam ``.lnk`` e ``.url`` loc
 e nunca por cima de um que já esteja na pasta. A varredura julga o conteúdo depois.
 """
 
+import filecmp
 import logging
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -51,15 +53,33 @@ def filtrar(caminhos: list[Optional[Path]]) -> tuple[list[Path], int]:
     return aceitos, ignorados
 
 
+def _por_na_pasta(origem: Path) -> bool:
+    """Copia ``origem`` para a pasta de atalhos; se outro já usa o nome, como "Jogar (2)". ``False``: este mesmo atalho já está lá."""
+    try:
+        restauracao.copiar_para_a_pasta(origem)
+        return True
+    except restauracao.AtalhoJaExiste:
+        pass
+    pasta = Path(shared.schema.get_string("shortcuts-location")).expanduser()
+    destino, numero = pasta / origem.name, 1
+    while destino.exists():
+        if filecmp.cmp(origem, destino, shallow=False):
+            return False
+        numero += 1
+        destino = pasta / f"{origem.stem} ({numero}){origem.suffix}"
+    shutil.copy2(origem, destino)
+    return True
+
+
 def copiar(caminhos: list[Optional[Path]]) -> Resultado:
     aceitos, ignorados = filtrar(caminhos)
     copiados = ja_existiam = 0
     for caminho in aceitos:
         try:
-            restauracao.copiar_para_a_pasta(caminho)
-            copiados += 1
-        except restauracao.AtalhoJaExiste:
-            ja_existiam += 1
+            if _por_na_pasta(caminho):
+                copiados += 1
+            else:
+                ja_existiam += 1
         except OSError:
             logging.warning("Não foi possível copiar o atalho %s", caminho, exc_info=True)
             ignorados += 1

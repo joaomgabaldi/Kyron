@@ -51,9 +51,9 @@ def test_as_chaves_gravadas_sao_as_da_versao_gtk():
         "update_dismissed_ts", "update_url", "conquistas", "ludusavi_nome",
         "saves_local_desconhecido_avisado", "backup_dos_saves_desligado",
         "comando_a_conferir", "inis", "idioma_proprio", "nome_proprio", "appid_manual",
-        "idiomas_steam",
+        "capa_manual", "idiomas_steam",
         "aviso_dos_inis_ligado", "steam_idioma", "plataforma", "marcas",
-            "antes_da_mescla",
+            "antes_da_mescla", "ausente", "removido_em", "zerado_removido", "excluido", "incorporado", "preterido",
     )  # fmt: skip
 
 
@@ -220,7 +220,7 @@ def executados(monkeypatch):
     from kyron import jogo as modulo  # noqa: PLC0415
 
     chamadas = []
-    monkeypatch.setattr(modulo, "run_executable", lambda *args: chamadas.append(args))
+    monkeypatch.setattr(modulo, "run_executable", lambda *args: chamadas.append(args[:2]))
     return chamadas
 
 
@@ -414,8 +414,80 @@ def test_segundo_launch_encerra_o_primeiro(com_sessao):
     _jogo(track_process=True, process_executable="halo.exe").launch()
 
     assert passos == [
-        "mover", "rodar", "vibrar", "manual.close", ("processo.stop", True), "processo", "processo.start",
+        "manual.close", ("processo.stop", True), "mover", "rodar", "vibrar", "processo", "processo.start",
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("moveu", [True, False])
+def test_comando_recusado_pelo_windows_devolve_a_janela_e_avisa(com_sessao, monkeypatch, moveu):
+    """Sem sessão que a devolva, a janela ficaria no outro monitor; e o jogo que não abriu não foi jogado agora."""
+    from kyron import jogo as modulo  # noqa: PLC0415
+
+    def recusa(*_args):
+        raise OSError("linha longa demais")
+
+    monkeypatch.setattr(modulo, "run_executable", recusa)
+    com_sessao.moveu = moveu
+    com_sessao.devolver_janela = lambda: com_sessao.passos.append("devolver")
+    jogo = _jogo(name="Halo", executable=_POR_LOJA)
+    avisos = _contar(jogo.aviso)
+
+    assert jogo.launch() is False
+
+    assert com_sessao.passos == (["mover", "devolver"] if moveu else ["mover"])
+    assert avisos == [("Não foi possível iniciar Halo.", "")]
+    assert not jogo.last_played
+
+
+def test_falha_descoberta_depois_chega_so_ao_rastreador_desta_abertura(com_sessao, monkeypatch, flush_idle):
+    from kyron import jogo as modulo  # noqa: PLC0415
+
+    falhar = []
+    monkeypatch.setattr(modulo, "run_executable", lambda _c, _admin, ao_falhar: falhar.append(ao_falhar))
+    monkeypatch.setattr(modulo.SessionWindow, "nao_abriu", lambda _self: com_sessao.passos.append("nao_abriu"), raising=False)
+    _jogo(executable=_POR_LOJA).launch()
+    assert "nao_abriu" not in com_sessao.passos
+
+    falhar[0]()
+    flush_idle()
+
+    assert com_sessao.passos.count("nao_abriu") == 1
+
+
+@pytest.mark.parametrize("agiu", [True, False, None])
+def test_jogo_que_nao_abriu_nao_muda_a_ultima_vez(com_sessao, monkeypatch, flush_idle, schema, agiu):  # noqa: ARG001
+    """``agiu`` None: contagem desligada, sem rastreador a perguntar. Falso: o jogo já tinha sido visto."""
+    from kyron import jogo as modulo  # noqa: PLC0415
+
+    falhar = []
+    monkeypatch.setattr(modulo, "run_executable", lambda _c, _admin, ao_falhar: falhar.append(ao_falhar))
+    monkeypatch.setattr(modulo.SessionWindow, "nao_abriu", lambda _self: agiu, raising=False)
+    schema.set_boolean("playtime-tracking", agiu is not None)
+    jogo = _jogo(executable=_POR_LOJA, last_played=1234)
+    jogo.launch()
+    assert jogo.last_played > 1234
+
+    falhar[0]()
+    flush_idle()
+
+    assert (jogo.last_played == 1234) is (agiu is not False)
+
+
+@pytest.mark.parametrize(("ultimo", "abre"), [("outro", False), ("este", True)])
+def test_jogo_que_terminou_a_conferencia_com_outro_ja_aberto(com_sessao, monkeypatch, ultimo, abre):  # noqa: ARG001
+    """Vale o último pedido: o primeiro jogo clicado não encerra a sessão do que foi clicado depois."""
+    from kyron import jogo as modulo  # noqa: PLC0415
+
+    jogo = _jogo(executable=_POR_LOJA)
+    monkeypatch.setattr(shared, "store", None)
+    monkeypatch.setattr(modulo.Jogo, "ultimo_pedido", jogo.game_id if ultimo == "este" else "outro")
+    monkeypatch.setattr(modulo.ProcessSession, "active", object())
+    abertos = []
+    jogo._nova_rodada(lambda: abertos.append(1))  # noqa: SLF001
+
+    jogo._fim_da_conferencia()  # noqa: SLF001
+
+    assert bool(abertos) is abre
 
 
 def test_launch_sem_sessao_nao_rastreia(executados, schema):

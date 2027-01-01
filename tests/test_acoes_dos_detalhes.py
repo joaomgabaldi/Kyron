@@ -7,11 +7,10 @@
 from urllib.parse import quote
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QObject, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QObject, Signal
 
 from kyron.jogo import Jogo
 from kyron.modelos import detalhes as modulo
-from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.detalhes import DetalhesDoJogo
 from kyron.utils import open_uri
 from tests.apoio_edicao import girar
@@ -24,14 +23,9 @@ class _Loja(QObject):
     def __init__(self, *jogos):
         super().__init__()
         self.jogos = {j.game_id: j for j in jogos}
-        self.excluidos = []
 
     def get(self, game_id):
         return self.jogos.get(game_id)
-
-    def excluir(self, jogo):
-        self.excluidos.append(jogo)
-        self.jogo_excluido.emit(jogo.game_id)
 
 
 def _zerado(**extra):
@@ -42,9 +36,9 @@ def _jogo(**extra):
     return Jogo({"game_id": "a", "source": "imported", "name": "Alfa & Ômega", **extra})
 
 
-def _mostrar(jogo, fila=None):
+def _mostrar(jogo):
     loja = _Loja(jogo)
-    modelo = DetalhesDoJogo(loja, avisos=fila)
+    modelo = DetalhesDoJogo(loja)
     assert modelo.mostrar(jogo.game_id)
     modelo.sairam = []
     modelo.sair.connect(lambda: modelo.sairam.append(1))
@@ -78,31 +72,17 @@ def test_remover_sai_e_avisa_com_desfazer(app_qt):
     assert modelo.sairam == [1]
 
 
-def test_remover_zerado_nao_faz_nada(app_qt):
-    jogo = _zerado()
+def test_remover_zerado_sai_de_jogos_zerados_e_guarda_tudo(app_qt):
+    jogo = _zerado(notes="fim", playtime=3600)
     modelo, _loja = _mostrar(jogo)
+    avisos = []
+    jogo.aviso.connect(lambda texto, acao: avisos.append((texto, acao)))
     modelo.remover()
-    assert modelo.sairam == [] and jogo.status == "beaten"
-
-
-def test_excluir_so_zerado_e_reconfere(app_qt):
-    fila = FilaDeAvisos()
-    vivo = _jogo()
-    modelo, loja = _mostrar(vivo, fila)
-    modelo.excluir()
-    assert loja.excluidos == []
-    # Reconfere na hora: o jogo deixou de ser zerado enquanto a pergunta estava na tela.
-    zerado = _zerado()
-    modelo, loja = _mostrar(zerado, fila)
-    zerado.status = "playing"
-    modelo.excluir()
-    assert loja.excluidos == []
-    zerado.status = "beaten"
-    modelo.excluir()
-    assert loja.excluidos == [zerado]
-    assert fila.texto == "Alfa & Ômega excluído"
-    QCoreApplication.processEvents()  # o `jogo_excluido` chega enfileirado
     assert modelo.sairam == [1]
+    assert not jogo.zerado and jogo.em_removidos
+    assert (jogo.status, jogo.notes, jogo.playtime) == ("beaten", "fim", 3600)
+    # Sem "Desfazer": o da ponte o poria na biblioteca.
+    assert avisos == [("Alfa & Ômega removido", "")]
 
 
 def test_status_de_zerado_para_desinstalado_sai(app_qt):
@@ -204,16 +184,16 @@ def test_confirmar_atualizacao_esconde_a_faixa(app_qt, monkeypatch):
 def test_acoes_sem_jogo_nao_fazem_nada(app_qt, monkeypatch):
     abertos = _abertos(monkeypatch)
     loja = _Loja()
-    modelo = DetalhesDoJogo(loja, avisos=FilaDeAvisos())
+    modelo = DetalhesDoJogo(loja)
     saidas = []
     modelo.sair.connect(lambda: saidas.append(1))
-    for acao in (modelo.jogar, modelo.remover, modelo.excluir, modelo.abrirAtualizacao, modelo.confirmarAtualizacao):
+    for acao in (modelo.jogar, modelo.remover, modelo.abrirAtualizacao, modelo.confirmarAtualizacao):
         acao()
     modelo.definirStatus("playing")
     modelo.buscarEm("igdb")
     modelo.gravarAnotacao("x")
     QCoreApplication.processEvents()
-    assert abertos == [] and loja.excluidos == [] and saidas == []
+    assert abertos == [] and saidas == []
 
 
 def test_opcoes_de_status_vem_do_jogo(app_qt):
@@ -222,8 +202,8 @@ def test_opcoes_de_status_vem_do_jogo(app_qt):
     ]
 
 
-def test_status_fora_do_filtro_sai_da_pagina_e_excluir_solta_a_linha(app_qt):
-    """A grade segue o jogo: o status que sai do filtro tira o cartão; o excluído sai do modelo."""
+def test_status_fora_do_filtro_sai_da_pagina_e_remover_o_zerado_solta_a_linha(app_qt):
+    """A grade segue o jogo: o status que sai do filtro tira o cartão; o zerado removido sai do modelo."""
     from kyron.modelos.biblioteca import FiltroDaPagina, FiltrosDaBiblioteca, ModeloDaBiblioteca
 
     jogo = _jogo(status="playing")
@@ -240,10 +220,8 @@ def test_status_fora_do_filtro_sai_da_pagina_e_excluir_solta_a_linha(app_qt):
     assert pagina.rowCount() == 0
     filtros.status = ""
     assert pagina.rowCount() == 1
-    loja.jogo_excluido.connect(modelo_da_grade.retirar, Qt.ConnectionType.QueuedConnection)
     jogo.status, jogo.removed = "beaten", True
-    detalhes.excluir()
-    QCoreApplication.processEvents()
+    detalhes.remover()
     assert pagina.rowCount() == 0
 
 

@@ -309,9 +309,8 @@ class DetalhesDoJogo(QObject):
     del _p
     statusOpcoes = Property("QVariantList", lambda self: [[k, v] for k, v in STATUS_LABELS.items()], constant=True)  # noqa: N815
 
-    def __init__(self, store: Any, parent: QObject | None = None, avisos: Any = None) -> None:
+    def __init__(self, store: Any, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._avisos = avisos  # a FilaDeAvisos, para o "excluído"
         self.provedor = ProvedorDeDesfoque()
         self._store = store
         self._v: dict[str, Any] = dict(_PADRAO)
@@ -559,20 +558,10 @@ class DetalhesDoJogo(QObject):
 
     @Slot()
     def remover(self) -> None:
-        # Um zerado já saiu da biblioteca: o "Desfazer" o traria de volta desinstalado.
-        if (jogo := self._mostrado()) is not None and not jogo.zerado:
+        """Da biblioteca ou de Jogos Zerados: o jogo vai para "Jogos removidos" com tudo."""
+        if self._mostrado() is not None:
             for mostrado in [m for id_ in self._mostrados if (m := self._store.get(id_)) is not None]:
                 mostrado.remove_game()  # o `atualizado` dele passa a página à outra versão ou a fecha (`sair`)
-
-    @Slot()
-    def excluir(self) -> None:
-        # De novo o `zerado`: a pergunta ficou na tela e o jogo pode ter mudado.
-        if (jogo := self._mostrado()) is None or not jogo.zerado:
-            return
-        nome = jogo.name
-        self._store.excluir(jogo)  # o `jogo_excluido` dela fecha a página (`sair`)
-        if self._avisos is not None:
-            self._avisos.adicionar(_("{} excluído").format(nome))
 
     @Slot(str)
     def definirStatus(self, valor: str) -> None:  # noqa: N802

@@ -31,15 +31,12 @@ from typing import Any, Callable, Iterator, Optional
 from PySide6.QtCore import QObject, Signal
 
 from kyron import shared
-from kyron.process_session import ProcessSession
+from kyron.process_session import ProcessSession, sinais_do_jogo
+from kyron.rastreador import ESPERA
 from kyron.session_window import SessionWindow
-from kyron.utils.process_monitor import install_dir_from_command
-from kyron.utils.run_executable import aumid_from_command, run_executable
+from kyron.utils.constantes import ANIMATED_SUFFIXES, INSTANTE_MAXIMO, SUFIXOS_DE_CAPA  # noqa: F401  (o primeiro é reexportado)
+from kyron.utils.run_executable import run_executable
 from kyron.utils.thread_principal import na_thread_principal
-
-# Formatos de capa animada, mantidos na forma original. O APNG guardado vira .apng: a extensão diz ao app que a capa é animada.
-# A ordem é a precedência de ``Jogo.get_cover_path``.
-ANIMATED_SUFFIXES = (".gif", ".webp", ".apng")
 
 # Os nomes da pasta de capas (em minúsculas, como o Windows os compara), listados uma vez, só na thread que abriu `capas_do_disco`.
 _indice = threading.local()
@@ -115,13 +112,23 @@ PERSISTED_ATTRS = (
     "idioma_proprio",
     "nome_proprio",
     "appid_manual",
+    "capa_manual",
     "idiomas_steam",
     "aviso_dos_inis_ligado",
     "steam_idioma",
     "plataforma",
     "marcas",
     "antes_da_mescla",
+    "ausente",
+    "removido_em",
+    "zerado_removido",
+    "excluido",
+    "incorporado",
+    "preterido",
 )
+
+# O que o "Excluir" deixa no registro de um jogo do PlayStation (`Store.excluir`).
+FICAM_NO_EXCLUIDO = ("game_id", "source", "name", "executable", "plataforma", "added", "version")
 
 # O que as versões de um mesmo jogo (PC e PlayStation) têm em comum.
 ANOTADOS = ("status", "rating", "notes")
@@ -138,7 +145,7 @@ STATUS_LABELS = {
 
 
 def _marcas_validas(marcas: Any) -> Optional[dict[str, list]]:
-    """As marcas de um registro lido; a data vai até o ano 3000: uma absurda faria um lado vencer sempre."""
+    """As marcas de um registro lido; uma data absurda faria um lado vencer sempre."""
     if not isinstance(marcas, dict):
         return None
     return {
@@ -150,7 +157,7 @@ def _marcas_validas(marcas: Any) -> Optional[dict[str, list]]:
         and isinstance(marca[0], str)
         and marca[0]
         and type(marca[1]) in (int, float)
-        and 0 <= marca[1] < 32503680000
+        and 0 <= marca[1] < INSTANTE_MAXIMO
     } or None
 
 
@@ -196,6 +203,8 @@ class Jogo(QObject):
     _inis_conferidos: bool = False
     # Os jogos com o Jogar já clicado e a conferência dos .ini em curso: abrem depois, e o Big Picture não entra por cima deles.
     abrindo: "weakref.WeakSet[Jogo]" = weakref.WeakSet()
+    # O `game_id` do último jogo em que se pediu para jogar.
+    ultimo_pedido = ""
     _rodada: Any = None  # ({"decidido"}, jogar, cancelar) da decisão mais recente
 
     # Com default, ao contrário dos de identidade: um arquivo antigo sem este campo levantava AttributeError no FileManager e o jogo deixava de ser gravado.
@@ -277,6 +286,8 @@ class Jogo(QObject):
     nome_proprio: str = ""
     # O AppID foi escrito à mão: a leitura dos .ini não o troca mais.
     appid_manual: bool = False
+    # A capa em `covers_dir` foi escolhida pela pessoa: nenhuma busca a troca.
+    capa_manual: bool = False
     # Idiomas que a Steam lista para o AppID; None é "ainda não consultado".
     idiomas_steam: Optional[list[str]] = None
     # "ps5" ou "ps4", como a PSN informou; "" nos jogos do PC.
@@ -288,6 +299,19 @@ class Jogo(QObject):
     # Desde uma mescla feita à mão, para "Separar versões" devolver: {"id": a mescla, "versoes": quantas são, campo: [valor
     # de antes, marca de antes ou None, marca com que ficou]}. A marca atual diferente da última diz que o campo foi editado.
     antes_da_mescla: Optional[dict[str, Any]] = None
+    # Os três abaixo só valem com `removed`, e um registro anterior a eles conta como removido pela pessoa.
+    # Saiu porque o atalho não foi encontrado: volta sozinho quando ele reaparecer.
+    ausente: bool = False
+    # Quando saiu (epoch, em s); 0 é "não se sabe".
+    removido_em: int = 0
+    # Estava em Jogos Zerados quando a pessoa clicou em Remover: saiu de lá, e "Restaurar jogo" o devolve para lá.
+    zerado_removido: bool = False
+    # Num conflito de dados, a pessoa ficou com o outro registro: este espera em "Jogos removidos" e só ela o traz de volta.
+    preterido: bool = False
+    # O "Excluir" de um jogo do PlayStation: o registro vazio só impede a sincronização de trazê-lo de volta.
+    excluido: bool = False
+    # [id, `added`] do registro cujos dados já estão neste e que ainda falta apagar (`utils/troca_de_id.py`).
+    incorporado: Optional[list] = None
 
     def __del__(self) -> None:
         # Última referência solta numa thread: a principal destrói o jogo. Aqui, o `disconnect` da destruição seguraria o mutex de sinais do Qt esperando o GIL, e a principal, com o GIL, esperaria esse mutex (deadlock).
@@ -322,18 +346,52 @@ class Jogo(QObject):
 
     @property
     def zerado(self) -> bool:
-        """Está na página Jogos Zerados: desinstalado e marcado como Zerado. Sem campo próprio: sai de dois já gravados."""
-        return self.removed and not self.blacklisted and self.status == "beaten"
+        """Está na página Jogos Zerados: desinstalado e marcado como Zerado, sem ter sido removido de lá."""
+        fora = self.zerado_removido or self.preterido
+        return self.removed and not self.blacklisted and self.status == "beaten" and not fora
+
+    @property
+    def em_removidos(self) -> bool:
+        """Está em "Jogos removidos": fora da biblioteca e de Jogos Zerados, com os dados guardados."""
+        return self.removed and not self.blacklisted and not self.zerado and not self._esvaziado
+
+    @property
+    def _esvaziado(self) -> bool:
+        if not self.do_playstation:
+            return False
+        # Os excluídos antes do campo `excluido` não têm data nem dado nenhum além do que o "Excluir" deixa.
+        return self.excluido or (
+            not self.removido_em
+            and all(
+                getattr(self, campo) == getattr(Jogo, campo)
+                for campo in PERSISTED_ATTRS
+                if campo != "removed" and campo not in FICAM_NO_EXCLUIDO
+            )
+        )
+
+    def marcar_removido(self, ausente: bool = False) -> None:
+        """Tira da biblioteca ou de Jogos Zerados sem apagar nada. Quem chama salva e atualiza depois."""
+        self.zerado_removido = self.zerado
+        self.removed, self.ausente, self.removido_em = True, ausente, int(time())
+
+    def restaurar(self) -> None:
+        """Devolve ao lugar de onde saiu: Jogos Zerados ou a biblioteca. Quem chama salva e atualiza depois."""
+        if not (self.zerado_removido and self.status == "beaten"):
+            self.removed = False
+        self.zerado_removido = self.ausente = self.preterido = False
+        self.removido_em = 0
 
     def definir_status(self, status: str) -> None:
         """Troca o status; caminho único (o botão da tela e a edição). Quem chama salva e atualiza depois.
 
         Tirar a marca de um zerado decide para onde ele vai: com o atalho de volta na pasta (reinstalado), volta à
-        biblioteca com os dados inteiros; sem ele (ou sem executável, que a carga descartaria), vira um desinstalado comum.
+        biblioteca com os dados inteiros; sem ele (ou sem executável, que a carga descartaria), vai para "Jogos removidos".
         O do PlayStation não se instala aqui: volta sempre.
         """
         era_zerado = self.zerado
         self.status = status
+        self.zerado_removido = False
+        self.excluido = self.excluido and not status
         if (
             era_zerado
             and not self.zerado
@@ -387,6 +445,13 @@ class Jogo(QObject):
             self.marcas = _marcas_validas(self.marcas)
         if "antes_da_mescla" in data:
             self.antes_da_mescla = _antes_da_mescla_valido(self.antes_da_mescla)
+        if "incorporado" in data and not (
+            isinstance(par := self.incorporado, list)
+            and len(par) == 2
+            and isinstance(par[0], str)
+            and type(par[1]) in (int, float)
+        ):
+            self.incorporado = None
         for chave in ("idioma_proprio", "nome_proprio"):
             if not isinstance(getattr(self, chave), str):
                 setattr(self, chave, "")
@@ -477,6 +542,10 @@ class Jogo(QObject):
         # Excluído ou removido durante a busca: não abre um jogo que já saiu da biblioteca.
         if self.removed or (shared.store is not None and shared.store.get(self.game_id) is not self):
             return
+        # Outro jogo foi aberto depois do clique neste: vale o último pedido, e abrir este encerraria a sessão do outro.
+        if Jogo.ultimo_pedido != self.game_id and (SessionWindow.active or ProcessSession.active) is not None:
+            logging.info("%s não abre: outro jogo começou durante a conferência", self.name)
+            return
         self._rodada[1]()
         if falhou and not self._rodada[0]["cancelado"]:  # jogo que não abriu não leva aviso
             self._avisar(_("Não foi possível aplicar o idioma e o nome do jogador em {}."))
@@ -522,6 +591,7 @@ class Jogo(QObject):
         # No clique, antes de qualquer espera (conferência dos .ini, confirmação): o jogo pode abrir só depois de a tela trocar.
         if shared.sessao is not None:
             shared.sessao.cancelar_entrada_do_big_picture()
+        Jogo.ultimo_pedido = self.game_id
         conferidos, self._inis_conferidos = inis_conferidos or self._inis_conferidos, False
         self._launch_iniciou = False  # um launch ignorado não deixa quem o chamou esperando a conferência de outro
         # Antes do comando a conferir: o jogo não abre no meio da restauração dos saves dele.
@@ -543,38 +613,57 @@ class Jogo(QObject):
                 self._conferir_inis(ao_confirmar)
                 return False
 
-        self.last_played = int(time())
-        self.save()
-        self.update()
-
         # Decidido antes de lançar: o que é acompanhável sai do próprio comando (processo, pacote ou pasta); sobra o jogo lançado por URI de loja.
         # "playtime-tracking" desliga tudo.
         tracking = shared.schema.get_boolean("playtime-tracking")
-        followable = (
-            (self.track_process and bool(self.process_executable.strip()))
-            or bool(aumid_from_command(self.executable))
-            or bool(install_dir_from_command(self.executable))
-        )
+        followable = any(sinais_do_jogo(self))
         sessao = shared.sessao
-        # Sair da frente antes de o jogo existir: a janela muda de monitor com o jogo ainda por lançar. Só com sessão, que devolve a janela ao lugar de origem.
-        moved = tracking and sessao is not None and sessao.move_to_session_monitor()
-
-        run_executable(self.executable, self.run_as_admin)
-        if sessao is not None:
-            sessao.vibrar_abertura()
-
-        # Encerra (com registro) a sessão em andamento antes de começar outra: dois rastreadores nunca contam ao mesmo tempo.
+        # Encerra (com registro) a sessão em andamento antes de tudo: dois rastreadores nunca contam ao mesmo tempo, e o fim dela devolve a
+        # janela ao lugar de onde a sessão nova vai tirá-la.
         if SessionWindow.active is not None:
             SessionWindow.active.close()
         if ProcessSession.active is not None:
             ProcessSession.active.stop(record=True)
 
+        # Sair da frente antes de o jogo existir: a janela muda de monitor com o jogo ainda por lançar. Só com sessão, que devolve a janela ao lugar de origem.
+        moved = tracking and sessao is not None and sessao.move_to_session_monitor()
+
+        # O rastreador desta abertura, para a falha que só se descobre depois (numa thread) não encerrar a sessão de outro jogo.
+        rastreadores: list[Any] = []
+
+        anterior, agora = self.last_played, int(time())
+
+        def nao_abriu() -> None:
+            if not all(rastreador.nao_abriu() for rastreador in rastreadores):
+                return
+            # O jogo não foi jogado agora. Sem rastreador (contagem desligada), só se a falha veio logo: depois, ele pode ter aberto.
+            if self.last_played == agora and time() - agora < ESPERA:
+                self.last_played = anterior
+                self.save()
+                self.update()
+
+        try:
+            run_executable(self.executable, self.run_as_admin, lambda: na_thread_principal(nao_abriu))
+        except (OSError, ValueError):
+            logging.exception("Não foi possível iniciar %s", self.name)
+            if moved:
+                sessao.devolver_janela()
+            self._avisar(_("Não foi possível iniciar {}."))
+            return False
+        self.last_played = agora
+        self.save()
+        self.update()
+        if sessao is not None:
+            sessao.vibrar_abertura()
+
         if sessao is not None and tracking and followable:
-            ProcessSession(self).start()
+            rastreadores.append(processo := ProcessSession(self))
+            processo.start()
             if not moved and not em_tela_cheia:
                 self.sair_da_frente.emit()
         elif sessao is not None and tracking:
-            SessionWindow(self).present()
+            rastreadores.append(manual := SessionWindow(self))
+            manual.present()
             if not moved and not em_tela_cheia:
                 self.sair_da_frente.emit()
         elif not em_tela_cheia and shared.schema.get_boolean("minimize-after-launch"):
@@ -584,7 +673,8 @@ class Jogo(QObject):
         return True
 
     def remove_game(self) -> None:
-        self.removed = True
+        """O "Remover" da biblioteca e o de Jogos Zerados: o jogo fica guardado em "Jogos removidos"."""
+        self.marcar_removido()
         self.save()
         # Quem mostra os detalhes deste jogo sai da página ao receber este sinal.
         self.update()
@@ -594,6 +684,9 @@ class Jogo(QObject):
         if self.zerado and not versoes.encoberto(self):
             # Instalado e marcado como Zerado: remover manda para a página dos zerados, e o aviso diz para onde.
             self._avisar(_("{} movido para Jogos Zerados"), "remove")
+        elif self.zerado_removido:
+            # Sem "Desfazer": o da ponte põe o jogo na biblioteca, e o lugar deste é Jogos Zerados.
+            self._avisar(_("{} removido"))
         else:
             self._avisar(_("{} removido"), "remove")
 
@@ -603,14 +696,14 @@ class Jogo(QObject):
         if (self.loading > 0) != antes:
             self.update()
 
-    # A capa que não coube em disco (arquivo preso): vale até fechar o app (`edicao.aplicar`).
+    # A capa recém-aplicada, até chegar ao disco; se não couber (arquivo preso), vale até fechar o app (`edicao.aplicar`).
     capa_da_sessao: Optional[Path] = None
 
     def get_cover_path(self) -> Optional[Path]:
         if self.capa_da_sessao is not None and self.capa_da_sessao.is_file():
             return self.capa_da_sessao
         nomes = getattr(_indice, "nomes", None)
-        for suffix in (*ANIMATED_SUFFIXES, ".tiff"):
+        for suffix in SUFIXOS_DE_CAPA:
             cover_path = shared.covers_dir / f"{self.game_id}{suffix}"
             if cover_path.name.casefold() in nomes if nomes is not None else cover_path.is_file():
                 return cover_path

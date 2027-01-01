@@ -3,13 +3,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """A continuação da restauração de um backup, sem tela: a pasta de atalhos, os jogos sem atalho, a escolha do atalho e o
-conflito de dados.
+conflito de dados. Os dois últimos servem também ao "Restaurar jogo" de "Jogos removidos" (`escolherParaRemovido`).
 
 As regras são do `utils/restauracao.py`; este modelo guia o fluxo dos quatro modais (o QML recebe dicionários e ids, nunca
 um `Jogo`). Só na thread principal.
 """
 
-import weakref
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -56,6 +55,7 @@ class ContinuacaoDaRestauracao(QObject):
         self._candidatos: list[Path] = []
         self._conflito: dict[str, Any] = {}
         self._decisao: tuple[str, Path, str] | None = None  # (restaurado, atalho, novo) à espera da escolha
+        self._ao_acabar: Any = None  # de "Jogos removidos": a lista a reler no fim; sem ela, o jogo é de um backup
 
     @Property(bool, notify=alterado)
     def aberta(self) -> bool:
@@ -153,31 +153,32 @@ class ContinuacaoDaRestauracao(QObject):
         self.alterado.emit()
 
     @Slot(str)
-    def excluir(self, jogo_id: str) -> None:
-        jogo = shared.store.get(jogo_id)
-        if jogo is None:
-            return
-        eu = weakref.ref(self)
-
-        def responder(confirmou: bool) -> None:
-            if confirmou and (modelo := eu()) is not None:
-                modelo._excluir_de_vez(jogo_id)  # noqa: SLF001
-
-        self._aplicativo.pedir_confirmacao(
-            _("Excluir {}?").format(jogo.name),
-            _("Tem certeza que deseja excluir este jogo? Esta ação é irreversível."),
-            _("Excluir"),
-            responder,
-            destrutivo=True,
-        )
-
-    def _excluir_de_vez(self, jogo_id: str) -> None:
+    def remover(self, jogo_id: str) -> None:
+        """O jogo sai da lista e fica em "Jogos removidos" (ou em Jogos Zerados), com tudo. O aviso sai do `remove_game`."""
         if (jogo := shared.store.get(jogo_id)) is not None:
-            restauracao.excluir(jogo)
+            jogo.remove_game()
+            restauracao.remover(jogo_id)
         self.mostrarPendentes()
+
+    def escolherParaRemovido(self, jogo_id: str, ao_acabar: Any) -> None:  # noqa: N802
+        """O atalho de um jogo de "Jogos removidos"; ``ao_acabar`` roda quando ele volta ou a escolha é desfeita."""
+        self._ao_acabar = ao_acabar
+        self._escolher(jogo_id)
 
     @Slot(str)
     def escolherAtalho(self, jogo_id: str) -> None:  # noqa: N802
+        self._ao_acabar = None
+        self._escolher(jogo_id)
+
+    def _acabou(self) -> None:
+        """A escolha terminou: relê a lista de onde ela saiu."""
+        if self._ao_acabar is None:
+            self.mostrarPendentes()
+            return
+        ao_acabar, self._ao_acabar = self._ao_acabar, None
+        ao_acabar()
+
+    def _escolher(self, jogo_id: str) -> None:
         jogo = shared.store.get(jogo_id)
         if jogo is None:
             return
@@ -237,9 +238,9 @@ class ContinuacaoDaRestauracao(QObject):
         jogo = shared.store.get(self._alvo)
         self.fecharEscolha()
         if jogo is None:
-            self.mostrarPendentes()
+            self._acabou()
             return
-        novo = restauracao.jogo_do_atalho(caminho)
+        novo = restauracao.jogo_do_atalho(caminho, tambem_do_backup=self._ao_acabar is not None)
         if novo is not None and restauracao.tem_historico(novo):
             self._decisao = (jogo.game_id, caminho, novo.game_id)
             segundos_a, sessoes_a, _ultima = restauracao.resumo(jogo)
@@ -247,6 +248,9 @@ class ContinuacaoDaRestauracao(QObject):
             self._conflito = {
                 "nome": jogo.name,
                 "capa": _url_da_capa(jogo.get_cover_path()),
+                # Os rótulos do lado guardado: o do backup ou o do jogo removido.
+                "rotulo": _("Backup") if self._ao_acabar is None else _("Jogo removido"),
+                "rotuloDeManter": _("Manter backup") if self._ao_acabar is None else _("Manter jogo removido"),
                 "backup": _cartao(jogo),
                 "estePc": _cartao(novo),
                 "dica": _("Mesclar dados: {} em {}").format(
@@ -255,13 +259,24 @@ class ContinuacaoDaRestauracao(QObject):
             }
             self.alterado.emit()
         else:
-            self._concluir(jogo, caminho, novo, "backup")
+            # Sem tempo nem sessões, o novo ainda pode ter nota ou anotação: nada do que sai se perde.
+            self._concluir(jogo, caminho, novo, "mesclar" if novo is not None else "backup")
 
     def _concluir(self, jogo: Any, caminho: Path, novo: Any, decisao: str) -> None:
-        restauracao.decidir(jogo, caminho, novo, decisao)
-        if decisao == "este_pc":
-            self.mostrarPendentes()
+        if not restauracao.decidir(jogo, caminho, novo, decisao):
+            self._aplicativo.pedir_dialogo(
+                _("Não foi possível salvar as alterações de {}.").format(jogo.name), "", [], lambda: None
+            )
+            self._acabou()
             return
+        if decisao == "este_pc":
+            self._acabou()
+            return
+        if jogo.removed:
+            jogo.restaurar()
+            # De novo, agora que ele está na biblioteca: o caminho é do jogo que está nela.
+            shared.store.apontar_atalho(jogo, str(caminho))
+            jogo.update()
         # A varredura adota o jogo pelo atalho novo e o tira das pendências; a lista fica travada até lá (duas importações juntas zerariam as listas de jogos achados uma da outra).
         self._travada = True
         self.alterado.emit()
@@ -269,8 +284,9 @@ class ContinuacaoDaRestauracao(QObject):
 
     def _depois_da_importacao(self) -> None:
         """Fim da importação de uma escolha: relê a lista e só a reabre se ainda estava aberta."""
-        if self._pendentes_abertos:
-            self.mostrarPendentes()
+        if self._pendentes_abertos or self._ao_acabar is not None:
+            self._travada = False
+            self._acabou()
             return
         self._pendentes = self._ler_pendentes()
         self._travada = False
@@ -292,7 +308,7 @@ class ContinuacaoDaRestauracao(QObject):
         self.cancelarConflito()
         jogo = shared.store.get(jogo_id)
         if jogo is None:
-            self.mostrarPendentes()
+            self._acabou()
             return
         self._concluir(jogo, caminho, shared.store.get(novo_id), decisao)
 

@@ -53,20 +53,7 @@ ModalDaRestauracao {
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: lista }
         ScrollBar.vertical: BarraDeRolagem {}
-        Connections {
-            target: lista.Window.window
-            function onActiveFocusItemChanged() {
-                const foco = lista.Window.window.activeFocusItem
-                if (!foco) return
-                let dentro = false
-                for (var q = foco; q; q = q.parent) if (q === lista.contentItem) { dentro = true; break }
-                if (!dentro) return
-                const topo = foco.mapToItem(lista.contentItem, 0, 0).y
-                const base = topo + foco.height
-                if (topo < lista.contentY) lista.contentY = Math.max(0, topo - 8)
-                else if (base > lista.contentY + lista.height) lista.contentY = Math.max(0, Math.min(lista.contentHeight - lista.height, base - lista.height + 8))
-            }
-        }
+        RolagemAoFoco { alvo: lista }
 
         GrupoDeLinhas {
             id: grupo
@@ -128,11 +115,10 @@ ModalDaRestauracao {
                             onClicked: restauracao.escolherAtalho(linha.modelData.id)
                         }
                         Botao {
-                            objectName: "botaoExcluirPendente"
+                            objectName: "botaoRemoverPendente"
                             Layout.alignment: Qt.AlignVCenter
-                            text: qsTr("Excluir")
-                            estilo: "destrutivo"
-                            onClicked: restauracao.excluir(linha.modelData.id)
+                            text: qsTr("Remover")
+                            onClicked: restauracao.remover(linha.modelData.id)
                         }
                     }
                 }

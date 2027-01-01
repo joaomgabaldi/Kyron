@@ -21,11 +21,12 @@ from kyron.store.managers.sgdb_manager import SgdbManager
 from kyron.store.managers.steam_api_manager import SteamAPIManager
 from kyron.utils.name_cleaner import clean_for_search, clean_game_name
 from kyron.utils.steam import SteamAPIHelper, SteamRateLimiter
+from kyron.utils.texto import sem_acento_nem_caixa
 
 
 def _chaves(nome: str, appid: Optional[str]) -> set[str]:
     """As duas identidades de um jogo, appID e nome limpo."""
-    chaves = {f"nome:{clean_for_search(nome or '').casefold()}"}
+    chaves = {f"nome:{sem_acento_nem_caixa(clean_for_search(nome or ''))}"}
     if appid:
         chaves.add(f"steam:{appid}")
     return chaves

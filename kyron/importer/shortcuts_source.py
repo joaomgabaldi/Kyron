@@ -36,8 +36,10 @@ from pathlib import Path
 from typing import Optional
 
 from kyron import shared
+from kyron.errors.friendly_error import FriendlyError
 from kyron.jogo import Jogo
 from kyron.importer.source import Source, SourceIterable, SourceScanError
+from kyron.utils import win32
 from kyron.utils.name_cleaner import clean_game_name
 
 _STEAM_APPID_RE = re.compile(r"steam://(?:rungameid|run)/(\d+)", re.IGNORECASE)
@@ -97,13 +99,17 @@ def steam_appid_from_url(value: str) -> Optional[str]:
     return appid if len(appid) <= 7 else None
 
 
+def _powershell() -> str:
+    return str(win32.pasta_do_sistema() / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+
+
 def resolve_lnk_targets(paths: list[Path]) -> dict[str, dict]:
     """Resolve um lote de ``.lnk`` via PowerShell COM: ``str(path)`` -> dict com ``Target``, ``Arguments``, ``Icon``, ``WorkingDirectory`` e ``Aumid``."""
     if not paths:
         return {}
 
-    list_file = Path(tempfile.gettempdir()) / f"cartridges_lnks_{os.getpid()}.txt"
-    list_file.write_text("\n".join(str(path) for path in paths), encoding="utf-8")
+    descritor, caminho = tempfile.mkstemp(prefix="cartridges_lnks_", suffix=".txt")
+    list_file = Path(caminho)
 
     # Emitido pelo pipeline e coletado uma vez: o `$out += ...` anterior copia o array a cada item (O(n²)).
     # fmt: off
@@ -115,15 +121,20 @@ def resolve_lnk_targets(paths: list[Path]) -> dict[str, dict]:
         f"$res=@(Get-Content -LiteralPath $env:KYRON_LNK_LIST -Encoding UTF8 | ForEach-Object {{"
         "  $p=[string]$_; if([string]::IsNullOrWhiteSpace($p)){return};"
         "  $sc=$wsh.CreateShortcut($p); $aumid='';"
+        "  $alvo=$sc.TargetPath; $argumentos=$sc.Arguments; $pasta=$sc.WorkingDirectory;"
         "  try{"
         # `.Replace`, não `-replace` (regex: a barra invertida no destino é escape). O parser de namespace do shell é mais estrito que as APIs de arquivo: um caminho com barras normais dá namespace nulo, sem AUMID, e atalhos Store/Game Pass seriam descartados e removidos por `remove_games`. A versão anterior (GTK, ucrt64) gravava esses caminhos. Corrigido no PowerShell para `File=$p` ecoar o caminho como escrito, a chave de `lnk_data`.
         "    $ns=$shell.Namespace(((Split-Path $p).Replace('/','\\')));"
         "    if($ns){$it=$ns.ParseName((Split-Path $p -Leaf));"
-        "      if($it){$aumid=$it.ExtendedProperty('System.AppUserModel.ID')}}"
+        "      if($it){$aumid=$it.ExtendedProperty('System.AppUserModel.ID');"
+        # O WScript só conhece a página de código do Windows: um nome japonês devolve alvo vazio, e um alvo japonês, "??". O GetLink lê em Unicode, mas não diz o alvo de um atalho de endereço (steam://), então só corrige. Com outras letras ele aproxima em silêncio ("Ō" vira "O"): o sinal é o alvo não existir e o do GetLink, sim.
+        "        $perdeu=(-not $alvo -and -not $aumid) -or \"$alvo$argumentos$pasta\".Contains('?');"
+        "        if($perdeu -or ($alvo -and -not [IO.File]::Exists($alvo))){$l=$it.GetLink;"
+        "          if($l.Path -and ($perdeu -or [IO.File]::Exists($l.Path))){$alvo=$l.Path;$argumentos=$l.Arguments;$pasta=$l.WorkingDirectory}}}}"
         "  }catch{};"
-        "  [PSCustomObject]@{File=$p;Target=$sc.TargetPath;"
-        "    Arguments=$sc.Arguments;Icon=$sc.IconLocation;"
-        "    WorkingDirectory=$sc.WorkingDirectory;Aumid=$aumid}"
+        "  [PSCustomObject]@{File=$p;Target=$alvo;"
+        "    Arguments=$argumentos;Icon=$sc.IconLocation;"
+        "    WorkingDirectory=$pasta;Aumid=$aumid}"
         "});"
         "$res | ConvertTo-Json -Compress"
     )
@@ -133,9 +144,11 @@ def resolve_lnk_targets(paths: list[Path]) -> dict[str, dict]:
     env = {**os.environ, "KYRON_LNK_LIST": str(list_file)}
 
     try:
+        with open(descritor, "w", encoding="utf-8") as arquivo:
+            arquivo.write("\n".join(str(path) for path in paths))
         proc = subprocess.run(
             [
-                "powershell",
+                _powershell(),
                 "-NoProfile",
                 "-NonInteractive",
                 "-ExecutionPolicy",
@@ -188,7 +201,7 @@ def resolve_start_apps() -> list[tuple[str, str]]:
     try:
         proc = subprocess.run(
             [
-                "powershell",
+                _powershell(),
                 "-NoProfile",
                 "-NonInteractive",
                 "-ExecutionPolicy",
@@ -224,45 +237,82 @@ def resolve_start_apps() -> list[tuple[str, str]]:
     ]
 
 
-def atalhos_da_pasta() -> list[Path]:
-    """Os ``.lnk`` e ``.url`` da pasta de atalhos, com ou sem subpastas conforme a preferência (vazio se a pasta não existir).
+def _varrer(root: Path, sem_leitura: list[str]) -> list[Path]:
+    """Os ``.lnk`` e ``.url`` de ``root``, com ou sem subpastas conforme a preferência. Levanta ``OSError`` se ela não abrir.
 
-    Compartilhada com a janela de pendências da restauração, que deve oferecer exatamente o que a importação enxerga.
+    ``sem_leitura`` recebe as subpastas que não abriram: o que há nelas não foi visto, e não é ausência.
     """
-    location = shared.schema.get_string("shortcuts-location")
-    if not location:
-        return []
-    root = Path(location).expanduser()
-    if not root.is_dir():
-        return []
-
     if shared.schema.get_boolean("shortcuts-recursive"):
+
+        def falhou(error: OSError) -> None:
+            if error.filename is None or Path(error.filename) == root:
+                raise error
+            logging.warning("Subpasta de atalhos ilegível: %s", error)
+            sem_leitura.append(str(error.filename))
+
         # os.walk, não rglob: o rglob entra em junções NTFS (criáveis sem admin) e uma que volte a um pai repetia cada atalho dezenas de vezes; as junções são podadas aqui, como em `install_size.folder_size`.
         entries: list[Path] = []
-        for dirpath, dirnames, filenames in os.walk(root):
+        for dirpath, dirnames, filenames in os.walk(root, onerror=falhou):
             dirnames[:] = [
                 d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))
             ]
             entries += (Path(dirpath, filename) for filename in filenames)
     else:
-        entries = list(root.glob("*"))
+        entries = [root / nome for nome in os.listdir(root)]
 
-    return [
-        entry
-        for entry in entries
-        if entry.is_file() and entry.suffix.lower() in (".lnk", ".url")
-    ]
+    atalhos = [entry for entry in entries if entry.suffix.lower() in (".lnk", ".url") and entry.is_file()]
+    # A unidade que sai no meio da varredura deixa a lista pela metade, sem erro nenhum.
+    os.stat(root)
+    return atalhos
+
+
+def atalhos_da_pasta() -> list[Path]:
+    """Os atalhos da pasta escolhida; vazio se ela não existir ou não abrir.
+
+    É o que as janelas de escolher atalho oferecem: exatamente o que a importação enxerga.
+    """
+    location = shared.schema.get_string("shortcuts-location")
+    if not location:
+        return []
+    try:
+        return _varrer(Path(location).expanduser(), [])
+    except OSError as error:
+        logging.warning("Não foi possível ler a pasta de atalhos: %s", error)
+        return []
+
+
+def sem_atalho_na_pasta(jogos: list[Jogo]) -> list[Jogo]:
+    """Os de ``jogos`` cujo atalho não está na pasta agora. Levanta ``OSError`` se ela não puder ser lida."""
+    fonte = ShortcutsSource()
+    if not fonte.is_available:
+        raise OSError("pasta de atalhos indisponível")
+    atalhos = _varrer(Path(shared.schema.get_string("shortcuts-location")).expanduser(), fonte.sem_leitura)
+    fonte.sem_leitura += [str(atalho) for atalho in atalhos]
+    return [jogo for jogo in jogos if not fonte.nao_leu(jogo.shortcut_path)]
 
 
 class ShortcutsSourceIterable(SourceIterable):
     source: "ShortcutsSource"
 
     def __iter__(self):
-        """Gera jogos dos atalhos. A existência da pasta já é checada em `is_available`; `atalhos_da_pasta` devolve vazio se ela sumir no meio."""
+        """Gera jogos dos atalhos. Uma pasta que não abre é varredura que falhou, nunca uma pasta sem atalhos."""
+
+        self.source.sem_leitura = []
+        self.source.recusados = []
+        try:
+            entries = _varrer(
+                Path(shared.schema.get_string("shortcuts-location")).expanduser(), self.source.sem_leitura
+            )
+        except OSError as error:
+            logging.warning("Não foi possível ler a pasta de atalhos: %s", error)
+            raise SourceScanError(
+                _("Não foi possível ler a pasta de atalhos"),
+                _("Verifique se a pasta está disponível e tente importar novamente."),
+            ) from error
 
         url_files: list[Path] = []
         lnk_files: list[Path] = []
-        for entry in atalhos_da_pasta():
+        for entry in entries:
             if entry.suffix.lower() == ".url":
                 url_files.append(entry)
             else:
@@ -311,6 +361,22 @@ class ShortcutsSourceIterable(SourceIterable):
         for entry in lnk_files:
             yield self.build_from_lnk(entry, lnk_data.get(str(entry)))
 
+        self._avisar_recusados()
+
+    def _avisar_recusados(self) -> None:
+        """Um diálogo no fim da importação. Na que o app faz sozinho, só o log: seria o mesmo diálogo a cada abertura."""
+        recusados, importador = sorted(self.source.recusados), shared.importer
+        if not recusados or importador is None or importador.silenciosa:
+            return
+        nomes = ", ".join(recusados[:10]) + ("…" if len(recusados) > 10 else "")
+        importador.report_error(
+            FriendlyError(
+                _("Alguns atalhos não foram importados"),
+                _("O destino ou os argumentos contêm caracteres não permitidos: {}"),
+                subtitle_args=(nomes,),
+            )
+        )
+
     def build_from_url(self, entry: Path):
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         try:
@@ -323,6 +389,7 @@ class ShortcutsSourceIterable(SourceIterable):
             parser.read_string(text)
         except (configparser.Error, OSError, UnicodeDecodeError) as error:
             logging.warning("Unreadable internet shortcut %s: %s", entry.name, error)
+            self.source.sem_leitura.append(str(entry))
             return None
 
         if not parser.has_section("InternetShortcut"):
@@ -332,13 +399,14 @@ class ShortcutsSourceIterable(SourceIterable):
         if not url or url.lower().startswith(("http://", "https://")):
             return None
 
+        name = clean_game_name(entry.stem)
+        if _SKIP_NAME_RE.search(name):
+            return None
+
         # Segurança: a URL entra num comando cmd.exe; recusa o que escape da citação (injeção por .url forjado).
         if not cmd_safe(url):
             logging.warning("Ignoring unsafe URL in shortcut %s", entry)
-            return None
-
-        name = clean_game_name(entry.stem)
-        if _SKIP_NAME_RE.search(name):
+            self.source.recusados.append(entry.name)
             return None
 
         additional_data: dict = {}
@@ -362,6 +430,7 @@ class ShortcutsSourceIterable(SourceIterable):
 
         if not data:
             logging.debug("Could not resolve shortcut %s", entry)
+            self.source.sem_leitura.append(str(entry))
             return None
 
         target = (data.get("Target") or "").strip()
@@ -374,10 +443,12 @@ class ShortcutsSourceIterable(SourceIterable):
         # Segurança: alvo e pasta de trabalho entram em argumentos cmd.exe entre aspas; caminhos legítimos não têm aspas/controle, então o atalho é pulado. `arguments` também é checado e é o que importava: vai *sem aspas* (`Arguments = & calc.exe` virava `start "" "game.exe" & calc.exe` em `shell=True`). A regra mais estrita abaixo também recusa metacaracteres do shell fora de aspas.
         if not cmd_safe(target) or not cmd_safe(workdir):
             logging.warning("Ignoring shortcut with unsafe target: %s", entry)
+            self.source.recusados.append(entry.name)
             return None
 
         if arguments and not args_safe(arguments):
             logging.warning("Ignoring shortcut with unsafe arguments: %s", entry)
+            self.source.recusados.append(entry.name)
             return None
 
         # Alvo com cara de caminho de arquivo é arquivo mesmo ausente (USB desconectado): pelo ramo de URI o hash perderia `|arguments`, o id mudaria e a âncora trocaria o comando por um mais pobre. Só caminho ausente cai aqui; pasta existente e app empacotado (WindowsApps) seguem seus ramos.
@@ -412,6 +483,7 @@ class ShortcutsSourceIterable(SourceIterable):
             # Segurança: o AUMID entra sem aspas no shell; os reais só usam caracteres de palavra mais ".", "!", "+" e "-" (forma PFN!AppId).
             if not re.fullmatch(r"[\w.!+\-]+", launch_aumid):
                 logging.warning("Ignoring shortcut with unsafe AUMID: %s", entry)
+                self.source.recusados.append(entry.name)
                 return None
             if "!" in launch_aumid:
                 executable = f"explorer.exe shell:AppsFolder\\{launch_aumid}"
@@ -421,6 +493,7 @@ class ShortcutsSourceIterable(SourceIterable):
                 executable = f'start "" "{entry}"'
             else:
                 logging.warning("Ignoring shortcut with unsafe path: %s", entry)
+                self.source.recusados.append(entry.name)
                 return None
 
         elif target:
@@ -434,7 +507,9 @@ class ShortcutsSourceIterable(SourceIterable):
                 additional_data["steam_appid"] = appid
 
         else:
+            # Também é o que o PowerShell devolve de um atalho preso por outro programa.
             logging.debug("Shortcut %s has no usable target", entry)
+            self.source.sem_leitura.append(str(entry))
             return None
 
         # A store casa pelo arquivo de atalho, para todo atalho: o clássico faz hash de `alvo|argumentos`, então editar o alvo (patch, launcher que muda o executável) renomeava o jogo e `remove_games` levava tempo de jogo, capa e logo. O arquivo é o que a pessoa cura; o alvo é detalhe de lançamento.
@@ -502,6 +577,25 @@ class ShortcutsSource(Source):
     source_id = "shortcuts"
     name = _("Atalhos")
     iterable_class = ShortcutsSourceIterable
+
+    def __init__(self) -> None:
+        # Atalhos e subpastas que a última varredura encontrou e não conseguiu ler.
+        self.sem_leitura: list[str] = []
+        # Os que ela leu e recusou por segurança.
+        self.recusados: list[str] = []
+
+    def nao_leu(self, shortcut_path: str) -> bool:
+        """O atalho está lá (ou numa subpasta que não abriu) e não foi lido: o jogo dele não é um jogo ausente."""
+        caminho = shortcut_path.replace("/", "\\").casefold()
+        return any(
+            caminho == lido or caminho.startswith(lido.rstrip("\\") + "\\")
+            for lido in (item.replace("/", "\\").casefold() for item in self.sem_leitura)
+        )
+
+    @property
+    def viu_a_pasta_inteira(self) -> bool:
+        """Nenhuma subpasta ficou sem abrir na última varredura."""
+        return all(Path(item).suffix.lower() in (".lnk", ".url") for item in self.sem_leitura)
 
     @property
     def is_available(self) -> bool:

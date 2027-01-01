@@ -7,8 +7,10 @@ foi encontrado. Sem o arquivo, nada disto roda."""
 
 import json
 
+import pytest
+
 from kyron import shared
-from kyron.utils import restauracao
+from kyron.utils import game_logo, restauracao, session_fita, session_wallpaper
 
 
 def test_sem_arquivo_nao_ha_fluxo():
@@ -144,7 +146,6 @@ def test_biblioteca_esconde_pendente(app_qt):
 # Escolher atalho
 # --------------------------------------------------------------------------
 
-import pytest  # noqa: E402
 
 from kyron.utils import session_log  # noqa: E402
 
@@ -247,7 +248,7 @@ def test_jogo_do_atalho_e_resumo(store, make_game, pasta_de_atalhos):
 def test_manter_backup(store, make_game, pasta_de_atalhos):
     caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
     restauracao.decidir(restaurado, caminho, novo, "backup")
-    assert store.get("shortcuts_novo") is None
+    assert store.get("shortcuts_novo") is novo and novo.removed and novo.preterido
     assert restaurado.shortcut_path == str(caminho)
     assert restaurado.playtime == 36000
     # Continua pendente até a importação adotá-lo pelo atalho novo.
@@ -288,9 +289,8 @@ def test_manter_backup_soma_as_conquistas_do_novo(
     historico.registrar("gt", [Desbloqueio("A", 5)])
     historico.registrar("shortcuts_novo", [Desbloqueio("A", 3), Desbloqueio("B", 9)])
     restauracao.decidir(restaurado, caminho, novo, "backup")
-    assert store.get("shortcuts_novo") is None
     assert historico.ler("gt") == {"A": 3, "B": 9}
-    assert historico.ler("shortcuts_novo") is None
+    assert historico.ler("shortcuts_novo") == {"A": 3, "B": 9}
 
 
 def test_manter_este_pc_soma_as_conquistas_do_restaurado(
@@ -303,17 +303,16 @@ def test_manter_este_pc_soma_as_conquistas_do_restaurado(
     historico.registrar("gt", [Desbloqueio("A", 5), Desbloqueio("B", 9)])
     historico.registrar("shortcuts_novo", [Desbloqueio("A", 7)])
     restauracao.decidir(restaurado, caminho, novo, "este_pc")
-    assert store.get("gt") is None
     assert historico.ler("shortcuts_novo") == {"A": 5, "B": 9}
-    assert historico.ler("gt") is None
+    assert historico.ler("gt") == {"A": 5, "B": 9}
 
 
 def test_manter_este_pc(store, make_game, pasta_de_atalhos):
     caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
     restauracao.decidir(restaurado, caminho, novo, "este_pc")
-    assert store.get("gt") is None
-    assert store.get("shortcuts_novo") is novo
-    assert session_log.load("gt") == []
+    assert store.get("gt") is restaurado and restaurado.removed and restaurado.preterido
+    assert store.get("shortcuts_novo") is novo and not novo.removed
+    assert len(session_log.load("gt")) == 1 and restaurado.playtime == 36000
     assert restauracao.existe() is False
 
 
@@ -324,17 +323,6 @@ def test_sem_jogo_novo_so_aponta(store, make_game, pasta_de_atalhos):
     store.add_game(restaurado, {}, run_pipeline=False)
     restauracao.decidir(restaurado, caminho, None, "backup")
     assert restaurado.shortcut_path == str(caminho)
-
-
-def test_excluir_pendente_apaga_de_vez(store, make_game):
-    restauracao.gravar(["gt", "outro"], 1)
-    jogo = make_game(game_id="gt")
-    store.add_game(jogo, {}, run_pipeline=False)
-    session_log.record("gt", 60, 1_700_000_005)
-    restauracao.excluir(jogo)
-    assert store.get("gt") is None
-    assert session_log.load("gt") == []
-    assert restauracao.ids() == frozenset({"outro"})
 
 
 def test_importacao_da_restauracao_varre_atalhos_mesmo_com_a_fonte_desligada(schema, monkeypatch):
@@ -370,3 +358,99 @@ def test_tempo_sem_sessao_tambem_e_historico(make_game):
     quando termina bem. Um jogo que caiu no meio tem horas e nenhuma sessão."""
     assert restauracao.tem_historico(make_game(game_id="caiu", playtime=600)) is True
     assert restauracao.tem_historico(make_game(game_id="virgem", playtime=0)) is False
+
+
+# --------------------------------------------------------------------------
+# O arquivo preso, o histórico preso e a pasta com outros dados
+# --------------------------------------------------------------------------
+
+
+def test_pendencias_presas_uma_vez_nao_somem(store, make_game, monkeypatch):
+    store.add_game(make_game(game_id="restaurado"), {}, run_pipeline=False)
+    restauracao.gravar(["restaurado"], 1)
+
+    def preso(_caminho):
+        raise PermissionError("preso")
+
+    with monkeypatch.context() as antes:
+        antes.setattr(restauracao, "ler_json", preso)
+        assert restauracao.e_pendente("restaurado") is False  # a grade, na abertura
+        importer = _importer_com(store, [])
+        importer.resolver_pendencias()
+        importer.remove_games()
+        restauracao.remover("outro")
+    assert restauracao.existe() and restauracao.disponivel()
+    assert restauracao.ids() == frozenset({"restaurado"})
+    assert store.get("restaurado").removed is False
+
+
+def test_lista_estragada_e_guardada_a_parte():
+    arquivo = shared.app_dir / "restauracao_pendente.json"
+    arquivo.write_text("{", encoding="utf-8")
+    assert restauracao.disponivel() and restauracao.ids() == frozenset()
+    assert arquivo.with_name("restauracao_pendente.json.corrompido").read_text("utf-8") == "{"
+
+
+def test_mesclar_com_o_historico_preso_nao_perde_sessao(store, make_game, pasta_de_atalhos):
+    caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
+    with (shared.app_dir / "sessions.jsonl").open("rb"):  # dá para ler, e não para trocar
+        assert restauracao.decidir(restaurado, caminho, novo, "mesclar") is True
+    assert sum(s["seconds"] for s in session_log.load()) == 42000
+    assert restaurado.incorporado == ["shortcuts_novo", 200], "a abertura seguinte acaba a troca"
+
+
+def test_mesclar_que_nao_grava_deixa_os_dois(store, make_game, pasta_de_atalhos, monkeypatch):
+    caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
+    monkeypatch.setattr(store, "gravar", lambda _jogo: False)
+    assert restauracao.decidir(restaurado, caminho, novo, "mesclar") is False
+    assert store.get("shortcuts_novo") is novo
+    assert restaurado.playtime == 36000 and len(session_log.load("shortcuts_novo")) == 1
+
+
+@pytest.mark.parametrize("do_restaurado, fica", [(False, b"do-novo"), (True, b"do-restaurado")])
+def test_mesclar_mantem_a_capa_escolhida_a_mao(store, make_game, pasta_de_atalhos, write_asset, do_restaurado, fica):
+    caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
+    novo.capa_manual, restaurado.capa_manual = True, do_restaurado
+    write_asset("covers", "gt.tiff", b"do-restaurado")
+    write_asset("covers", "shortcuts_novo.tiff", b"do-novo")
+    assert restauracao.decidir(restaurado, caminho, novo, "mesclar") is True
+    assert (shared.covers_dir / "gt.tiff").read_bytes() == fica
+    assert restaurado.capa_manual is True
+
+
+def _escolher_tudo(jogo, marca):
+    game_logo.save_manual_logo(jogo.game_id, jogo.name, _png(f"logo-{marca}"))
+    session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, _png(f"parede-{marca}"), session_wallpaper.Posicoes())
+    session_fita.salvar_cor(jogo.game_id, jogo.name, session_fita.Cor(10 if marca == "novo" else 200, 500, 800))
+
+
+def _png(nome):
+    from PIL import Image  # noqa: PLC0415
+
+    caminho = shared.app_dir / f"{nome}.png"
+    Image.new("RGBA", (40, 20), (200, 10, 10, 255) if "novo" in nome else (10, 200, 10, 255)).save(caminho)
+    return caminho
+
+
+@pytest.mark.parametrize("com_propria", [False, True])
+def test_mesclar_leva_logo_parede_e_cor_so_onde_falta(store, make_game, pasta_de_atalhos, com_propria):
+    caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
+    _escolher_tudo(novo, "novo")
+    if com_propria:
+        _escolher_tudo(restaurado, "restaurado")
+    logo = game_logo.cached_logo_path(restaurado if com_propria else novo).read_bytes()
+    parede = session_wallpaper.imagem_escolhida("gt" if com_propria else novo.game_id).read_bytes()
+    cor = session_fita.cor_escolhida("gt" if com_propria else novo.game_id)
+    assert restauracao.decidir(restaurado, caminho, novo, "mesclar") is True
+    assert game_logo.cached_logo_path(restaurado).read_bytes() == logo
+    assert session_wallpaper.imagem_escolhida("gt").read_bytes() == parede
+    assert session_fita.cor_escolhida("gt") == cor
+
+
+def test_mesclar_que_nao_copia_as_escolhas_deixa_os_dois(store, make_game, pasta_de_atalhos, monkeypatch):
+    caminho, restaurado, novo = _cenario_conflito(store, make_game, pasta_de_atalhos)
+    _escolher_tudo(novo, "novo")
+
+    monkeypatch.setattr(session_wallpaper, "salvar_escolha", lambda *_args: None)  # é como ela diz que não gravou
+    assert restauracao.decidir(restaurado, caminho, novo, "mesclar") is False
+    assert store.get(novo.game_id) is novo and restaurado.playtime == 36000

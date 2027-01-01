@@ -174,13 +174,11 @@ def test_pendentes_e_candidatos_em_texto_puro(modelo, store, make_game, monkeypa
 
     modelo.mostrarPendentes()
     modelo.escolherAtalho("t")
-    modelo.excluir("t")
 
     assert modelo.pendentes[0]["nome"] == "Tom & <b>Jerry</b>"
     assert modelo.escolha["nome"] == "Tom & <b>Jerry</b>"
     assert modelo.escolha["candidatos"][0]["titulo"] == "<Jogo> & 2"
     assert modelo.escolha["candidatos"][0]["subtitulo"] == "<Jogo> & 2.lnk"
-    assert aplicativo.confirmacoes[0]["titulo"] == "Excluir Tom & <b>Jerry</b>?"
 
 
 def test_usar_atalho_fora_da_lista_e_ignorado(modelo, aplicativo, store, make_game, monkeypatch, tmp_path):
@@ -188,7 +186,7 @@ def test_usar_atalho_fora_da_lista_e_ignorado(modelo, aplicativo, store, make_ga
     _jogo(store, make_game, "gt", "Gran Turismo 7")
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [tmp_path / "GT7.lnk"])
     decididos = []
-    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a))
+    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a) or True)
     modelo.escolherAtalho("gt")
 
     modelo.usarAtalho(str(tmp_path / "Outro.lnk"))
@@ -201,7 +199,7 @@ def test_usar_atalho_fora_da_lista_e_ignorado(modelo, aplicativo, store, make_ga
 
 def test_usar_atalho_sem_escolha_aberta_e_ignorado(modelo, aplicativo, monkeypatch, tmp_path):
     decididos = []
-    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a))
+    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a) or True)
     modelo.usarAtalho(str(tmp_path / "GT7.lnk"))
     assert decididos == []
     assert aplicativo.importacoes.pedidos == []
@@ -240,7 +238,7 @@ def test_conflito_textos_e_botoes(modelo, store, make_game, monkeypatch, tmp_pat
 def test_decisao_desconhecida_e_ignorada(modelo, aplicativo, store, make_game, monkeypatch, tmp_path):
     _com_conflito(modelo, store, make_game, monkeypatch, tmp_path)
     decididos = []
-    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a))
+    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a) or True)
 
     modelo.decidir("apagar_tudo")
     modelo.decidir("")
@@ -253,7 +251,7 @@ def test_decisao_desconhecida_e_ignorada(modelo, aplicativo, store, make_game, m
 def test_decisao_valida_decide_e_importa(modelo, aplicativo, store, make_game, monkeypatch, tmp_path):
     atalho = _com_conflito(modelo, store, make_game, monkeypatch, tmp_path)
     decididos = []
-    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a))
+    monkeypatch.setattr(restauracao, "decidir", lambda *a: decididos.append(a) or True)
 
     modelo.decidir("mesclar")
 
@@ -265,7 +263,7 @@ def test_decisao_valida_decide_e_importa(modelo, aplicativo, store, make_game, m
 
 def test_manter_este_pc_rele_sem_importar(modelo, aplicativo, store, make_game, monkeypatch, tmp_path):
     _com_conflito(modelo, store, make_game, monkeypatch, tmp_path)
-    monkeypatch.setattr(restauracao, "decidir", lambda *a: restauracao.remover("gt"))
+    monkeypatch.setattr(restauracao, "decidir", lambda *a: restauracao.remover("gt") or True)
 
     modelo.decidir("este_pc")
 
@@ -323,7 +321,7 @@ def test_escolher_atalho_trava_a_lista_enquanto_importa(modelo, aplicativo, stor
     atalho = tmp_path / "GT7.lnk"
     eventos = []
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: eventos.append("decidir"))
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: eventos.append("decidir") or True)
     aplicativo.importar = lambda **_kw: eventos.append(("importar", modelo.listaTravada))
     modelo.escolherAtalho("gt")
 
@@ -338,7 +336,7 @@ def test_janela_destrava_a_lista_ao_atualizar(modelo, aplicativo, store, make_ga
     restauracao.gravar(["gt"], 1)
     atalho = tmp_path / "GT7.lnk"
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: None)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: True)
     modelo.mostrarPendentes()
     modelo.escolherAtalho("gt")
     modelo.usarAtalho(str(atalho))
@@ -355,7 +353,7 @@ def test_importacao_que_termina_com_a_lista_fechada_nao_a_reabre(modelo, aplicat
     restauracao.gravar(["gt"], 1)
     atalho = tmp_path / "GT7.lnk"
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: None)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: True)
     modelo.mostrarPendentes()
     modelo.escolherAtalho("gt")
     modelo.usarAtalho(str(atalho))
@@ -375,7 +373,7 @@ def test_importacao_que_esvazia_a_lista_fechada_avisa_restauracao_concluida(
     restauracao.gravar(["gt"], 1)
     atalho = tmp_path / "GT7.lnk"
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: None)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: True)
     modelo.mostrarPendentes()
     modelo.escolherAtalho("gt")
     modelo.usarAtalho(str(atalho))
@@ -427,37 +425,36 @@ def test_importacao_com_pendencias_abre_a_janela_sem_avisar(modelo, aplicativo, 
     assert _avisos(aplicativo) == []
 
 
-def test_excluir_pede_confirmacao_com_o_nome(modelo, aplicativo, store, make_game):
-    _jogo(store, make_game, "a", "Tom & <b>Jerry</b>")
-    _jogo(store, make_game, "b", "Zelda")
+def test_remover_guarda_o_jogo_sem_perguntar(modelo, aplicativo, store, make_game, monkeypatch):
+    jogos = [_jogo(store, make_game, "a", "Tom & Jerry"), _jogo(store, make_game, "b", "Zelda")]
+    for jogo in jogos:
+        monkeypatch.setattr(jogo, "remove_game", jogo.marcar_removido, raising=False)
     restauracao.gravar(["a", "b"], 1)
     modelo.mostrarPendentes()
 
-    modelo.excluir("a")
+    modelo.remover("a")
 
-    (pedido,) = aplicativo.confirmacoes
-    assert pedido["titulo"] == "Excluir Tom & <b>Jerry</b>?"
-    assert pedido["corpo"] == "Tem certeza que deseja excluir este jogo? Esta ação é irreversível."
-    assert pedido["rotulo"] == "Excluir"
-    assert pedido["destrutivo"] is True
-    aplicativo.responder(0, False)
-    assert store.get("a") is not None
-    assert [p["id"] for p in modelo.pendentes] == ["a", "b"]
-
-    aplicativo.responder(0, True)
-    assert store.get("a") is None
-    assert [p["id"] for p in modelo.pendentes] == ["b"]
-
-
-def test_excluir_de_jogo_desconhecido_e_ignorado(modelo, aplicativo):
-    modelo.excluir("nao-existe")
     assert aplicativo.confirmacoes == []
+    assert store.get("a").removed is True
+    assert [p["id"] for p in modelo.pendentes] == ["b"]
+    assert restauracao.ids() == frozenset({"b"})
 
 
-def test_abertura_com_restauracao_pendente_continua(app_qt, aplicativo, schema):  # noqa: ARG001
+def test_escolha_que_nao_grava_avisa_e_nao_importa(modelo, aplicativo, store, make_game, monkeypatch, tmp_path):
+    _com_conflito(modelo, store, make_game, monkeypatch, tmp_path)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: False)
+
+    modelo.decidir("mesclar")
+
+    assert aplicativo.dialogos == [("Não foi possível salvar as alterações de Gran Turismo 7.", "")]
+    assert aplicativo.importacoes.pedidos == []
+
+
+def test_abertura_com_restauracao_pendente_continua(app_qt, aplicativo, schema, monkeypatch):  # noqa: ARG001
     """`_abrir` com restauração pendente chama o `continuar()`, e não a importação automática."""
     schema["auto-import"] = True
     restauracao.gravar(["a"], 1)
+    monkeypatch.setattr(app_modulo, "_retomar_a_carga", lambda: None)
     continuacao = SimpleNamespace(continuar=lambda: aplicativo.importacoes.observado.append("continuar"))
     aplicativo.importar = lambda **_kw: aplicativo.importacoes.observado.append("importar")
 
@@ -467,7 +464,8 @@ def test_abertura_com_restauracao_pendente_continua(app_qt, aplicativo, schema):
     assert aplicativo.importacoes.observado == ["continuar"]
 
 
-def test_abertura_sem_restauracao_importa_se_automatica(app_qt, aplicativo, schema):  # noqa: ARG001
+def test_abertura_sem_restauracao_importa_se_automatica(app_qt, aplicativo, schema, monkeypatch):  # noqa: ARG001
+    monkeypatch.setattr(app_modulo, "_retomar_a_carga", lambda: None)
     schema["auto-import"] = True
     continuacao = SimpleNamespace(continuar=lambda: aplicativo.importacoes.observado.append("continuar"))
     aplicativo.importar = lambda **kw: aplicativo.importacoes.observado.append(("importar", kw))
@@ -653,7 +651,7 @@ def test_janela_dos_pendentes_em_texto_puro_e_botoes(janela, store, make_game):
     assert nome.property("text") == "Tom & <b>Jerry</b>"
     assert j.achar("tempoDoPendente").property("text") == "2 horas"
     assert j.achar("botaoEscolherAtalho").property("text") == "Escolher atalho…"
-    assert j.achar("botaoExcluirPendente").property("text") == "Excluir"
+    assert j.achar("botaoRemoverPendente").property("text") == "Remover"
     assert j.achar("botaoLembrarDepois").property("text") == "Lembrar mais tarde"
     for objeto in (nome, recomendacao, j.achar("tempoDoPendente")):
         assert _puro(objeto)
@@ -690,10 +688,10 @@ def test_botoes_dos_pendentes_chamam_o_modelo(janela, store, make_game, monkeypa
     assert _esperar(lambda: not j.visivel("dialogoDaEscolhaDoAtalho"))
     assert j.achar("dialogoDosPendentes").property("enabled") is True
 
-    _clicar(j.achar("botaoExcluirPendente"))
-    confirmacao = j.achar("confirmacaoDoApp")
-    assert _esperar(lambda: confirmacao.property("visible") is True)
-    assert j.achar("tituloDoDialogo", confirmacao).property("text") == "Excluir Alan Wake?"
+    removidos = []
+    monkeypatch.setattr(store.get("a"), "remove_game", lambda: removidos.append("a"), raising=False)
+    _clicar(j.achar("botaoRemoverPendente"))
+    assert removidos == ["a"]
 
 
 def test_escolha_do_atalho_lista_candidatos_em_texto_puro(janela, store, make_game, monkeypatch, tmp_path):
@@ -720,7 +718,7 @@ def test_clicar_num_candidato_usa_o_atalho(janela, store, make_game, monkeypatch
     _jogo(store, make_game, "gt", "Gran Turismo 7")
     atalho = tmp_path / "GT7.lnk"
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: None)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: True)
     j = janela()
     j.restauracao.escolherAtalho("gt")
     assert _esperar(lambda: j.visivel("dialogoDaEscolhaDoAtalho"))
@@ -758,10 +756,10 @@ def test_tab_circula_dentro_dos_pendentes(janela, store, make_game):
     j.restauracao.mostrarPendentes()
     assert _esperar(lambda: j.visivel("dialogoDosPendentes"))
     dialogo = j.achar("dialogoDosPendentes")
-    nomes = ("fecharDoCabecalho", "botaoEscolherAtalho", "botaoExcluirPendente", "botaoLembrarDepois")
+    nomes = ("fecharDoCabecalho", "botaoEscolherAtalho", "botaoRemoverPendente", "botaoLembrarDepois")
     sequencia = [j.achar(n, dialogo) for n in nomes]
     assert _esperar(lambda: sequencia[-1].property("activeFocus") is True)  # o foco inicial
-    for esperado in sequencia:  # ... -> X -> Escolher -> Excluir -> Lembrar
+    for esperado in sequencia:  # ... -> X -> Escolher -> Remover -> Lembrar
         QTest.keyClick(j.janela, Qt.Key.Key_Tab)
         assert _esperar(lambda esperado=esperado: esperado.property("activeFocus") is True)
 
@@ -771,7 +769,7 @@ def test_lista_travada_enquanto_a_importacao_roda(janela, store, make_game, monk
     restauracao.gravar(["a"], 1)
     atalho = tmp_path / "AW.lnk"
     monkeypatch.setattr(restauracao, "candidatos", lambda _jogo: [atalho])
-    monkeypatch.setattr(restauracao, "decidir", lambda *_a: None)
+    monkeypatch.setattr(restauracao, "decidir", lambda *_a: True)
     j = janela()
     j.restauracao.mostrarPendentes()
     j.restauracao.escolherAtalho("a")

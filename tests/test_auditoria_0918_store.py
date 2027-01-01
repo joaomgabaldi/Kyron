@@ -145,28 +145,30 @@ def test_b7_sidecar_da_parede_nao_trunca_numa_queda(monkeypatch):
     sidecar = shared.wallpapers_dir / "jogo.json"
     sidecar.write_text('{"locked": true, "file": "jogo.png"}', encoding="utf-8")
 
-    def cai_no_meio(self, texto, **_kwargs):
-        with open(self, "w", encoding="utf-8") as arquivo:
-            arquivo.write(texto[:5])
+    falhas = []
+
+    def cai_no_meio(_descritor):
+        falhas.append(1)
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(Path, "write_text", cai_no_meio)
-    session_wallpaper._gravar_sidecar(
-        "jogo", "Jogo", "jogo.png", session_wallpaper.Posicoes(), True
-    )
+    monkeypatch.setattr("os.fsync", cai_no_meio)
+    with pytest.raises(OSError):
+        session_wallpaper._gravar_sidecar(
+            "jogo", "Jogo", "outra.png", session_wallpaper.Posicoes(), False
+        )
 
+    assert falhas
     assert json.loads(sidecar.read_text(encoding="utf-8"))["locked"] is True
     assert [item.name for item in shared.wallpapers_dir.iterdir()] == ["jogo.json"]
 
 
-def test_b7_pasta_que_nao_se_cria_so_loga(tmp_path, monkeypatch):
+def test_b7_pasta_que_nao_se_cria_avisa_quem_chamou(tmp_path, monkeypatch):
     bloqueio = tmp_path / "bloqueio"
     bloqueio.write_text("sou um arquivo", encoding="utf-8")
     monkeypatch.setattr(shared, "wallpapers_dir", bloqueio / "wallpapers")
 
-    session_wallpaper._gravar_sidecar(
-        "jogo", "Jogo", None, session_wallpaper.Posicoes(), True
-    )
+    with pytest.raises(OSError):
+        session_wallpaper.nao_trocar("jogo", "Jogo")
 
 
 # endregion
