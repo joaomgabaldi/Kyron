@@ -23,17 +23,17 @@ DISTRIBUICAO = {
     ],
     "controle": [
         "Usar controle Xbox", "Vibração",
-        "Abrir o Big Picture ao usar um controle", "Som ao trocar de capa",
+        "Abrir o Big Picture ao conectar um controle", "Som ao trocar de capa",
     ],
     "monitores": [
-        "Mover para outro monitor", "Monitor", "Identificar monitores",
+        "Mover o aplicativo para outro monitor ao iniciar um jogo", "Monitor", "Identificar monitores",
         "Trocar o papel de parede dos outros monitores", "Chave da API do wallhaven (opcional)",
     ],
     "iluminacao": [
         "Brilho máximo por dispositivo", "Calibrar as cores", "Configurar a iluminação inteligente", "Testar",
         "Mudar a cor da iluminação inteligente", "Brilho (%)", "Cor acompanha a tela do jogo", "Cor do app",
     ],
-    "importacao": ["Importar jogos automaticamente", "Remover jogos desinstalados", "Atalhos"],
+    "importacao": ["Importar jogos automaticamente", "Remover jogos desinstalados", "Jogos removidos", "Atalhos"],
     "metadados": [
         "Buscar metadados da Steam", "Buscar tempos do HowLongToBeat",
         "Atualizar metadados",
@@ -49,7 +49,7 @@ DISTRIBUICAO = {
     ],
     "contas": ["Conta Microsoft", "Conta Epic", "Conta EA", "Conta PlayStation"],
     "backup": [
-        "Exportar para arquivo", "Importar de arquivo",
+        "Exportar para arquivo", "Importar de arquivo", "Cópias da biblioteca",
         "Pasta dos saves", "Restaurar saves de todos os jogos",
     ],
     "aplicativo": ["Buscar atualizações", "Redefinir Kyron"],
@@ -139,18 +139,18 @@ def test_direcional_do_controle_anda_pela_lista_e_sai_para_as_linhas(app):  # no
 def test_contador_bate_com_as_linhas_e_acompanha_saves(app, monkeypatch):  # noqa: F811
     monkeypatch.setattr(backup_de_saves, "disponivel", lambda: False)
     _abrir(app)
-    assert app.achar("contadorDaSecao-importacao").property("text") == "3"
+    assert app.achar("contadorDaSecao-importacao").property("text") == "4"
     assert app.achar("contadorDaSecao-geral").property("text") == "8"
-    assert app.achar("contadorDaSecao-backup").property("text") == "2"
+    assert app.achar("contadorDaSecao-backup").property("text") == "3"
     # Sem reabrir: os saves aparecem e o contador do Backup sobe.
     monkeypatch.setattr(backup_de_saves, "disponivel", lambda: True)
     app.preferencias._backup.reler()  # noqa: SLF001
     app.preferencias._reler()  # noqa: SLF001
-    assert _esperar(lambda: app.achar("contadorDaSecao-backup").property("text") == "4")
+    assert _esperar(lambda: app.achar("contadorDaSecao-backup").property("text") == "5")
     monkeypatch.setattr(backup_de_saves, "disponivel", lambda: False)
     app.preferencias._backup.reler()  # noqa: SLF001
     app.preferencias._reler()  # noqa: SLF001
-    assert _esperar(lambda: app.achar("contadorDaSecao-backup").property("text") == "2")
+    assert _esperar(lambda: app.achar("contadorDaSecao-backup").property("text") == "3")
 
 
 def test_cartao_largo_tem_a_lista_de_210_e_os_contadores(app):  # noqa: F811
@@ -312,6 +312,20 @@ def test_resultado_no_fim_da_pagina_termina_com_a_linha_a_vista(app):  # noqa: F
 
     assert _esperar(a_vista)
     assert rolagem.property("contentY") > 0
+
+
+def test_resultado_unico_no_fim_de_uma_pagina_longa_fica_a_vista(app):  # noqa: F811
+    """Com poucos resultados, o conteúdo da busca é mais baixo que o da página aberta a seguir."""
+    app.janela.setHeight(420)
+    _abrir(app, "aplicativo")
+    _dialogo(app).setProperty("filtro", "Reproduzir capas animadas automaticamente")
+    assert _esperar(lambda: _visivel(app, "resultadosDaBuscaDasPreferencias"))
+    _clique(app, "resultadoDaBusca-0Botao")
+    rolagem, chave = app.achar("rolagemDasPreferencias"), app.achar("interruptor-cover-autoplayChave")
+    assert _esperar(lambda: chave.property("activeFocus") is True)
+    _esperar(limite=0.3)
+    y = chave.mapToItem(rolagem, QPointF(0, 0)).y()
+    assert 0 <= y and y + chave.height() <= rolagem.height()
 
 
 def test_abrir_numa_secao_abaixo_da_dobra_traz_o_item_a_vista(app):  # noqa: F811

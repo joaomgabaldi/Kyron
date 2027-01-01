@@ -57,7 +57,19 @@ Column {
         }
     }
     Text {
+        id: descricaoDoGrupo
         objectName: grupo.objectName + "Descricao"
+        // O Qt não leva o foco a um link dentro do texto: quem o recebe é a descrição inteira, que só tem esse link.
+        readonly property string endereco: grupo.descricaoRica ? (grupo.descricao.match(/href="([^"]+)"/) || ["", ""])[1] : ""
+        activeFocusOnTab: endereco !== ""
+        Keys.onPressed: event => {
+            if (endereco === "" || ![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return
+            grupo.linkAcionado(endereco)
+            event.accepted = true
+        }
+        Accessible.role: endereco !== "" ? Accessible.Link : Accessible.StaticText
+        Accessible.name: grupo.descricaoRica ? text.replace(/<[^>]*>/g, "") : text
+        Accessible.onPressAction: if (endereco !== "") grupo.linkAcionado(endereco)
         width: parent.width
         opacity: grupo.enabled ? 1 : Tema.opacidadeDesabilitado
         visible: text !== ""
@@ -69,6 +81,7 @@ Column {
         color: Tema.textoSecundario
         font { family: Tema.fonte; pixelSize: Tema.corpo }
         onLinkActivated: endereco => grupo.linkAcionado(endereco)
+        AnelDeFoco { ativo: descricaoDoGrupo.activeFocus; raio: 4 }
     }
     GrupoDeLinhas {
         id: caixa

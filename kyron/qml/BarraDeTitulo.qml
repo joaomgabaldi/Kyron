@@ -18,6 +18,11 @@ Rectangle {
     property bool comFechar: true
     default property alias inicio: areaDoInicio.data
     property alias fim: areaDoFim.data
+    // O que passa por baixo da barra transparente. É da barra: entra e sai com ela na troca de página.
+    property alias fundo: areaDoFundo.data
+    // Durante a troca a sombra muda com o resto da barra, sem esmaecer por conta própria.
+    property bool emTroca: false
+    property real sombraCoberta: 0
 
     readonly property int altura: 47
     readonly property int larguraDoBotao: 34
@@ -32,14 +37,18 @@ Rectangle {
         if (comFechar) agente.botaoDeSistema("fechar", fechar)
     }
 
+    Item {
+        id: areaDoFundo
+        anchors.fill: parent
+        clip: true
+    }
+
     Rectangle {
         objectName: "lateralDaBarra"
         width: Tema.larguraDaLateral(barra.width)
         height: parent.height
-        visible: opacity > 0
-        opacity: barra.comLateral ? 1 : 0
+        visible: barra.comLateral
         color: Tema.cartao
-        Behavior on opacity { enabled: Tema.animacoes; NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Tema.contorno }
     }
 
@@ -54,15 +63,11 @@ Rectangle {
             spacing: 6
         }
 
-        Text {
-            anchors { centerIn: parent; verticalCenterOffset: -1.5 }
+        TituloDaBarra {
             objectName: "tituloDaBarraTexto"
-            width: Math.min(implicitWidth, Math.max(0, parent.width - 2 * Math.max(areaDoInicio.width + 12, areaDoFim.width + sistema.width + 12)))
-            elide: Text.ElideRight
+            aEsquerda: areaDoInicio.width + 12
+            aDireita: areaDoFim.width + sistema.width + 12
             text: barra.titulo
-            textFormat: Text.PlainText
-            color: Tema.texto
-            font { family: Tema.fonte; pixelSize: Tema.corpo; weight: Tema.pesoForte }
         }
 
         Row {
@@ -76,51 +81,39 @@ Rectangle {
             id: sistema
             anchors { top: parent.top; right: parent.right; rightMargin: 6; bottom: parent.bottom }
             spacing: 3
-            Botao {
+            BotaoDaJanela {
                 id: minimizar
+                objectName: "minimizarDaBarra"
                 icone: "window-minimize"
+                rotulo: qsTr("Minimizar")
                 onClicked: barra.janela.showMinimized()
             }
-            Botao {
+            BotaoDaJanela {
                 id: maximizar
+                objectName: "maximizarDaBarra"
+                readonly property bool maximizada: barra.janela.visibility === Window.Maximized
                 visible: barra.comMaximizar
-                icone: barra.janela.visibility === Window.Maximized ? "window-restore" : "window-maximize"
-                onClicked: barra.janela.visibility === Window.Maximized ? barra.janela.showNormal() : barra.janela.showMaximized()
+                icone: maximizada ? "window-restore" : "window-maximize"
+                rotulo: maximizada ? qsTr("Restaurar") : qsTr("Maximizar")
+                onClicked: maximizada ? barra.janela.showNormal() : barra.janela.showMaximized()
             }
-            Botao {
+            BotaoDaJanela {
                 id: fechar
+                objectName: "fecharDaBarra"
                 visible: barra.comFechar
                 icone: "window-close"
+                rotulo: qsTr("Fechar")
                 onClicked: barra.janela.close()
             }
         }
     }
 
-    SombraDeRolagem { objectName: "sombraDaBarra"; ativa: barra.sombra }
+    SombraDeRolagem { objectName: "sombraDaBarra"; ativa: barra.sombra; imediata: barra.emTroca; anchors.rightMargin: barra.sombraCoberta }
 
-    component Botao: Item {
-        id: botao
-        property string icone
-        signal clicked()
+    // O item inteiro é o que o QWindowKit registra como botão do sistema. Fora do Tab, como os do Windows.
+    component BotaoDaJanela: BotaoRedondo {
         width: barra.larguraDoBotao
         height: barra.altura
-        Rectangle {
-            anchors { centerIn: parent; verticalCenterOffset: -0.5 }
-            width: 24
-            height: 24
-            radius: 12
-            color: area.pressed ? Tema.pressionado : area.containsMouse ? Tema.botaoSobre : Tema.botao
-            Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-            Icone {
-                anchors.centerIn: parent
-                nome: botao.icone
-            }
-        }
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: botao.clicked()
-        }
+        focusPolicy: Qt.NoFocus
     }
 }

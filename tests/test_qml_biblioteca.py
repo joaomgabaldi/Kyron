@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPointF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPoint, QPointF, Qt, QTimer, QUrl, Signal
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -38,7 +38,7 @@ from kyron.modelos.sobre import Sobre
 from kyron.modelos.zerados_manuais import SeletorDeZerados
 from kyron.modelos.tarefas import PainelDasTarefas
 from kyron.ponte import Ponte
-from tests.apoio_qml_biblioteca import QML, _App, _achar, _esperar, _jogos, _tres
+from tests.apoio_qml_biblioteca import QML, _App, _achar, _esperar, _jogos, _tres, ligar_animacoes
 
 QQuickStyle.setStyle("Basic")
 
@@ -326,6 +326,42 @@ def test_aviso_aparece_na_tela_e_desfaz(app_qt, monkeypatch):
     assert app.achar("botaoDoAviso").property("text") == "Desfazer"
     app.ponte.fila.clicar()
     assert jogo.removed is False
+    app.fechar()
+
+
+def test_aviso_que_entra_debaixo_do_mouse_parado_espera(app_qt):
+    app = _App(_tres())
+    fila, aviso = app.ponte.fila, app.achar("aviso")
+    fila.adicionar("Um aviso comprido o bastante para o mouse", segundos=5)
+    fila.adicionar("Outro aviso comprido o bastante para o mouse", segundos=0.5)
+    assert _esperar(lambda: aviso.property("opacity") == 1)
+    meio = aviso.mapToScene(QPointF(aviso.width() / 2, aviso.height() / 2)).toPoint()
+    QTest.mouseMove(app.janela, meio + QPoint(0, -200))
+    QTest.mouseMove(app.janela, meio)
+    _esperar()
+    fila.fechar()  # o X, com o mouse ainda ali
+    assert _esperar(lambda: fila.texto.startswith("Outro") and fila.visivel)
+    assert _esperar(lambda: not fila.visivel, 1.5) is False, "o mouse continua em cima"
+    QTest.mouseMove(app.janela, meio + QPoint(0, -200))
+    assert _esperar(lambda: not fila.visivel, 3)
+    app.fechar()
+
+
+def test_mouse_que_sai_com_o_aviso_ja_escondido_nao_prende_o_seguinte(app_qt):
+    app = _App(_tres())
+    fila, aviso = app.ponte.fila, app.achar("aviso")
+    fila.adicionar("Um aviso comprido o bastante para o mouse", segundos=5)
+    assert _esperar(lambda: aviso.property("opacity") == 1)
+    meio = aviso.mapToScene(QPointF(aviso.width() / 2, aviso.height() / 2)).toPoint()
+    QTest.mouseMove(app.janela, meio + QPoint(0, -200))
+    QTest.mouseMove(app.janela, meio)
+    _esperar()
+    fila.fechar()
+    assert _esperar(lambda: aviso.property("visible") is False)
+    QTest.mouseMove(app.janela, meio + QPoint(0, -200))
+    _esperar()
+    fila.adicionar("Outro aviso", segundos=0.3)
+    assert _esperar(lambda: not fila.visivel, 3)
     app.fechar()
 
 
@@ -965,7 +1001,7 @@ def test_busca_espera_150_ms_e_o_enter_aplica_na_hora(app_qt):
     app = _App(_tres())
     app.achar("pagina").setProperty("buscaAberta", True)
     campo = app.achar("campoDeBusca")
-    limpar = app.achar("limparBusca")
+    limpar = app.achar("campoDeBuscaLimpar")
     assert limpar.property("visible") is False
     campo.setProperty("text", "Beta")
     assert app.todos.busca == "" and limpar.property("visible") is True
@@ -1015,7 +1051,7 @@ def test_roda_do_mouse_anda_por_mola_ate_o_destino_e_nao_passa_dos_limites(app_q
     grade = app.achar("grade")
     _esperar()
     topo = grade.property("contentY")
-    mola = app.achar("rolagemPorMola")
+    mola = _achar(app.achar("grade"), "molaDaRoda")
     QMetaObject.invokeMethod(mola, "empurrar", Qt.ConnectionType.DirectConnection, Q_ARG("QVariant", 1))
     assert _esperar(lambda: not mola.property("correndo"), limite=5.0)
     assert abs(grade.property("contentY") - (topo + 120)) <= 0.5
@@ -1049,7 +1085,7 @@ def test_halo_segue_o_box_shadow_do_gtk(app_qt):
 
 
 def test_cartao_halo_carregando_e_botoes_da_main(app_qt):
-    """Halo só com atualização, capa some carregando, botões de 34 sem dica própria."""
+    """Halo só com atualização, capa some carregando, botões de 34 com dica e fora do Tab."""
     jogos = _tres()
     jogos[0].loading = 1
     jogos[1].track_updates = True
@@ -1066,7 +1102,8 @@ def test_cartao_halo_carregando_e_botoes_da_main(app_qt):
     assert _esperar(lambda: _achar(por_nome["Gama"], "botaoJogar") is not None)
     jogar = _achar(por_nome["Gama"], "botaoJogar")
     assert (jogar.width(), jogar.height()) == (34, 34) and jogar.property("dica") == "Iniciar"
-    assert _achar(jogar, "dica") is None  # os botões do cartão não têm dica
+    assert _achar(jogar, "dica").property("texto") == "Iniciar"
+    assert jogar.property("focusPolicy") == Qt.FocusPolicy.NoFocus  # o foco é da grade
     mais = _achar(por_nome["Gama"], "botaoMais")
     assert mais.x() == 200 - 34 - 6 and mais.y() == 6
     app.fechar()
@@ -1089,7 +1126,7 @@ def test_estado_vazio_e_aviso_de_soltar_da_main(app_qt):
 def test_botao_das_tarefas_da_main(app_qt):
     """Osd de 34, giro de 1,2 s e a dica."""
     app = _App(_tres())
-    assert app.achar("giroDasTarefas").property("duration") == 1200
+    assert app.achar("giroDoBotao").property("duration") == 1200
     circulo = app.achar("circuloDasTarefas")
     assert (circulo.width(), circulo.height()) == (34, 34)
     dica = _achar(circulo, "dica")
@@ -1111,18 +1148,18 @@ def test_a_linha_da_rolagem_e_uma_so_abaixo_da_busca_aberta(app_qt):
     app.fechar()
 
 
-def test_roda_real_do_mouse_aciona_a_mola_e_o_teclado_a_cancela(app_qt):
+def test_roda_real_do_mouse_aciona_a_mola_e_o_teclado_a_cancela(app_qt, monkeypatch, tmp_path):
     """Um evento de roda de verdade chega ao `WheelHandler`; mover a rolagem por fora (Tab, setas) para a mola."""
     from PySide6.QtCore import QCoreApplication, QPoint, QPointF  # noqa: PLC0415
     from PySide6.QtGui import QWheelEvent  # noqa: PLC0415
 
+    ligar_animacoes(monkeypatch, tmp_path)
     app = _App(_jogos(*[(n, f"Jogo {n:03}", {}) for n in range(1, 121)]))
     app.janela.show()
     grade = app.achar("grade")
     _esperar()
     topo = grade.property("contentY")
-    mola = app.achar("rolagemPorMola")
-    mola.setProperty("ativa", True)  # no harness `Tema.animacoes` é falso e a mola fica desligada
+    mola = _achar(app.achar("grade"), "molaDaRoda")
     # Uma roda descendo (angleDelta negativo): o `contentY` desce por mola até o destino de 120 px.
     pos = QPointF(400, 300)
     evento = QWheelEvent(pos, pos, QPoint(0, 0), QPoint(0, -120), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
@@ -1217,23 +1254,6 @@ def test_trocar_de_pagina_nao_fecha_o_popover(app_qt):
     app.fechar()
 
 
-def test_push_durante_a_saida_animada_nao_e_apagado(app_qt):
-    """Um `empurrar` com a saída em curso termina a saída na hora e a página nova fica (depth 1, estado dos detalhes)."""
-    from PySide6.QtCore import Q_ARG  # noqa: PLC0415
-
-    app = _App(_tres())
-    QMetaObject.invokeMethod(app.achar("botaoZerados"), "click", Qt.ConnectionType.DirectConnection)
-    assert _esperar(lambda: app.janela.property("paginaAtual") == "zerados")
-    app.janela.setProperty("_saindoDaPilha", True)  # o harness desliga as animações: simula a saída em curso
-    QMetaObject.invokeMethod(app.janela, "abrirDetalhes", Qt.ConnectionType.DirectConnection,
-                             Q_ARG("QVariant", "imported_1"))
-    assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
-    assert app.janela.property("_saindoDaPilha") is False
-    assert app.achar("pilha").property("depth") == 1
-    assert app.detalhes.jogoId == "imported_1"
-    app.fechar()
-
-
 def test_soltar_atalho_fica_desligado_com_a_confirmacao_da_pagina_do_jogo(app_qt):
     """O alvo de soltar segue `modalAberto` (que inclui as confirmações da página do jogo)."""
     from PySide6.QtCore import Q_ARG  # noqa: PLC0415
@@ -1243,7 +1263,7 @@ def test_soltar_atalho_fica_desligado_com_a_confirmacao_da_pagina_do_jogo(app_qt
                              Q_ARG("QVariant", "imported_1"))
     assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
     assert app.achar("alvoDeSoltar").property("enabled") is True
-    QMetaObject.invokeMethod(app.achar("dialogoExcluir"), "abrir", Qt.ConnectionType.DirectConnection)
+    QMetaObject.invokeMethod(app.achar("dialogoAtualizacao"), "abrir", Qt.ConnectionType.DirectConnection)
     assert _esperar(lambda: app.janela.property("modalAberto") is True)
     assert app.achar("alvoDeSoltar").property("enabled") is False
     app.fechar()

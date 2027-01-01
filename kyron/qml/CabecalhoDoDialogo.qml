@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 // O cabeçalho dos diálogos: 47 de altura, título centrado e o X circular; botões da página entram em `inicio` e `fim`.
@@ -31,20 +30,14 @@ Item {
         spacing: 6
     }
 
-    Text {
+    TituloDaBarra {
         id: textoDoTitulo
         objectName: "tituloDoCabecalho"
         visible: cabecalho.comTitulo
-        anchors { centerIn: parent; verticalCenterOffset: -1.5 }
-        width: Math.min(implicitWidth, Math.max(0, parent.width - 2 * Math.max(areaDoInicio.width + 12, areaDoFim.width + (botaoFechar.visible ? 41 : 6) + 6)))
-        elide: Text.ElideRight
+        aEsquerda: areaDoInicio.width + 12
+        aDireita: areaDoFim.width + (botaoFechar.visible ? 41 : 6) + 6
         text: cabecalho.titulo
-        textFormat: Text.PlainText
-        color: Tema.texto
-        font { family: Tema.fonte; pixelSize: Tema.corpo; weight: Tema.pesoForte }
-        Behavior on opacity { enabled: Tema.animacoes; NumberAnimation { duration: Tema.duracaoCurta } }
-        Accessible.role: Accessible.Heading
-        Accessible.name: text
+        Behavior on opacity { NumberAnimation { duration: Tema.duracaoCurta } }
     }
 
     Row {
@@ -53,36 +46,14 @@ Item {
         spacing: 6
     }
 
-    Control {
+    BotaoRedondo {
         id: botaoFechar
         objectName: "fecharDoCabecalho"
         visible: cabecalho.comFechar
         anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter; verticalCenterOffset: -0.5 }
-        width: 34
-        height: 34
-        focusPolicy: Qt.StrongFocus
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Fechar")
-        Accessible.onPressAction: cabecalho.fechar()
-        Keys.onReturnPressed: cabecalho.fechar()
-        Keys.onEnterPressed: cabecalho.fechar()
-        Keys.onSpacePressed: cabecalho.fechar()
-        Rectangle {
-            anchors.centerIn: parent
-            width: 24
-            height: 24
-            radius: 12
-            color: area.pressed ? Tema.pressionado : area.containsMouse ? Tema.botaoSobre : Tema.botao
-            Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-            Icone { anchors.centerIn: parent; nome: "window-close" }
-            AnelDeFoco { ativo: botaoFechar.visualFocus; raio: 12 }
-        }
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: cabecalho.fechar()
-        }
+        icone: "window-close"
+        rotulo: qsTr("Fechar")
+        onClicked: cabecalho.fechar()
     }
 
     SombraDeRolagem { ativa: cabecalho.sombra }

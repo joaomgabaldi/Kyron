@@ -85,13 +85,24 @@ QtObject {
     readonly property string fonteDeIcones: Qt.fontFamilies().includes("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
 
     // Transições: 200 ms cubic-bezier(0.25, 0.46, 0.45, 0.94). Use com `Easing.Bezier`, em `easing.bezierCurve`.
-    readonly property int duracaoCurta: 200
-    readonly property int duracaoMedia: 200
+    // Sem os efeitos de animação do Windows todas valem 0: quem anima usa uma destas, e não um número.
+    readonly property int duracaoRapida: animacoes ? 150 : 0
+    readonly property int duracaoCurta: animacoes ? 200 : 0
+    readonly property int duracaoMedia: animacoes ? 200 : 0
+    readonly property int duracaoDaPagina: animacoes ? 210 : 0  // a troca de página, com a barra de título
+    readonly property int duracaoLonga: animacoes ? 250 : 0
     readonly property var curva: [0.25, 0.46, 0.45, 0.94, 1, 1]
 
     // Os efeitos de animação do Windows; os testes rodam sem a animação de abrir e fechar diálogos, para o `visible` ser síncrono.
     readonly property bool animacoes: !Qt.application.arguments.includes("--sem-animacao-de-dialogo")
         && (typeof aplicativo === "undefined" || aplicativo === null || aplicativo.animacoesDoSistema !== false)
+
+    // A mola dos diálogos e das trocas do "Tempo de jogo" (massa 1, rigidez 500, amortecimento 0,62): de 0 a 1 em `t`
+    // segundos, passando um pouco de 1 e voltando.
+    function mola(t) {
+        const w0 = Math.sqrt(500), z = 0.62, wd = w0 * Math.sqrt(1 - z * z)
+        return 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + z * w0 / wd * Math.sin(wd * t))
+    }
 
     // Os anéis de uma lista de camadas, calculados uma vez por lista (cada cartão da grade pede os mesmos).
     readonly property var _aneisPorCamadas: ({})

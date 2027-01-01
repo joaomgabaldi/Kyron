@@ -5,7 +5,6 @@
 """O app Qt: `python -m kyron`."""
 
 import logging
-import os
 import subprocess
 import sys
 import threading
@@ -28,17 +27,16 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from kyron import assistente, shared
+from kyron import edicao as regra_da_edicao
 from kyron.aplicativo import Aplicativo
-from kyron.carga import carregar_jogos_do_disco
+from kyron.carga import carregar_jogos_do_disco, retomar
 from kyron.conquistas import icones
 from kyron.conquistas.ea import conta as ea_conta
 from kyron.conquistas.epic import conta as epic_conta
 from kyron.conquistas.varredura import VarreduraConquistas
 from kyron.conquistas.xbox import conta, login
 from kyron.janela.cortina_da_abertura import CortinaDaAbertura
-from kyron.logging import detalhado
 from kyron.logging.detalhado import instalar_filtro
-from kyron.logging.session_file_handler import SessionFileHandler
 from kyron.logging.setup import log_system_info, setup_logging
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.biblioteca import FiltroDaPagina, FiltrosDaBiblioteca, ModeloDaBiblioteca
@@ -48,6 +46,7 @@ from kyron.modelos.controle import ControleDaGrade
 from kyron.modelos.detalhes import DetalhesDoJogo
 from kyron.modelos.edicao import ModeloDaEdicao
 from kyron.modelos.historico import HistoricoDeSessoes
+from kyron.modelos.jogos_removidos import JogosRemovidos
 from kyron.modelos.novidades import Novidades
 from kyron.modelos.preferencias import Preferencias
 from kyron.modelos.provedor_de_icones import ProvedorDeIcones
@@ -58,7 +57,7 @@ from kyron.modelos.sessao import ModeloDaSessao
 from kyron.modelos.sobre import Sobre
 from kyron.modelos.zerados_manuais import SeletorDeZerados
 from kyron.modelos.tarefas import PainelDasTarefas
-from kyron.modelos.tempo_de_jogo import TempoDeJogo
+from kyron.modelos.tempo_de_jogo import TempoDeJogo, aviso_dos_dados
 from kyron.playstation import biblioteca as playstation_biblioteca
 from kyron.playstation import conta as playstation_conta
 from kyron.playstation import dados as playstation_dados
@@ -71,7 +70,7 @@ from kyron.store.managers import async_manager
 from kyron.store.managers.aplicacao_dos_inis_manager import AplicacaoDosInisManager
 from kyron.store.managers.emulador_manager import EmuladorManager
 from kyron.store.managers.exibicao_manager import ExibicaoManager
-from kyron.store.managers.file_manager import FileManager
+from kyron.store.managers.file_manager import CHAVE_DO_RECADO, FileManager
 from kyron.store.managers.hltb_manager import HLTBManager
 from kyron.store.managers.sgdb_manager import SgdbManager
 from kyron.store.managers.steam_api_manager import SteamAPIManager
@@ -79,9 +78,12 @@ from kyron.store.store import Store
 from kyron.utils import (
     backup,
     copias_animadas,
+    copias_da_importacao,
+    limpeza_de_cache,
     miniaturas,
     redefinir,
     restauracao,
+    save_cover,
     session_fita,
     session_wallpaper,
     single_instance,
@@ -98,24 +100,13 @@ from kyron.utils.updates_checker import UpdatesChecker
 from kyron.utils.window_geometry import GeometriaDaJanela
 
 _RAIZ = Path(__file__).resolve().parent
+_ESPERA_DA_RETOMADA_MS = 5000
 _ICONE = _RAIZ.parent / "data" / "icons" / "hicolor" / "scalable" / "apps" / f"{shared.APP_ID}.svg"
 
 
 def _configurar_log() -> None:
     """O log completo: arquivo, console, ganchos de exceção, avisos do Qt e quedas nativas."""
-    try:
-        setup_logging()
-    except ValueError:
-        # dictConfig embrulha falhas dos handlers em ValueError (rotação que não sobreviveu a uma queda, log preso por outro
-        # processo). Sem log NENHUM é o pior resultado e o app instalado não tem console: usa um arquivo só desta sessão.
-        try:
-            reserva = SessionFileHandler(
-                shared.log_dir / f"cartridges-{os.getpid()}.log", backup_count=0, sem_limite=detalhado.ativo()
-            )
-            logging.basicConfig(level=logging.DEBUG, handlers=[reserva])
-        except OSError:
-            logging.basicConfig(level=logging.DEBUG)
-        logging.exception("Não foi possível configurar o log em arquivo")
+    setup_logging()
     log_system_info()
 
 
@@ -133,6 +124,11 @@ def _limpar_e_ativar_copias(modelo: ModeloDaBiblioteca) -> None:
     def limpar() -> None:
         copias_animadas.limpar(ids)
         miniaturas.limpar(ids)
+        try:
+            save_cover.limpar_provisorias()
+            limpeza_de_cache.podar_imagens(ids)
+        except Exception:  # noqa: BLE001  (sem o `ativar_copias`, nenhuma capa animada tocaria)
+            logging.getLogger(__name__).exception("Falha ao limpar os caches de imagens")
         na_thread_principal(modelo.ativar_copias)
 
     threading.Thread(target=limpar, daemon=True).start()
@@ -234,18 +230,23 @@ def _fechar(abertura: _Abertura) -> None:
         _de(a.geometria, "gravar"),
         _de(a.big_picture, "encerrar"),
         _de(a.controle, "encerrar"),
-        # As Preferências com um modal aberto fecham antes de a sessão devolver as fitas (a prévia que sai não as acende de novo) e antes do login pendente.
+        # As Preferências com um modal aberto e o editor fecham antes de a sessão devolver as fitas (a prévia que sai não as acende de novo) e antes do login pendente.
         _de(a.preferencias, "fechar"),
+        _de(a.edicao, "cancelar"),
         _de(a.sessao, "devolver"),
         login.cancelar_pendente,
-        ea_conta.gravar_pendente,  # o `remid` novo da EA que não coube no disco: última tentativa
-        playstation_conta.gravar_pendente,  # idem, a chave de renovação nova da PSN
+        # A chave de renovação nova que não coube no disco: última tentativa.
+        conta.gravar_pendente,
+        epic_conta.gravar_pendente,
+        ea_conta.gravar_pendente,
+        playstation_conta.gravar_pendente,
         _de(a.novidades, "parar"),  # antes do `stop` do verificador: nenhum resultado do feed chega a uma tela que fecha
         _de(a.verificador, "stop"),
         _de(a.varredura_hltb, "stop"),
         _de(a.varredura_tamanho, "stop"),
+        regra_da_edicao.encerrar,  # antes de parar as varreduras e da fila das gravações: ainda grava os jogos e pode pedir uma leitura
         _parar_varredura_de_conquistas,
-        _de(a.edicao, "cancelar"),
+        playstation_versoes.encerrar,  # antes da fila das gravações: uma mescla pendente ainda grava os jogos
         async_manager.encerrar,
         copias_animadas.encerrar,
         icones.encerrar,
@@ -270,6 +271,36 @@ def _avisos_da_abertura(aplicativo: Any, restauracao_falhou: bool) -> None:
             [],
             lambda: None,
         )
+    if backup.caminhos_de_rede_ignorados:
+        aplicativo.pedir_dialogo(
+            _("Backup restaurado sem os caminhos de rede"),
+            _(
+                "Por segurança, os caminhos de atalhos em pastas de rede não foram restaurados. Se necessário, selecione "
+                "novamente a pasta de atalhos em Preferências > Importação."
+            ),
+            [],
+            lambda: None,
+        )
+    if copias_da_importacao.falhou:
+        aplicativo.pedir_dialogo(
+            _("Não foi possível restaurar"), _("Não foi possível restaurar a cópia. Tente novamente."), [], lambda: None
+        )
+    if nao_salvas := shared.state_schema.get_string(CHAVE_DO_RECADO):
+        shared.state_schema.reset(CHAVE_DO_RECADO)
+        aplicativo.pedir_dialogo(_("Alterações não salvas"), nao_salvas, [], lambda: None)
+    if estragados := getattr(shared.store, "estragados", 0):
+        aplicativo.pedir_dialogo(
+            _("Não foi possível ler alguns jogos"),
+            ngettext(
+                "Os dados de {} jogo estão danificados e não foram carregados. O arquivo foi preservado em {}.",
+                "Os dados de {} jogos estão danificados e não foram carregados. Os arquivos foram preservados em {}.",
+                estragados,
+            ).format(estragados, shared.games_dir),
+            [],
+            lambda: None,
+        )
+    if playstation_dados.situacao() == "danificado":  # as mesclagens se perderam, e a página do Tempo de jogo pode nem ser aberta
+        aplicativo.pedir_dialogo(_("Tempo de jogo do PlayStation"), aviso_dos_dados(), [], lambda: None)
     if redefinir.falha is not None:
         aplicativo.pedir_dialogo(
             _("Não foi possível redefinir"),
@@ -285,6 +316,13 @@ def _importar_na_abertura(aplicativo: Any, continuacao: Any) -> None:
         QTimer.singleShot(0, continuacao.continuar)
     elif shared.schema.get_boolean("auto-import"):
         QTimer.singleShot(0, lambda: aplicativo.importar(silenciosa=True))
+    # Sem importação (automática desligada, pasta de atalhos fora), ninguém mais tentaria o que a carga não pôde ler.
+    QTimer.singleShot(_ESPERA_DA_RETOMADA_MS, _retomar_a_carga)
+
+
+def _retomar_a_carga() -> None:
+    if (store := shared.store) is not None and (store.nao_lidos or any(jogo.incorporado for jogo in store)):
+        async_manager.rodar_na_rede(retomar, store)
 
 
 def _seguir_animacoes(aplicativo: Aplicativo, big_picture: BigPicture) -> None:
@@ -347,7 +385,7 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
     # Aqui mesmo: é o arquivo pequeno que o `talvez` logo abaixo também lê, e só os títulos novos custam algo. Quem ficou sem os dados da Steam na última vez volta à fila.
     playstation_biblioteca.importar(playstation_dados.titulos())
     playstation_versoes.recalcular()
-    playstation_sincronizacao.ao_terminar(playstation_versoes.recalcular)
+    playstation_sincronizacao.ao_terminar(playstation_versoes.reler)
     # Em thread de trabalho, no máximo uma vez por hora: a abertura não espera a PSN.
     playstation_sincronizacao.talvez()
 
@@ -357,12 +395,13 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
     qwk.registrar(motor)
     abertura.aplicativo = aplicativo = Aplicativo(avisos)
     abertura.controle = controle = ControleDaGrade()
-    detalhes = DetalhesDoJogo(shared.store, avisos=avisos)
+    detalhes = DetalhesDoJogo(shared.store)
     abertura.edicao = edicao = ModeloDaEdicao(aplicativo)
     historico = HistoricoDeSessoes(shared.store)
     tempo_de_jogo = TempoDeJogo(shared.store)
     saves = SavesDoJogo(aplicativo)
     abertura.continuacao = continuacao = ContinuacaoDaRestauracao(aplicativo)
+    jogos_removidos = JogosRemovidos(aplicativo, continuacao)
     abertura.painel = painel_das_tarefas = PainelDasTarefas()
     abertura.atualizador = atualizador = AppUpdater()
     abertura.novidades = novidades = Novidades(avisos, NewsChecker())
@@ -398,13 +437,13 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
         ("saves", saves), ("conquistasDoJogo", conquistas), ("preferencias", preferencias),
         ("painelDasTarefas", painel_das_tarefas),
         ("restauracao", continuacao), ("atualizador", atualizador), ("novidades", novidades), ("sobre", sobre),
-        ("zeradosManuais", zerados_manuais), ("geometria", geometria), ("caixaDaAnotacao", caixa_da_anotacao),
+        ("zeradosManuais", zerados_manuais), ("jogosRemovidos", jogos_removidos), ("geometria", geometria), ("caixaDaAnotacao", caixa_da_anotacao),
         ("cortinaDaAbertura", cortina_da_abertura),
     ):  # fmt: skip
         contexto.setContextProperty(nome, valor)
     abertura.mantidos = (
         modelo, filtros, pagina_biblioteca, pagina_zerados, ponte, controle, detalhes, avisos, historico, saves, sobre, zerados_manuais,
-        caixa_da_anotacao, cortina_da_abertura, tempo_de_jogo,
+        caixa_da_anotacao, cortina_da_abertura, tempo_de_jogo, jogos_removidos,
     )  # fmt: skip
     # Um app morto no meio da sessão (ou a máquina desligada) não devolveu o papel de parede: desfaz agora.
     session_wallpaper.restaurar_orfaos()
@@ -425,7 +464,7 @@ def _abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> int | None
     shared.aplicativo = aplicativo
     aplicativo.verificador_de_atualizacoes = verificador
     _comecar_varreduras(aplicativo, verificador, novidades, varredura_hltb, varredura_tamanho)
-    # Depois da janela e antes dos avisos da abertura. A pergunta da versão nova fica fora da fila de pedidos: com um diálogo aberto, espera escondida (`DialogoDaAtualizacao.outroAberto`).
+    # Depois da janela e antes dos avisos da abertura. A pergunta da versão nova fica fora da fila de pedidos: com um diálogo aberto, espera escondida.
     atualizador.start()
     _importar_na_abertura(aplicativo, continuacao)
     varredura_dos_inis.ligar_ao_app()
@@ -483,22 +522,33 @@ def _fechar_quando_a_principal_aparecer(abertura: _Abertura, motor: QQmlApplicat
 
 def _restaurar_e_abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -> None:
     """Aplica o backup agendado numa thread, com a janela da restauração na tela; a abertura continua
-    na principal quando ele termina. Volta na hora.
+    na principal quando ele termina. Com os dados de uma restauração interrompida ainda fora do lugar, a janela avisa e a
+    biblioteca não abre: aberta, ela gravaria por cima do que falta voltar. Volta na hora.
 
     Os fechamentos não prendem objeto Qt: o motor mora na ``abertura`` e o resto vai por referência fraca;
     a thread de trabalho nunca solta a última referência a um QObject.
     """
     abertura.restauracao = _janela_da_restauracao()
-    restaurando_fraco = weakref.ref(abertura.restauracao.rootContext().contextProperty("restaurando"))
+    restaurando = abertura.restauracao.rootContext().contextProperty("restaurando")
+    restaurando_fraco = weakref.ref(restaurando)
     app_fraco = weakref.ref(app)
+    presa = False
 
     def terminou(resultado: bool | None) -> None:
+        nonlocal presa
+        if backup.biblioteca_fora_do_lugar:
+            presa = True
+            if (restaurando := restaurando_fraco()) is not None:
+                restaurando.prender()
+            return
+        # Os dados voltaram, e não há mais o que restaurar: a pessoa fica sabendo.
+        falhou = resultado is False or (presa and resultado is None)
         codigo = None
         try:
             # A principal nasce antes de a da restauração sair: o app sem nenhuma janela, nem por um instante, sairia.
             codigo = _abrir(app_fraco(), argv, abertura)
             if codigo is None:
-                _avisos_da_abertura(abertura.aplicativo, resultado is False)
+                _avisos_da_abertura(abertura.aplicativo, falhou)
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).exception("Falha ao abrir o app depois da restauração do backup")
             codigo = 1
@@ -520,8 +570,12 @@ def _restaurar_e_abrir(app: AplicacaoQt, argv: list[str], abertura: _Abertura) -
             resultado = False
         na_thread_principal(terminou, resultado)
 
-    # Não daemon: o app que sai no meio (o Windows desligando) espera a troca das pastas terminar.
-    threading.Thread(target=restaurar, name="restauracao-do-backup").start()
+    def comecar() -> None:
+        # Não daemon: o app que sai no meio (o Windows desligando) espera a troca das pastas terminar.
+        threading.Thread(target=restaurar, name="restauracao-do-backup").start()
+
+    restaurando.tentar.connect(comecar)
+    comecar()
 
 
 def _mostrar_assistente(app: AplicacaoQt, argv: list[str], abertura: _Abertura, restauracao_falhou: bool = False) -> bool:
@@ -629,14 +683,21 @@ def main(argv: list[str]) -> int:
     if backup.ha_pendente():
         _restaurar_e_abrir(app, argv, abertura)
     else:
-        # Sem backup agendado, só a recuperação de uma troca interrompida, que apenas renomeia pastas.
+        # Sem backup agendado, só a recuperação de uma troca interrompida, que apenas renomeia pastas, e a volta a uma cópia da biblioteca, que é pequena.
         restauracao_falhou = backup.aplicar_pendente() is False
-        if not _mostrar_assistente(app, argv, abertura, restauracao_falhou):
-            codigo = _abrir(app, argv, abertura)
-            if codigo is not None:
-                abertura.ajustes.desligar()  # sem `exec()` não vem o `aboutToQuit`, e o Qt ficaria com o ponteiro do filtro morto
-                return codigo
-            _avisos_da_abertura(abertura.aplicativo, restauracao_falhou)
+        if backup.biblioteca_fora_do_lugar:
+            _restaurar_e_abrir(app, argv, abertura)
+        elif not _mostrar_assistente(app, argv, abertura, restauracao_falhou):
+            try:
+                codigo = _abrir(app, argv, abertura)
+                if codigo is not None:
+                    abertura.ajustes.desligar()  # sem `exec()` não vem o `aboutToQuit`, e o Qt ficaria com o ponteiro do filtro morto
+                    return codigo
+                _avisos_da_abertura(abertura.aplicativo, restauracao_falhou)
+            except BaseException:
+                # Também sem `aboutToQuit`: as luzes já acesas voltam ao que eram, e as gravações na fila terminam.
+                _fechar(abertura)
+                raise
     codigo = app.exec()
     # O gancho do log sai antes da destruição do app e do interpretador: um aviso tardio do Qt vai ao stderr.
     qInstallMessageHandler(None)

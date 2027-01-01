@@ -13,14 +13,17 @@ Principal {
     readonly property bool sobreAberto: servicoDoSobre !== null && servicoDoSobre.aberto
     readonly property QtObject servicoDeZerados: typeof zeradosManuais === "undefined" ? null : zeradosManuais
     readonly property bool zeradosAberto: servicoDeZerados !== null && servicoDeZerados.aberto
+    readonly property QtObject servicoDosRemovidos: typeof jogosRemovidos === "undefined" ? null : jogosRemovidos
+    readonly property bool removidosAberto: servicoDosRemovidos !== null && servicoDosRemovidos.aberto
     // Sem cortina (os arneses de teste) os diálogos grandes nascem com a janela, como sempre.
     readonly property bool comCortina: typeof cortinaDaAbertura !== "undefined"
     readonly property bool aberturaTerminou: !comCortina || cortinaDaAbertura.revelada
     readonly property QtObject servicoDeNovidades: typeof novidades === "undefined" ? null : novidades
-    readonly property string paginaAtual: pilha.depth === 0 ? "todos"
-        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDoJogo" ? "jogo"
-        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDasNovidades" ? "novidades"
-        : (pilha.currentItem && pilha.currentItem.objectName === "paginaDoTempoDeJogo" ? "tempoDeJogo" : "zerados")))
+    // A página em que se está. Na volta, já é a de destino: a que sai continua na pilha só até o fim do deslize.
+    readonly property Item paginaDaVez: _destino ? _destino : pilha.depth === 0 ? todos : pilha.currentItem
+    readonly property string paginaAtual: ({
+        paginaDoJogo: "jogo", paginaDasNovidades: "novidades", paginaDoTempoDeJogo: "tempoDeJogo", paginaDeZerados: "zerados"
+    })[paginaDaVez ? paginaDaVez.objectName : ""] || "todos"
 
     // Quem estava no diálogo de edição volta a ele; sem ele criado, o foco vai à grade.
     function devolverFocoDaEdicao() {
@@ -31,91 +34,122 @@ Principal {
     function abrirDetalhes(jogoId) { abrirDetalhesDe(jogoId, false) }
     function abrirDetalhesDe(jogoId, anotar) {
         if (paginaAtual === "jogo") return
+        // Antes de mostrar o jogo novo: o fim da saída esquece o que estava na página.
+        if (_destino) _terminarTroca()
         if (detalhes.mostrarNaVista(jogoId, filtros.vista)) empurrar(paginaDoJogo, { anotarAoEntrar: anotar })
     }
     function voltarPeloTeclado() {
         // Subir um nível dentro do "Tempo de jogo" não sai da página: a biblioteca não é marcada.
-        if (paginaAtual === "tempoDeJogo" && pilha.currentItem.voltarUmNivel()) return
-        const abaixo = pilha.depth > 1 ? pilha.get(pilha.depth - 2) : todos
-        if (abaixo && abaixo.marcarTeclado) abaixo.marcarTeclado()
+        if (paginaAtual === "tempoDeJogo" && paginaDaVez.voltarUmNivel()) return
+        const abaixo = _paginaAbaixo()
+        if (abaixo.marcarTeclado) abaixo.marcarTeclado()
         voltar()
     }
     function voltar() {
         // No "Tempo de jogo", voltar sobe um nível do detalhamento antes de sair da página.
-        if (paginaAtual === "tempoDeJogo" && pilha.currentItem.voltarUmNivel()) return
-        _empurrando = false
-        if (pilha.depth > 1) {
-            if (paginaAtual === "jogo") detalhes.esquecer()
-            pilha.pop()
-        }
-        else if (paginaAtual !== "todos") sairDaPilha()
+        if (paginaAtual === "tempoDeJogo" && paginaDaVez.voltarUmNivel()) return
+        if (paginaAtual !== "todos") _voltarPara(_paginaAbaixo())
     }
 
-    // O `StackView` não anima o primeiro `push` numa pilha vazia nem o `clear` que a esvazia: o deslize e a sombra dessas
-    // passagens são à mão.
-    property bool _saindoDaPilha: false
-    property bool _esquecerAoSair: false
-    function _terminarSaida() {
-        deslizeDaPagina.stop()
-        avancoDaPilha.stop()
-        pilha.avanco = 0
-        _saindoDaPilha = false
-        if (_esquecerAoSair) { _esquecerAoSair = false; detalhes.esquecer() }
-        pilha.clear(StackView.Immediate)
+    // A troca de página é uma só, para toda página e todo caminho. As transições do `StackView` ficam de fora: ele não anima o
+    // primeiro `push` nem o `clear`, e o `x` dos `XAnimator` não se lê no meio do caminho. Aqui um `avanco` só (0: a página de
+    // cima fora da janela; 1: no lugar) move a página de cima, a de baixo, a barra e a sombra. Na volta, a página só deixa a
+    // pilha no fim.
+    property Item _cima: null      // a que entra ou sai
+    property Item _deBaixo: null   // a da pilha que aparece embaixo; a biblioteca não conta: fica parada sob a pilha
+    property Item _destino: null   // na volta, a página a que se vai
+
+    function _paginaAbaixo() {
+        let i = pilha.depth - 1
+        while (i >= 0 && pilha.get(i) !== paginaDaVez) --i
+        while (--i >= 0) if (pilha.get(i).descartada !== true) return pilha.get(i)
+        return todos
+    }
+    // Os modelos são um só por página: a página coberta cujo modelo passou a outra (ou se esvaziou) não mostraria mais o que
+    // era, e a volta passa por cima dela.
+    function _descartar(nome) {
+        for (let i = 0; i < pilha.depth; ++i) if (pilha.get(i).objectName === nome) pilha.get(i).descartada = true
     }
     function empurrar(componente, propriedades) {
-        // Um push durante a saída animada termina a saída na hora, senão o `onFinished` apagaria a página nova.
-        if (_saindoDaPilha) _terminarSaida()
-        _empurrando = true
-        const vazia = pilha.depth === 0
-        pilha.push(componente, propriedades || {})
-        if (vazia && Tema.animacoes && pilha.currentItem) {
-            deslizeDaPagina.target = pilha.currentItem
-            deslizeDaPagina.from = pilha.width
-            deslizeDaPagina.to = 0
-            avancoDaPilha.from = 0
-            avancoDaPilha.to = 1
-            deslizeDaPagina.restart()
-            avancoDaPilha.restart()
-        }
+        _terminarTroca()
+        const antes = pilha.currentItem
+        guardarABarra()
+        entrando = true
+        emTroca = true
+        _cima = pilha.push(componente, propriedades || {}, StackView.Immediate)
+        _deBaixo = antes
+        if (antes) antes.visible = true
+        _deslizar(0, 1)
     }
-    // Tira a página e as que estão sobre ela, sem animação.
-    function tirarDaPilha(nome) {
-        for (let i = 0; i < pilha.depth; ++i) {
-            if (pilha.get(i).objectName !== nome) continue
-            detalhes.esquecer()
-            if (i > 0) pilha.pop(pilha.get(i - 1), StackView.Immediate)
-            else _terminarSaida()
-            return
-        }
+    // `pagina`: uma da pilha ou a biblioteca. No meio de uma entrada, volta de onde a página está; no meio de outra volta, a
+    // página a que se ia passa a sair, também de onde está.
+    function _voltarPara(pagina) {
+        const cima = paginaDaVez
+        if (pagina === cima) return
+        for (const p of [_cima, _deBaixo]) if (p && p !== cima && p !== pagina) p.visible = false
+        guardarABarra()
+        entrando = false
+        emTroca = true
+        _cima = cima
+        _deBaixo = pagina === todos ? null : pagina
+        if (_deBaixo) _deBaixo.visible = true
+        _destino = pagina
+        // O foco sai já da página que se deixa: uma tecla durante o deslize não pode acionar nada nela.
+        if (_deBaixo && !modalAberto) _deBaixo.forceActiveFocus()
+        _deslizar(1 - cima.x / Math.max(1, pilha.width), 0)
     }
-    function sairDaPilha() {
-        _empurrando = false
-        const jogo = paginaAtual === "jogo"
-        if (!Tema.animacoes || pilha.depth !== 1 || !pilha.currentItem) {
-            if (jogo) detalhes.esquecer()
-            pilha.clear(StackView.PopTransition)
-            return
-        }
-        if (_saindoDaPilha) return
-        _saindoDaPilha = true
-        _esquecerAoSair = jogo
-        deslizeDaPagina.target = pilha.currentItem
-        deslizeDaPagina.from = pilha.currentItem.x
-        deslizeDaPagina.to = pilha.width
-        avancoDaPilha.from = pilha.avanco
-        avancoDaPilha.to = 0
-        deslizeDaPagina.restart()
-        avancoDaPilha.restart()
+    function _deslizar(de, para) {
+        deslize.stop()
+        avancoDaTroca = de
+        _andar()
+        if (!Tema.animacoes) { _terminarTroca(); return }
+        deslize.from = de
+        deslize.to = para
+        deslize.start()
     }
+    function _andar() {
+        if (!emTroca || !_cima) return
+        bordaDaPagina = Math.round(pilha.width * (1 - avancoDaTroca))
+        recuoDaPagina = _deBaixo ? Math.round(-pilha.width / 4 * avancoDaTroca) : 0
+        _cima.x = bordaDaPagina
+        if (_deBaixo) _deBaixo.x = recuoDaPagina
+    }
+    function _terminarTroca() {
+        deslize.stop()
+        if (!emTroca) return
+        const destino = _destino
+        if (_cima) _cima.x = 0
+        if (_deBaixo) {
+            _deBaixo.x = 0
+            _deBaixo.visible = _deBaixo === destino
+        }
+        if (destino) {
+            // Quem estava na página que sai (um diálogo dela que devolveu o foco) não o deixa perdido.
+            const foco = activeFocusItem
+            const focoPerdido = destino === todos && (!foco || foco === contentItem || descende(foco, pilha))
+            let sai = pilha.depth - 1
+            for (; sai >= 0 && pilha.get(sai) !== destino; --sai)
+                if (pilha.get(sai).objectName === "paginaDoJogo" && destino.objectName !== "paginaDoJogo") detalhes.esquecer()
+            if (destino === todos) pilha.clear(StackView.Immediate)
+            else pilha.pop(destino, StackView.Immediate)
+            _destino = null
+            if (focoPerdido && !modalAberto) todos.focarGrade()
+        }
+        _cima = null
+        _deBaixo = null
+        emTroca = false
+        entrando = false
+    }
+    onAvancoDaTrocaChanged: _andar()
     NumberAnimation {
-        id: deslizeDaPagina
-        property: "x"
-        duration: 210
+        id: deslize
+        objectName: "deslizeDaPagina"
+        target: janela
+        property: "avancoDaTroca"
+        duration: Tema.duracaoDaPagina
         easing.type: Easing.OutCubic
-        onFinished: if (janela._saindoDaPilha) janela._terminarSaida()
+        onFinished: janela._terminarTroca()
     }
-    NumberAnimation { id: avancoDaPilha; target: pilha; property: "avanco"; duration: 210; easing.type: Easing.OutCubic }
 
     // O menu da barra abre abaixo dos 47 px dela, fora da área de arrasto do QWindowKit.
     function baseDaBarra(botao) { return botao.height + (alturaDaBarra - botao.height) / 2 }
@@ -132,15 +166,9 @@ Principal {
     sombraDaBarra: !!paginaDoControle && paginaDoControle.rolado === true
     barraTransparente: paginaAtual === "jogo"
     lateralNaBarra: paginaAtual === "tempoDeJogo"
-    // O `XAnimator` da página não atualiza o `x` no meio do caminho: o `avanco` da pilha acompanha o deslize.
-    readonly property real deslocamentoDoFundo: avancoDaPilha.running || pilha.busy ? Math.round(pilha.width * (1 - pilha.avanco)) : 0
-    property bool _empurrando: false
-    readonly property bool _barraCongelada: _empurrando && deslocamentoDoFundo > 0
-    deslocamentoDaBarra: _barraCongelada ? deslocamentoDoFundo : 0
     fundoDaBarra: [
-        Rectangle { x: janela.deslocamentoDoFundo; width: parent.width; height: parent.height; visible: janela.barraTransparente; color: "black" },
+        Rectangle { width: parent.width; height: parent.height; visible: janela.barraTransparente; color: "black" },
         Image {
-            x: janela.deslocamentoDoFundo
             width: parent.width
             height: janela.height
             visible: janela.barraTransparente && detalhes.fundo !== ""
@@ -179,7 +207,9 @@ Principal {
             visible: janela.paginaAtual === "todos"
             icone: "list-add"
             dica: qsTr("Adicionar jogo")
-            onClicked: menuDeAdicionar.opened ? menuDeAdicionar.close() : menuDeAdicionar.open()
+            // O "+" toma o lugar da seta: o segundo clique de um clique duplo em Voltar cai aqui.
+            onClicked: if (Date.now() - botaoVoltar.clicadoEm > Application.styleHints.mouseDoubleClickInterval)
+                menuDeAdicionar.opened ? menuDeAdicionar.close() : menuDeAdicionar.open()
             menuAberto: menuDeAdicionar.opened
             MenuDoTema {
                 id: menuDeAdicionar
@@ -198,6 +228,9 @@ Principal {
             visible: janela.paginaAtual !== "todos"
             icone: "go-previous"
             dica: qsTr("Voltar")
+            // Só o mouse: no teclado e no controle não há clique duplo.
+            property real clicadoEm: 0
+            PointHandler { onActiveChanged: if (active) botaoVoltar.clicadoEm = Date.now() }
             onClicked: janela.voltar()
         },
         BotaoDoApp {
@@ -284,16 +317,18 @@ Principal {
         }
     ]
 
-    onPaginaAtualChanged: if (paginaAtual === "todos") todos.focarGrade()
+    onPaginaAtualChanged: if (paginaAtual === "todos" && !modalAberto) todos.focarGrade()
 
-    // A ordem de declaração é a ordem das camadas: páginas < diálogos < Big Picture < sessão < avisos (docs/arquitetura.md).
+    // A ordem das camadas, de baixo para cima: páginas < Big Picture < sessão < diálogos < avisos. Páginas, Big Picture e sessão
+    // têm `z` 0 e valem pela ordem deste arquivo; os diálogos têm `z` 10 (o do `MolduraDoDialogo`, e o dos `Loader` que os
+    // criam) e, entre si, também valem pela ordem do arquivo; os avisos, com as confirmações, têm `z` 20.
     PaginaDaBiblioteca {
         id: todos
         objectName: "pagina"
         anchors { fill: parent; topMargin: janela.alturaDoTopo }
         pagina: paginaTodos
         comBusca: true
-        ativa: pilha.depth === 0 && !bigPicture.visivel && !sessao.emAndamento
+        ativa: janela.paginaAtual === "todos" && !bigPicture.visivel && !sessao.emAndamento
         enabled: !camadaDeAvisos.dialogoAberto && !edicao.aberto && !historico.aberto && !conquistasDoJogo.aberto && !preferencias.aberto && !saves.aberto && !restauracao.aberta && !janela.sobreAberto && !janela.zeradosAberto && !bigPicture.visivel && !sessao.emAndamento
         onAbrirDetalhes: id => janela.abrirDetalhes(id)
         onEditar: id => edicao.abrir(id)
@@ -304,57 +339,21 @@ Principal {
         objectName: "pilha"
         anchors { fill: parent; topMargin: janela.alturaDoTopo }
         visible: depth > 0
-        property real avanco: 0
         // A biblioteca fica fora da pilha, embaixo dela: a pilha não a esconde como esconde as próprias páginas.
         // O botão Voltar do mouse passa, para o `TapHandler` da janela.
         background: BloqueioDoFundo { acceptedButtons: Qt.AllButtons & ~Qt.BackButton }
-        pushEnter: Transition { ParallelAnimation {
-            XAnimator { from: pilha.width; to: 0; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pilha; property: "avanco"; from: 0; to: 1; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic }
-        } }
-        pushExit: Transition { XAnimator { from: 0; to: -pilha.width / 4; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic } }
-        popEnter: Transition { XAnimator { from: -pilha.width / 4; to: 0; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic } }
-        popExit: Transition { ParallelAnimation {
-            XAnimator { from: 0; to: pilha.width; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pilha; property: "avanco"; from: 1; to: 0; duration: Tema.animacoes ? 210 : 0; easing.type: Easing.OutCubic }
-        } }
+        // Durante a troca nenhuma das duas páginas recebe o clique: o botão sairia de baixo do ponteiro.
+        BloqueioDoFundo { z: 1; visible: janela.emTroca; acceptedButtons: Qt.AllButtons & ~Qt.BackButton }
+        onWidthChanged: janela._andar()
         enabled: !camadaDeAvisos.dialogoAberto && !edicao.aberto && !historico.aberto && !conquistasDoJogo.aberto && !preferencias.aberto && !saves.aberto && !restauracao.aberta && !janela.sobreAberto && !janela.zeradosAberto && !bigPicture.visivel && !sessao.emAndamento
     }
 
-    Item {
-        objectName: "barraDeAntes"
-        width: janela._barraCongelada ? janela.deslocamentoDoFundo : 0
-        height: janela.alturaDaBarra
-        visible: !janela.telaCheia
-        clip: true
-        enabled: false
-        ShaderEffectSource {
-            objectName: "copiaDaBarra"
-            x: pilha.depth > 1 ? Math.round(-pilha.width / 4 * pilha.avanco) : 0
-            width: janela.width
-            height: janela.alturaDaBarra
-            sourceItem: janela.barraDeTitulo
-            live: !janela._barraCongelada
-        }
-    }
-
-    Item {
+    SombraDaTransicao {
         objectName: "sombraDaTransicao"
-        anchors { fill: parent; topMargin: janela._barraCongelada ? 0 : janela.alturaDoTopo }
-        visible: pilha.avanco > 0 && pilha.avanco < 1
-        enabled: false
-        readonly property real borda: pilha.width * (1 - pilha.avanco)
-        Rectangle { x: 0; width: parent.borda; height: parent.height; color: Qt.rgba(0, 0, 6 / 255, 0.2 * pilha.avanco) }
-        Rectangle {
-            x: parent.borda - width
-            width: 32
-            height: parent.height
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: Qt.rgba(0, 0, 6 / 255, 0.25 * pilha.avanco) }
-            }
-        }
+        anchors { fill: parent; topMargin: janela.alturaDoTopo }
+        visible: janela.emTroca
+        borda: janela.bordaDaPagina
+        avanco: janela.avancoDaTroca
     }
 
     Component {
@@ -362,11 +361,11 @@ Principal {
         PaginaDaBiblioteca {
             objectName: "paginaDeZerados"
             pagina: paginaZerados
-            ativa: StackView.status !== StackView.Inactive && !bigPicture.visivel && !sessao.emAndamento
+            ativa: visible && !bigPicture.visivel && !sessao.emAndamento
             onAbrirDetalhes: id => janela.abrirDetalhes(id)
             onEditar: id => edicao.abrir(id)
             onVoltar: janela.voltarPeloTeclado()
-            StackView.onActivated: focarGrade()
+            StackView.onActivated: if (!janela.modalAberto) focarGrade()
             Rectangle { anchors.fill: parent; color: Tema.fundo; z: -1 }
         }
     }
@@ -383,6 +382,7 @@ Principal {
         id: paginaDoTempoDeJogo
         PaginaDoTempoDeJogo {
             objectName: "paginaDoTempoDeJogo"
+            property bool descartada: false
             onVoltar: janela.voltarPeloTeclado()
         }
     }
@@ -391,12 +391,12 @@ Principal {
         id: paginaDoJogo
         PaginaDoJogo {
             objectName: "paginaDoJogo"
+            property bool descartada: false
             placeholder: paginaTodos.placeholder
             onVoltar: janela.voltarPeloTeclado()
             onJogar: detalhes.jogar()
             onEditar: edicao.abrir(detalhes.jogoId)
             onRemover: detalhes.remover()
-            onExcluir: detalhes.excluir()
             onAtualizacaoConfirmada: detalhes.confirmarAtualizacao()
             // As sessões do console não são sessões de verdade: o detalhe delas é o do "Tempo de jogo".
             onAbrirHistorico: detalhes.versao === "pc" ? historico.abrir(detalhes.jogoId)
@@ -408,7 +408,7 @@ Principal {
         target: detalhes
         function onSair() {
             if (janela.paginaAtual === "jogo") janela.voltar()
-            else janela.tirarDaPilha("paginaDoJogo")  // coberta pelo "Tempo de jogo": voltar a ela não mostraria nada
+            else janela._descartar("paginaDoJogo")  // coberta pelo "Tempo de jogo": voltar a ela não mostraria nada
         }
     }
 
@@ -433,8 +433,7 @@ Principal {
     }
 
     // O `aberto` do diálogo é declarado com binding, mas a primeira atribuição do `Loader` (`onPedidoChanged`) o desfaz: daí em diante o `Loader` é o dono.
-    // Os três diálogos grandes nascem depois de a janela aparecer; um pedido antes disso os cria na hora. Mesmo `z` (10)
-    // do `MolduraDoDialogo`: a ordem das camadas é a do arquivo.
+    // Os três diálogos grandes nascem depois de a janela aparecer; um pedido antes disso os cria na hora.
     Loader {
         id: carregadorDaEdicao
         anchors.fill: parent
@@ -465,7 +464,7 @@ Principal {
         asynchronous: janela.comCortina && !preferencias.aberto
         active: janela.aberturaTerminou || preferencias.aberto
         sourceComponent: DialogoDePreferencias {
-            avisoAberto: camadaDeAvisos.dialogoAberto
+            avisoAberto: camadaDeAvisos.dialogoAberto || janela.removidosAberto
             onRetornoPerdido: edicao.aberto ? janela.devolverFocoDaEdicao() : janela.paginaDoControle.focarGrade()
         }
     }
@@ -504,13 +503,24 @@ Principal {
         enabled: !restauracao.escolhaAberta && !restauracao.conflitoAberto
         onRetornoPerdido: janela.paginaDoControle.focarGrade()
     }
+    JanelaDosRemovidos {
+        id: janelaDosRemovidos
+        modelo: janela.servicoDosRemovidos
+        enabled: !restauracao.escolhaAberta && !restauracao.conflitoAberto && !restauracao.listaTravada
+        onRetornoPerdido: janela.paginaDoControle.focarGrade()
+    }
+    function focarDepoisDaEscolha() {
+        if (restauracao.pendentesAbertos) janelaDosPendentes.focarInicial()
+        else if (removidosAberto) janelaDosRemovidos.focarInicial()
+        else paginaDoControle.focarGrade()
+    }
     EscolhaDoAtalho {
         id: escolhaDoAtalho
-        onRetornoPerdido: restauracao.pendentesAbertos ? janelaDosPendentes.focarInicial() : janela.paginaDoControle.focarGrade()
+        onRetornoPerdido: janela.focarDepoisDaEscolha()
     }
     DadosDoJogo {
         id: dadosDoJogo
-        onRetornoPerdido: restauracao.pendentesAbertos ? janelaDosPendentes.focarInicial() : janela.paginaDoControle.focarGrade()
+        onRetornoPerdido: janela.focarDepoisDaEscolha()
     }
 
     SeletorDeImagens {
@@ -579,6 +589,7 @@ Principal {
             const visivel = bigPicture.visivel
             if (visivel && !janela._bigPictureVisto) {
                 menuPrincipal.close()
+                menuDeAdicionar.close()
                 todos.fecharMenuDoJogo()
             }
             janela._bigPictureVisto = visivel
@@ -610,7 +621,8 @@ Principal {
         fila: aplicativo.avisos
         app: aplicativo
         atualizador: janela.servicoDeAtualizacao
-        lugarDoAviso: preferencias.aberto && carregadorDasPreferencias.item ? carregadorDasPreferencias.item.cartao
+        lugarDoAviso: janela.removidosAberto ? janelaDosRemovidos.cartao
+            : preferencias.aberto && carregadorDasPreferencias.item ? carregadorDasPreferencias.item.cartao
             : janela.sobreAberto && carregadorDoSobre.item ? carregadorDoSobre.item.cartao : janela.telaCheia ? null : baseDoAviso
     }
 
@@ -635,7 +647,7 @@ Principal {
         color: Qt.alpha(Tema.fundo, 0.88)
         opacity: alvoDeSoltar.containsDrag ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { NumberAnimation { duration: Tema.duracaoRapida } }
 
         Item {
             id: moldura
@@ -678,17 +690,21 @@ Principal {
     Connections {
         target: sessao
         function onAnotarPedido(jogoId) {
-            if (janela._saindoDaPilha) janela._terminarSaida()
-            for (let i = 0; i < pilha.depth; ++i) {
+            if (janela._destino) janela._terminarTroca()
+            for (let i = pilha.depth - 1; i >= 0; --i) {
                 const pagina = pilha.get(i)
-                if (pagina.objectName !== "paginaDoJogo" || !detalhes.mostraOJogo(jogoId)) continue
-                if (i < pilha.depth - 1) pilha.pop(pagina)
+                if (pagina.objectName !== "paginaDoJogo" || pagina.descartada || !detalhes.mostraOJogo(jogoId)) continue
+                janela._voltarPara(pagina)
                 pagina.anotar()
                 return
             }
-            // Os modelos são um só por página: nunca duas do jogo, nem duas do "Tempo de jogo", na pilha.
-            janela.tirarDaPilha("paginaDoJogo")
-            janela.tirarDaPilha("paginaDoTempoDeJogo")
+            // A página de outro jogo passa a ser a deste: as duas mostrariam o mesmo modelo.
+            if (janela.paginaAtual === "jogo") {
+                if (detalhes.mostrarNaVista(jogoId, filtros.vista)) janela.paginaDaVez.anotar()
+                return
+            }
+            janela._descartar("paginaDoJogo")
+            janela._descartar("paginaDoTempoDeJogo")
             janela.abrirDetalhesDe(jogoId, true)
         }
     }
@@ -698,11 +714,12 @@ Principal {
         function onSairDaFrente() { sessao.minimizar() }
     }
 
-    readonly property var paginaDoControle: pilha.depth === 0 ? todos : pilha.currentItem
+    readonly property var paginaDoControle: paginaDaVez
     readonly property bool modalAberto: camadaDeAvisos.dialogoAberto || edicao.aberto || historico.aberto || conquistasDoJogo.aberto || preferencias.aberto || saves.aberto || restauracao.aberta || sobreAberto || zeradosAberto
         || (paginaDoControle !== null && paginaDoControle.dialogoAberto === true)
-    readonly property bool popupAberto: menuPrincipal.opened || modalAberto
-        || (paginaDoControle !== null && paginaDoControle.menuDoJogoAberto)
+    // Todo menu e balão põe o foco em si, na camada dos popups, e é dela que o controle anda: pelo foco, nenhum fica esquecido. As
+    // dicas não têm foco.
+    readonly property bool popupAberto: modalAberto || descende(activeFocusItem, Overlay.overlay)
     property bool ponteiroEscondido: false
     property point posicaoDoPonteiro
 
@@ -768,16 +785,8 @@ Principal {
         }
         return melhor
     }
-    function garantirVisivel(item, escopo) {
-        for (var p = item.parent; p && p !== escopo.parent; p = p.parent) {
-            if (typeof p.contentY !== "number" || typeof p.contentHeight !== "number" || !p.contentItem) continue
-            var topo = item.mapToItem(p.contentItem, 0, 0).y
-            var minimo = p.originY - p.topMargin
-            var maximo = Math.max(minimo, p.originY + p.contentHeight + p.bottomMargin - p.height)
-            if (topo < p.contentY) p.contentY = Math.max(minimo, topo)
-            else if (topo + item.height > p.contentY + p.height) p.contentY = Math.min(maximo, topo + item.height - p.height)
-        }
-    }
+    // Para os rolantes sem a própria `RolagemAoFoco`.
+    RolagemAoFoco { id: rolagemDosPopups }
     function realcadoEm(raiz) {
         for (var i = 0; i < raiz.children.length; ++i) {
             var filho = raiz.children[i]
@@ -799,6 +808,8 @@ Principal {
     function passoNosPopups(dx, dy) {
         var foco = janela.activeFocusItem
         var escopo = foco ? escopoDoFoco(foco) : null
+        // No menu recém-aberto o foco é o menu inteiro, e a vizinhança, medida do meio dele, pularia os primeiros itens.
+        if (foco && foco.parent === Overlay.overlay && teclarPasso(escopo, dx, dy)) return true
         var listaAberta = !!foco && foco.popup !== undefined && foco.popup.visible === true
         // `setasProprias`: o item anda por conta própria (a lista de seções das Preferências tem uma parada só no Tab,
         // então a vizinhança espacial pularia os itens).
@@ -806,11 +817,14 @@ Principal {
             var vizinho = vizinhoNaDirecao(foco, escopo, dx, dy)
             if (vizinho) {
                 vizinho.forceActiveFocus(Qt.TabFocusReason)
-                garantirVisivel(vizinho, escopo)
+                rolagemDosPopups.mostrar(vizinho, escopo)
                 return true
             }
             if (ehEditor(foco)) return false
         }
+        return teclarPasso(escopo, dx, dy)
+    }
+    function teclarPasso(escopo, dx, dy) {
         var antes = situacaoDoPasso(escopo)
         controle.teclar(teclaDoPasso(dx, dy))
         var depois = situacaoDoPasso(escopo)

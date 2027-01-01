@@ -18,7 +18,7 @@ Column {
 
         InterruptorDaPreferencia {
             chave: "session-move-window"
-            titulo: qsTr("Mover para outro monitor")
+            titulo: qsTr("Mover o aplicativo para outro monitor ao iniciar um jogo")
             subtitulo: pagina.semSegundo ? qsTr("Requer um segundo monitor") : ""
         }
         LinhaDeEscolha {

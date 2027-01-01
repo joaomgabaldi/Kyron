@@ -94,7 +94,7 @@ Item {
                 id: imagem
                 objectName: "iconeDoAviso"
                 anchors.fill: parent
-                visible: cartao.icone !== ""
+                visible: cartao.icone !== "" && status !== Image.Error
                 source: cartao.icone
                 fillMode: Image.PreserveAspectCrop
                 sourceSize: Qt.size(48 * Screen.devicePixelRatio, 48 * Screen.devicePixelRatio)
@@ -110,7 +110,7 @@ Item {
             Icone {
                 objectName: "estrelaDoAviso"
                 anchors.centerIn: parent
-                visible: cartao.semIcone && cartao.icone === ""
+                visible: cartao.semIcone && cartao.icone === "" || imagem.status === Image.Error
                 nome: "starred"
                 tamanho: 48
                 cor: "#ffffff"

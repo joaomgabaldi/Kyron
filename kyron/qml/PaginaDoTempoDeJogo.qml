@@ -15,7 +15,6 @@ FocusScope {
     property string jogo: ""
     property bool _noJogo: jogo !== ""
 
-    readonly property bool menuDoJogoAberto: false
     readonly property bool dialogoAberto: dialogoMesclar.aberto || confirmacaoDaMescla.aberto
     readonly property bool comDetalhe: tempoDeJogo.detalhe.chave !== undefined
     readonly property bool emHabitos: tempoDeJogo.visao === "habitos"
@@ -23,18 +22,17 @@ FocusScope {
     // Trocar de visão, de período ou de nível entra pela mola dos diálogos (massa 1, rigidez 500, amortecimento 0,62): o
     // conteúdo desliza (para o lado ao entrar e ao voltar, de baixo nas outras trocas) e as barras crescem com o `progresso`.
     property real _t: 0
+    property real _de: 0
     property int sentido: 0
     readonly property bool animando: relogio.running
-    readonly property real progresso: relogio.running ? _mola(_t) : 1
+    readonly property real progresso: relogio.running ? _de + (1 - _de) * Tema.mola(_t) : 1
     readonly property real opacidade: Math.max(0, Math.min(1, 0.2 + 0.8 * progresso))
     readonly property real deslizeX: sentido !== 0 ? (1 - progresso) * 40 * sentido : 0
     readonly property real deslizeY: sentido === 0 ? (1 - progresso) * 16 : 0
-    function _mola(t) {
-        const w0 = Math.sqrt(500), z = 0.62, wd = w0 * Math.sqrt(1 - z * z)
-        return 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + z * w0 / wd * Math.sin(wd * t))
-    }
     NumberAnimation { id: relogio; target: raiz; property: "_t"; from: 0; to: 0.45; duration: 450; easing.type: Easing.Linear }
+    // Interrompida, recomeça de onde estava, como a dos diálogos.
     function animar(s) {
+        _de = relogio.running ? progresso : 0
         sentido = s
         if (Tema.animacoes) relogio.restart()
         else relogio.stop()
@@ -154,12 +152,6 @@ FocusScope {
         }
         return false
     }
-    function mostrar(item) {
-        const topo = item.mapToItem(lista.contentItem, 0, 0).y, base = topo + item.height
-        const minimo = lista.originY, maximo = Math.max(minimo, lista.originY + lista.contentHeight - lista.height)
-        if (topo < lista.contentY) lista.contentY = Math.max(minimo, topo - 12)
-        else if (base > lista.contentY + lista.height) lista.contentY = Math.min(maximo, base - lista.height + 12)
-    }
 
     focus: true
     Keys.onEscapePressed: {
@@ -167,18 +159,21 @@ FocusScope {
         _focoDoTeclado = !!foco && foco.visualFocus === true
         if (!voltarUmNivel()) voltar()
     }
-    Component.onCompleted: jogo !== "" ? tempoDeJogo.abrirNoJogo(jogo) : tempoDeJogo.abrir()
-    Component.onDestruction: tempoDeJogo.fechar()
+    // A página que sai é destruída depois de a nova abrir: o número impede que ela feche os dados da outra.
+    property int _abertura: 0
+    Component.onCompleted: _abertura = jogo !== "" ? tempoDeJogo.abrirNoJogo(jogo) : tempoDeJogo.abrir()
+    Component.onDestruction: tempoDeJogo.fechar(_abertura)
     // Depois do foco que a própria StackView dá à página ao ativá-la.
     // Focar uma visão a escolhe, e fecharia o detalhe com que a página abriu.
-    StackView.onActivated: Qt.callLater(() => _noJogo ? raiz.forceActiveFocus() : focarInicial())
+    StackView.onActivated: Qt.callLater(() => {
+        if (!Window.window.modalAberto) _noJogo ? raiz.forceActiveFocus() : focarInicial()
+    })
 
     Connections {
         target: raiz.Window.window
         function onActiveFocusItemChanged() {
             const foco = raiz.Window.window.activeFocusItem
             if (!foco) return
-            if (raiz.dentroDoConteudo(foco)) raiz.mostrar(foco)
             // Os escopos (a página, a lista, a linha) recebem o foco de passagem quando uma linha some: não contam.
             if (foco === raiz || foco === lista || foco.objectName === "linhaDoRanking") return
             raiz._linhaTinhaFoco = foco.objectName === "alvoDoRanking"
@@ -222,8 +217,8 @@ FocusScope {
             clip: true
             model: tempoDeJogo.linhas
             ScrollBar.vertical: BarraDeRolagem {}
-            RolagemPorMola { alvo: lista; ativa: Tema.animacoes }
-            RolagemDaRoda { alvo: lista; ativa: !Tema.animacoes }
+            RolagemDaRoda { alvo: lista }
+            RolagemAoFoco { alvo: lista }
             // O cabeçalho muda de altura (aviso, cartões, gráfico): no topo, a lista continua no topo, sem cortar o caminho.
             property bool _noTopo: true
             onContentYChanged: _noTopo = Math.abs(contentY - originY) < 1
@@ -462,6 +457,18 @@ FocusScope {
                         }
                     }
 
+                    // Os dados do PlayStation que não puderam ser lidos, ou que recomeçaram.
+                    Text {
+                        objectName: "avisoDosDadosPlaystation"
+                        width: corpo.width
+                        visible: text !== ""
+                        text: tempoDeJogo.avisoDosDados
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Tema.texto
+                        font { family: Tema.fonte; pixelSize: Tema.corpo }
+                    }
+
                     // Os cartões: tempo, % do total, jogos, média por sessão e, no Resumo, os mais jogados.
                     Flow {
                         id: cartoes
@@ -556,7 +563,7 @@ FocusScope {
                         dados: tempoDeJogo.detalhe
                         onMesclar: dialogoMesclar.abrir(tempoDeJogo.detalhe.chave)
                         onSeparar: tempoDeJogo.separar(tempoDeJogo.detalhe.chave)
-                        onAbrirHistorico: jogoId => historico.abrir(jogoId)
+                        onAbrirHistorico: (jogoId, doPlaystation) => historico.abrir(jogoId, doPlaystation)
                     }
                 }
             }

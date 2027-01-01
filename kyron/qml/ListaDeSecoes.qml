@@ -29,18 +29,11 @@ Rectangle {
         var k = secoes.findIndex(s => s.id === id)
         if (k >= 0) repetidor.itemAt(k).forceActiveFocus(Qt.TabFocusReason)
     }
-    // A lista rola só se não couber: o item nunca fica fora da vista.
-    function mostrarItem(item) {
-        var topo = item.mapToItem(rolagemDaLista.contentItem, 0, 0).y, base = topo + item.height
-        if (topo < rolagemDaLista.contentY) rolagemDaLista.contentY = topo
-        else if (base > rolagemDaLista.contentY + rolagemDaLista.height)
-            rolagemDaLista.contentY = Math.max(0, base - rolagemDaLista.height)
-    }
     // Ao abrir numa seção abaixo da dobra (janela muito baixa), traz o item atual à vista.
     function mostrarAtual() {
         var k = secoes.findIndex(s => s.id === secao)
         var item = k >= 0 ? repetidor.itemAt(k) : null  // sem delegates ainda, não há o que mostrar
-        if (item) mostrarItem(item)
+        if (item) aoFoco.mostrar(item)
     }
     // O controle: vai à seção vizinha; falso se o foco não está nas seções ou não há vizinha.
     function passar(passo) {
@@ -109,6 +102,8 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             clip: true
             ScrollBar.vertical: BarraDeRolagem {}
+            RolagemDaRoda { alvo: rolagemDaLista }
+            RolagemAoFoco { id: aoFoco; alvo: rolagemDaLista }
             // O cartão só ganha a altura final depois de aberto: reajusta a vista quando ela muda.
             onHeightChanged: lista.mostrarAtual()
 
@@ -139,10 +134,7 @@ Rectangle {
                         Accessible.role: Accessible.PageTab
                         Accessible.name: text
                         // A seção acompanha o foco: o teclado e o controle já mostram a seção ao chegar no item.
-                        onActiveFocusChanged: if (activeFocus) {
-                            lista.escolhida(modelData.id)
-                            lista.mostrarItem(item)
-                        }
+                        onActiveFocusChanged: if (activeFocus) lista.escolhida(modelData.id)
                         // Clique/Enter encerram a busca (senão a direita seguiria nos resultados). Não no foco: o Tab
                         // do campo aos resultados passa por este item e não pode apagar o texto.
                         onClicked: { lista.texto = ""; lista.escolhida(modelData.id) }

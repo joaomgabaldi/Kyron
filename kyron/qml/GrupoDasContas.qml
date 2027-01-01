@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // O grupo "Contas" (Microsoft, Epic, EA e PlayStation), só desenha: o estado é do `contas` (kyron/modelos/contas.py). O nome da
 // conta é texto de terceiros: PlainText.
@@ -36,54 +35,18 @@ Column {
         font { family: Tema.fonte; pixelSize: Tema.corpo }
     }
 
-    component LinhaDaConta: LinhaDoGrupo {
+    component LinhaDaConta: LinhaDeBotoes {
         id: linha
         property string chave
         property var dados
+        objectName: "conta_" + chave
         titulo: dados.titulo
         subtitulo: dados.subtitulo
         buscavel: true
         signal clicado()
 
-        comTextos: false
-        alturaMinima: Math.max(50, colunaDaConta.implicitHeight + 12)
-
-        Column {
-            id: colunaDaConta
-            anchors {
-                left: parent.left; leftMargin: 14
-                right: botao.left; rightMargin: 12
-                verticalCenter: parent.verticalCenter; verticalCenterOffset: linha._separador / 2
-            }
-            spacing: 3
-            Text {
-                objectName: "tituloDaConta_" + linha.chave
-                width: parent.width
-                text: linha.dados.titulo
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                lineHeightMode: Text.FixedHeight
-                lineHeight: Tema.alturaDoCorpo
-                color: Tema.texto
-                font { family: Tema.fonte; pixelSize: Tema.corpo }
-            }
-            Text {
-                objectName: "subtituloDaConta_" + linha.chave
-                width: parent.width
-                text: linha.dados.subtitulo
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                lineHeightMode: Text.FixedHeight
-                lineHeight: Tema.alturaDaLegenda
-                color: Tema.textoSecundario
-                font { family: Tema.fonte; pixelSize: Tema.legenda }
-            }
-        }
-
         Botao {
-            id: botao
             objectName: "botaoDaConta_" + linha.chave
-            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter; verticalCenterOffset: linha._separador / 2 }
             text: linha.dados.botao
             Accessible.name: linha.dados.botao + ", " + linha.dados.titulo
             onClicked: linha.clicado()

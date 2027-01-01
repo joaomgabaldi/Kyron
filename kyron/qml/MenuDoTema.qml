@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
+// O menu do app, com a aparência do tema. Todo menu da interface,
 // inclusive os submenus, é um MenuDoTema: o `delegate` e o `background` valem só para o menu que os declara.
 // `setaEm`: o x do centro da seta, em relação ao menu; negativo, sem seta.
 Menu {

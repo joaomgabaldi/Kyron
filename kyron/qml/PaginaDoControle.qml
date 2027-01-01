@@ -33,7 +33,7 @@ Column {
 
         InterruptorDaPreferencia {
             chave: "big-picture-ao-conectar"
-            titulo: qsTr("Abrir o Big Picture ao usar um controle")
+            titulo: qsTr("Abrir o Big Picture ao conectar um controle")
             subtitulo: pagina.sem3d !== "" ? pagina.sem3d : qsTr("Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca")
             enabled: preferencias.estado.bigPictureAtivo === true
         }

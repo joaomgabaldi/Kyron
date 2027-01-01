@@ -218,51 +218,30 @@ Rectangle {
         anchors.fill: parent
         active: !cartao.zerado && (cartao.mostrarBotoes || opacity > 0)
         opacity: cartao.mostrarBotoes ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: Tema.duracaoLonga } }
         sourceComponent: Item {
-            component BotaoRedondo: Rectangle {
-                id: botao
-                property string icone
-                property string dica
-                signal clicado()
-                width: 34; height: width; radius: width / 2
-                color: pressao.pressed ? Qt.rgba(0.25, 0.25, 0.25, 0.65)
-                    : (pressao.containsMouse ? Qt.rgba(0.15, 0.15, 0.15, 0.65) : Qt.rgba(0, 0, 0, 0.65))
-                Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-                Accessible.role: Accessible.Button
-                Accessible.name: dica
-                Icone {
-                    anchors.centerIn: parent
-                    nome: botao.icone
-                    cor: "white"
-                    opacity: 0.9
-                }
-                // MouseArea, não TapHandler: o clique no botão não pode chegar ao cartão.
-                MouseArea {
-                    id: pressao
-                    anchors.fill: parent
-                    enabled: cartao.mostrarBotoes
-                    hoverEnabled: true
-                    onClicked: botao.clicado()
-                }
+            // Fora do Tab: a grade tem o foco, e os botões só existem com o ponteiro em cima.
+            component BotaoDoCartao: BotaoOsd {
+                enabled: cartao.mostrarBotoes
+                focusPolicy: Qt.NoFocus
             }
 
-            BotaoRedondo {
+            BotaoDoCartao {
                 id: botaoJogar
                 objectName: "botaoJogar"
                 visible: cartao.podeAbrir
                 x: 6; y: 6
                 icone: "media-playback-start"
                 dica: qsTr("Iniciar")
-                onClicado: if (cartao.modelo) cartao.modelo.iniciar(cartao.jogoId)
+                onClicked: if (cartao.modelo) cartao.modelo.iniciar(cartao.jogoId)
             }
-            BotaoRedondo {
+            BotaoDoCartao {
                 id: botaoMais
                 objectName: "botaoMais"
                 x: ancoraDoMenu.x; y: ancoraDoMenu.y
                 icone: "view-more"
                 dica: qsTr("Mais opções")
-                onClicado: cartao.abrirMenu()
+                onClicked: cartao.abrirMenu()
             }
         }
     }

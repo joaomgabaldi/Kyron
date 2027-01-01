@@ -56,18 +56,6 @@ MolduraDoDialogo {
         filtro = ""
     }
 
-    function mostrar(item) {
-        var topo = item.mapToItem(rolagem.contentItem, 0, 0).y
-        var base = topo + item.height
-        if (topo < rolagem.contentY) rolagem.contentY = Math.max(0, topo - 8)
-        else if (base > rolagem.contentY + rolagem.height) rolagem.contentY = base - rolagem.height + 8
-    }
-    function contem(pai, item) {
-        for (var p = item; p; p = p.parent)
-            if (p === pai) return true
-        return false
-    }
-
     function entrarNaBusca() {
         lista.campo.forceActiveFocus(Qt.ShortcutFocusReason)
     }
@@ -149,15 +137,6 @@ MolduraDoDialogo {
         function onAlterado() {
             // Adiado: as linhas só mudam de `aparece` depois que o estado novo chega.
             if (dialogo.filtro !== "") Qt.callLater(dialogo.procurar)
-        }
-    }
-
-    Connections {
-        target: dialogo.Window.window
-        function onActiveFocusItemChanged() {
-            var foco = dialogo.Window.window.activeFocusItem
-            if (!dialogo.visible || !foco || !dialogo.contem(rolagem.contentItem, foco)) return
-            dialogo.mostrar(foco)
         }
     }
 
@@ -268,8 +247,8 @@ MolduraDoDialogo {
                     contentHeight: !dialogo.buscando ? paginas.implicitHeight + 48
                         : dialogo.resultados.length > 0 ? resultadosDaBusca.implicitHeight + 48 : height
                     boundsBehavior: Flickable.StopAtBounds
-                    RolagemPorMola { objectName: "molaDasPreferencias"; alvo: rolagem; ativa: Tema.animacoes }
-                    RolagemDaRoda { alvo: rolagem; ativa: !Tema.animacoes }
+                    RolagemDaRoda { alvo: rolagem }
+                    RolagemAoFoco { alvo: rolagem }
                     clip: true
                     ScrollBar.vertical: BarraDeRolagem {}
 

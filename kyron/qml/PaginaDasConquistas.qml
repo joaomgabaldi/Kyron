@@ -7,14 +7,6 @@ Column {
     width: parent ? parent.width : implicitWidth
     spacing: 24
 
-    // A caixa se ajusta à maior das opções, em qualquer idioma.
-    readonly property var opcoesDeCanto: [qsTr("Canto superior esquerdo"), qsTr("Canto superior direito"), qsTr("Canto inferior esquerdo"), qsTr("Canto inferior direito")]
-    TextMetrics { id: medidaDoCanto0; font { family: Tema.fonte; pixelSize: 14 } text: opcoesDeCanto[0] }
-    TextMetrics { id: medidaDoCanto1; font { family: Tema.fonte; pixelSize: 14 } text: opcoesDeCanto[1] }
-    TextMetrics { id: medidaDoCanto2; font { family: Tema.fonte; pixelSize: 14 } text: opcoesDeCanto[2] }
-    TextMetrics { id: medidaDoCanto3; font { family: Tema.fonte; pixelSize: 14 } text: opcoesDeCanto[3] }
-    readonly property real larguraDoMaiorCanto: Math.max(medidaDoCanto0.width, medidaDoCanto1.width, medidaDoCanto2.width, medidaDoCanto3.width)
-
     GrupoDePreferencias {
         objectName: "grupoDaChaveDaSteam"
         titulo: qsTr("Steam Web API")
@@ -74,8 +66,7 @@ Column {
             buscavel: true
             objectName: "linhaDaPosicaoDoAviso"
             titulo: qsTr("Posição do aviso")
-            larguraDaCaixa: Math.ceil(larguraDoMaiorCanto) + 70
-            model: opcoesDeCanto
+            model: [qsTr("Canto superior esquerdo"), qsTr("Canto superior direito"), qsTr("Canto inferior esquerdo"), qsTr("Canto inferior direito")]
             currentIndex: preferencias.estado.posicaoDoAviso || 0 // o estado chega depois de a tela abrir
             enabled: preferencias.estado.avisoAtivo === true
             onEscolhido: indice => preferencias.escolherPosicaoDoAviso(indice)

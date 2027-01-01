@@ -259,6 +259,16 @@ def test_chave_sgdb_liga_e_apagar_desliga(janela, schema):
     assert not janela.achar("linhaCapasAnimadas").isVisible()
 
 
+def test_chave_sgdb_que_nao_serve_nao_e_gravada_e_a_linha_avisa(janela, schema):
+    janela.modelo.definirChaveSgdb("k")
+    linha = janela.achar("linhaDaChaveSgdb")
+    linha.setProperty("text", "\u201ck\u201d")
+    janela.modelo.definirChaveSgdb("\u201ck\u201d")
+    assert schema.get_string("sgdb-key") == "k" and schema.get_boolean("sgdb") is True
+    assert linha.property("erro") is True
+    assert janela.achar("linhaDaChaveSgdbSubtitulo").property("text") == "A chave contém espaços ou caracteres inválidos."
+
+
 def test_capas_animadas_grava_as_duas_chaves(schema):
     assistente, _, _ = _assistente()
     assistente.definirChaveSgdb("k")
@@ -669,13 +679,13 @@ def test_grupo_das_contas_no_assistente_nao_repete_o_texto_da_pagina(janela):
     assert janela.achar("grupoDasContas").isVisible()
     assert not janela.achar("tituloDoGrupoDasContas").isVisible()
     assert not janela.achar("descricaoDoGrupoDasContas").isVisible()
-    assert janela.achar("tituloDaConta_microsoft").property("text") == "Conta Microsoft"
+    assert janela.achar("conta_microsoftTitulo").property("text") == "Conta Microsoft"
 
 
 def test_assistente_mostra_a_conta_playstation(janela):
     janela.ir_para("conquistas")
-    assert janela.achar("tituloDaConta_playstation").property("text") == "Conta PlayStation"
-    assert janela.achar("subtituloDaConta_playstation").property("text") == "Não conectada"
+    assert janela.achar("conta_playstationTitulo").property("text") == "Conta PlayStation"
+    assert janela.achar("conta_playstationSubtitulo").property("text") == "Não conectada"
     assert janela.achar("botaoDaConta_playstation").property("text") == "Entrar"
 
 
@@ -705,17 +715,39 @@ def test_pagina_das_conquistas_rola_ate_a_chave_da_steam(janela):
     assert topo + linha.height() <= pagina.height()
 
 
+def test_o_tab_rola_ate_o_campo_da_chave_da_steam(janela):
+    janela.ir_para("conquistas")
+    pagina, linha = janela.achar("pagina_conquistas"), janela.achar("linhaDaChaveDaSteam")
+    assert linha.mapToItem(pagina, QPointF(0, 0)).y() + linha.height() > pagina.height()  # fora da vista
+    linha.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    campo = janela.raiz.property("activeFocusItem")
+    topo = campo.mapToItem(pagina, QPointF(0, 0)).y()
+    assert 0 <= topo and topo + campo.height() <= pagina.height()
+
+
 # -- a iluminação ------------------------------------------------------------------------------------------------------
 
 
 def test_iluminacao_configurada_liga_o_recurso(monkeypatch, schema):
     monkeypatch.setattr(session_fita, "fitas", lambda: ["dispositivo"])
     assistente, _, _ = _assistente()
+    schema.set_boolean("session-fita", False)
     assistente.configurarIluminacao()
     assert assistente.configuracaoDasFitas is not None
+    assistente.configuracaoDasFitas.salvou = True
     assistente.configuracaoDasFitas.fechar()
     assert assistente.configuracaoDasFitas is None
     assert schema.get_boolean("session-fita") is True
+
+
+def test_fechar_a_configuracao_sem_aplicar_mantem_a_iluminacao_desligada(monkeypatch, schema):
+    """Com dispositivos de um backup, abrir "Configurar" e fechar não liga o que a pessoa deixou desligado."""
+    monkeypatch.setattr(session_fita, "fitas", lambda: ["dispositivo"])
+    schema.set_boolean("session-fita", False)
+    assistente, _, _ = _assistente()
+    assistente.configurarIluminacao()
+    assistente.configuracaoDasFitas.fechar()
+    assert schema.get_boolean("session-fita") is False
 
 
 def test_iluminacao_sem_dispositivos_nao_liga(monkeypatch, schema):
@@ -723,6 +755,7 @@ def test_iluminacao_sem_dispositivos_nao_liga(monkeypatch, schema):
     schema.set_boolean("session-fita", False)
     assistente, _, _ = _assistente()
     assistente.configurarIluminacao()
+    assistente.configuracaoDasFitas.salvou = True
     assistente.configuracaoDasFitas.fechar()
     assert schema.get_boolean("session-fita") is False
 
@@ -736,6 +769,7 @@ def test_assistente_nunca_acende_fitas(janela, monkeypatch, schema):
     janela.ir_para("iluminacao")
     _clicar(janela.achar("botaoConfigurar"))
     assert esperar(lambda: janela.achar("dialogoDaConfiguracaoDasFitas").isVisible())
+    janela.modelo.configuracaoDasFitas.salvou = True
     janela.modelo.configuracaoDasFitas.fechar()
     assert esperar(lambda: not janela.achar("dialogoDaConfiguracaoDasFitas").isVisible())
     assert schema.get_boolean("session-fita") is True
@@ -780,6 +814,20 @@ def test_backup_invalido_avisa_e_continua(monkeypatch, schema, tmp_path, sincron
     assert pedidos == [("Backup inválido", "O arquivo não é um backup válido do Kyron.")]
     assert restaurou == [] and schema.get_boolean("assistente-concluido") is False
     assert not assistente.preparando and not assistente.avisos.visivel
+
+
+def test_backup_que_nao_cabe_no_disco_diz_o_motivo(monkeypatch, schema, tmp_path, sincrono):
+    def sem_espaco(_caminho):
+        raise backup.SemEspaco()
+
+    monkeypatch.setattr(backup, "validar", sem_espaco)
+    assistente, _, restaurou = _assistente()
+    pedidos = _dialogos(assistente)
+    assistente.restaurarBackup(QUrl.fromLocalFile(str(tmp_path / "x.zip")))
+    assert pedidos == [
+        ("Não foi possível restaurar", "Não há espaço livre em disco suficiente para restaurar este backup.")
+    ]
+    assert restaurou == [] and not assistente.preparando
 
 
 def test_backup_com_falha_generica_avisa_e_continua(monkeypatch, schema, tmp_path, sincrono):
@@ -1041,6 +1089,26 @@ def test_boas_vindas_escondem_os_botoes_enquanto_procura(janela):
     assert janela.achar("titulo_boas_vindas").mapToScene(QPointF(0, 0)).y() == altura  # nada pula de lugar
 
 
+def test_boas_vindas_sem_o_tamanho_do_download_a_barra_so_pulsa(janela, monkeypatch):
+    barra, porcentagem = janela.achar("barraNasBoasVindas"), janela.achar("porcentagemNasBoasVindas")
+    _por_no_estado(janela, baixando=True, progresso=0.42)
+    assert barra.property("indeterminate") is False and porcentagem.property("text") == "42 %"
+    _por_no_estado(janela, baixando=True, progresso=-1.0)
+    assert janela.modelo.atualizador.semTamanho is True
+    assert barra.property("indeterminate") is True and porcentagem.property("text") == ""
+
+
+def test_a_lista_de_idiomas_cabe_na_janela_do_assistente(janela):
+    janela.ir_para("idioma")
+    caixa = janela.achar("linhaDoIdiomaNoAssistenteCaixa")
+    caixa.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(janela.raiz, Qt.Key.Key_Return)
+    assert esperar(lambda: avaliar(caixa, "popup.opened"))
+    topo = avaliar(caixa, "popup.contentItem.mapToItem(null, 0, 0).y - popup.padding")
+    assert topo >= 0 and topo + avaliar(caixa, "popup.height") <= janela.raiz.height()
+    assert avaliar(caixa, "popup.contentItem.contentHeight > popup.contentItem.height") is True
+
+
 def test_boas_vindas_mostram_o_download_e_cancelar_devolve_os_botoes(janela, schema):
     _por_no_estado(janela, baixando=True, progresso=0.42)
 
@@ -1079,7 +1147,7 @@ def test_foco_vai_ao_cancelar_e_volta_ao_comecar(janela):
 def test_falha_do_download_vira_aviso_no_assistente():
     assistente, _, _ = _assistente()
 
-    assistente.atualizador._finish(None, assistente.atualizador._cancel)  # noqa: SLF001
+    assistente.atualizador._falhar("Não foi possível baixar a atualização", assistente.atualizador._cancel)  # noqa: SLF001
 
     assert assistente.avisos.texto == "Não foi possível baixar a atualização"
 
@@ -1103,3 +1171,20 @@ def test_mostrar_assistente_procura_atualizacao_uma_vez(app_qt, monkeypatch):
         assert j.abertura.atualizador is j.modelo.atualizador  # o Windows desligando também o para
     finally:
         j.fechar()
+
+
+@pytest.mark.parametrize("ja_saiu", [False, True])
+def test_aviso_do_login_na_psn_aparece_no_assistente_ou_no_app_se_ele_ja_saiu(monkeypatch, avisos, ja_saiu):
+    from kyron.modelos import contas  # noqa: PLC0415
+
+    monkeypatch.setattr(contas.playstation_sincronizacao, "talvez", lambda forcar=False: None)
+    no_app, no_assistente = [], []
+    shared.aplicativo.pedir_dialogo = lambda titulo, *_resto: no_app.append(titulo)
+    assistente, _, _ = _assistente()
+    assistente.dialogoPedido.connect(lambda titulo, _corpo: no_assistente.append(titulo))
+    conectou = contas._dados_da_loja("playstation", assistente.contas._mostrar).ao_conectar  # noqa: SLF001
+    if ja_saiu:
+        assistente.concluir()
+    conectou()
+    assert (no_app if ja_saiu else no_assistente) == ["Tempo de jogo do PlayStation"]
+    assert (no_assistente if ja_saiu else no_app) == []

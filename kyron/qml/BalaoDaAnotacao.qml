@@ -83,9 +83,7 @@ Popup {
             property int inicioLargura
             property int inicioAltura
             HoverHandler { id: sobrePuxador; cursorShape: Qt.SizeFDiagCursor }
-            ToolTip.visible: sobrePuxador.hovered && !arrasto.active
-            ToolTip.text: qsTr("Arraste para mudar o tamanho")
-            ToolTip.delay: 500
+            Dica { texto: qsTr("Arraste para mudar o tamanho"); ativa: sobrePuxador.hovered && !arrasto.active }
             DragHandler {
                 id: arrasto
                 target: null

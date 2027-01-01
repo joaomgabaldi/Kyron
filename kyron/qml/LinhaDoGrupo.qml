@@ -27,8 +27,9 @@ FocusScope {
     property alias textos: colunaDeTextos
 
     readonly property bool separada: parent && parent.separada === true
-    readonly property bool primeira: y <= 0
-    readonly property bool ultima: parent ? y + height >= parent.height - 1 : true
+    // Numa `ListView`, que estima as posições, quem diz é o índice (`ListaDoSeletor.Linha`).
+    property bool primeira: y <= 0
+    property bool ultima: parent ? y + height >= parent.height - 1 : true
     readonly property real raioDaLinha: separada || (primeira && ultima) ? 12 : 0
     readonly property int _separador: !separada && !primeira ? 1 : 0
 

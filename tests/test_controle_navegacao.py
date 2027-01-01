@@ -160,7 +160,7 @@ def test_rolagem_pelo_controle_segue_as_regras_da_main(app_qt):
     maximo = _avaliar(grade, "originY + contentHeight + bottomMargin - height")
     assert maximo > minimo, "a grade precisa rolar para o teste valer"
     animacao = app.achar("rolagemDoControle")
-    assert (animacao.property("duration"), _avaliar(animacao, "easing.type == Easing.OutCubic")) == (200, True)
+    assert _avaliar(animacao, "duration === Tema.duracaoCurta && easing.type == Easing.OutCubic") is True
     for _ in range(4):
         app.controle.mover.emit(0, 1)
     assert grade.property("contentY") > minimo, "uma linha fora da vista rola o bastante para ela caber"

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// A janela de login da EA e da Epic; só desenha, o estado é do `login` (kyron/modelos/contas.py). O que a loja
+// A janela de login da EA, da Epic e da PlayStation; só desenha, o estado é do `login` (kyron/modelos/contas.py). O que a loja
 // devolve e o texto colado são de terceiros: PlainText.
 MolduraDoDialogo {
     id: janela
@@ -15,6 +15,13 @@ MolduraDoDialogo {
     focoInicial: campoAtual
     nomeAcessivel: login ? login.titulo : ""
     onFecharPedido: if (login) login.fechar()
+    // O código colado é uma credencial: não sobrevive à janela. Os campos levam o vazio ao modelo.
+    onAbertoChanged: {
+        if (aberto) return
+        campoDeUmaLinha.text = ""
+        campoDeUmaLinha.revelado = false
+        campoDeVariasLinhas.text = ""
+    }
 
     // Só o campo à vista é sincronizado: o de uma linha, escondido, cortaria em 32767 caracteres e devolveria o corte ao
     // modelo.
@@ -63,7 +70,7 @@ MolduraDoDialogo {
         GrupoDeLinhas {
             Layout.fillWidth: true
             visible: janela.login !== null && !janela.login.multilinha
-            LinhaDeTexto {
+            LinhaDeSegredo {
                 id: campoDeUmaLinha
                 objectName: "campoDeUmaLinha"
                 titulo: janela.login ? janela.login.rotuloDoCampo : ""

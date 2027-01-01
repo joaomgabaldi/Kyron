@@ -248,7 +248,7 @@ def test_textos_da_pagina_geral_e_da_importacao(app):
             "Vibra ao mover a seleção, ao chegar ao fim da lista e ao iniciar um jogo",
         ),
         "interruptor-big-picture-ao-conectar": (
-            "Abrir o Big Picture ao usar um controle",
+            "Abrir o Big Picture ao conectar um controle",
             "Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na "
             "biblioteca",
         ),
@@ -366,6 +366,23 @@ def test_chave_do_sgdb_digitada_e_o_interruptor_acende(app):
         QTest.keyClick(app.janela, letra)
     assert shared.schema.get_string("sgdb-key") == "abc"
     assert _esperar(lambda: app.achar("interruptor-sgdb").property("enabled") is True)
+
+
+def test_chave_do_sgdb_recusada_fica_no_campo_com_o_aviso(app):
+    shared.schema["sgdb-key"] = "abc"
+    _abrir(app, "metadados")
+    campo = app.achar("campoDaChaveDoSgdb")
+    assert campo.property("text") == "abc" and campo.property("erro") is False
+    campo.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    for letra in "a b":
+        QTest.keyClick(app.janela, letra)
+    assert campo.property("text") == "a b" and campo.property("erro") is True
+    assert _esperar(lambda: app.achar("campoDaChaveDoSgdbSubtitulo").property("visible") is True)
+    assert shared.schema.get_string("sgdb-key") == "a"
+    app.preferencias.fechar()
+    _esperar()
+    _abrir(app, "metadados")
+    assert app.achar("campoDaChaveDoSgdb").property("text") == "a"
 
 
 def test_descricao_da_autenticacao_e_o_link_abre_o_navegador_falso(app, monkeypatch):
@@ -594,7 +611,7 @@ def test_textos_das_paginas_geral_e_dos_monitores(app):
     assert app.achar("grupoAoIniciarUmJogo").property("descricao") == (
         "Move o Kyron para outro monitor (se disponível) em vez de minimizá-lo para a barra de tarefas."
     )
-    assert _linha(app, "interruptor-session-move-window") == ("Mover para outro monitor", "")
+    assert _linha(app, "interruptor-session-move-window") == ("Mover o aplicativo para outro monitor ao iniciar um jogo", "")
     assert app.achar("linhaDoMonitor").property("titulo") == "Monitor"
     assert app.achar("linhaDoMonitor").property("model") == ["Monitor 2"]
     assert app.achar("linhaIdentificarMonitores").property("titulo") == "Identificar monitores"
@@ -776,12 +793,13 @@ def test_testar_troca_o_icone_e_mostra_o_resultado(app, fitas_espiadas, monkeypa
     import threading  # noqa: PLC0415
 
     solta = threading.Event()
-    monkeypatch.setattr(session_fita, "aplicar", lambda *_a: solta.wait(5) and False)
+    monkeypatch.setattr(session_fita, "testar", lambda _parar: solta.wait(5) and ["Centro"])
     _abrir(app, "iluminacao")
     assert app.achar("linhaTestarFitasBotao").property("icone") == "media-playback-start"
     _clique(app, "linhaTestarFitasBotao")
     # Durante o teste o botão é o de parar.
     assert _esperar(lambda: app.achar("linhaTestarFitasBotao").property("icone") == "media-playback-stop")
+    assert app.achar("linhaTestarFitasBotao").property("dica") == "Parar o teste"
     assert app.achar("linhaTestarFitas").property("subtitulo") == "Testando\u2026"
     solta.set()
     assert _esperar(lambda: app.achar("linhaTestarFitas").property("subtitulo").startswith("Sem resposta: Centro."))
@@ -884,6 +902,21 @@ def test_aviso_de_busca_sem_resultado(app):
     assert _esperar(lambda: app.achar("avisoSemResultado").property("visible") is True)
     assert app.achar("avisoSemResultado").property("text") == "Nenhum dispositivo encontrado. Confira as credenciais e a região."
     assert "Buscar dispositivos" in _textos(dialogo)
+
+
+def test_falha_ao_aplicar_aparece_na_lista_de_dispositivos(app, monkeypatch):
+    from kyron import fita_wizard  # noqa: PLC0415
+    from kyron.utils.session_fita import Fita  # noqa: PLC0415
+
+    _abrir_o_assistente(app)
+    assistente = app.preferencias.configuracaoDasFitas
+    assistente._mostrar([Fita("Centro", "eb0", "192.0.2.10", "k")])  # noqa: SLF001
+    assert app.achar("avisoAoAplicar").property("visible") is False
+    monkeypatch.setattr(fita_wizard, "gravar_fitas", lambda _lista: False)
+    assistente.salvar()
+    assert _esperar(lambda: app.achar("avisoAoAplicar").property("visible") is True)
+    assert app.achar("avisoAoAplicar").property("text") == "Não foi possível salvar os dispositivos. Tente novamente."
+    assert app.preferencias.configuracaoDasFitas is assistente  # continua aberto, com a seleção
 
 
 def test_esc_fecha_o_assistente_e_volta_as_preferencias(app, flush_idle):
@@ -1392,7 +1425,8 @@ def test_a_roda_nas_preferencias_anda_o_passo_do_gtk(app):
     centro = rolagem.mapToScene(QPointF(rolagem.width() / 2, rolagem.height() / 2))
     QCoreApplication.sendEvent(app.janela, QWheelEvent(centro, centro, QPoint(0, 0), QPoint(0, -120), Qt.MouseButton.NoButton,
                                                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
-    mola = app.achar("molaDasPreferencias")
+    # As listas das linhas de escolha têm a mola delas: a da página é filha direta do conteúdo.
+    mola = next(m for i in _avaliar(rolagem, "contentItem").childItems() for m in i.childItems() if m.objectName() == "molaDaRoda")
     if mola.property("ativa"):  # com animações, a mola da biblioteca: 120 px por entalhe, assentando no destino
         esperado = mola.property("passo")
         assert _esperar(lambda: not mola.property("correndo"), limite=5.0)

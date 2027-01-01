@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // O botão redondo do canto inferior esquerdo que abre as tarefas em andamento; entra deslizando quando uma tarefa começa
 // e volta quando o mouse passa rente ao canto.
@@ -138,7 +137,7 @@ Item {
         height: raiz.tamanho
     }
 
-    Button {
+    BotaoOsd {
         id: circulo
         objectName: "circuloDasTarefas"
         width: raiz.tamanho
@@ -147,16 +146,14 @@ Item {
         y: lugarDoBotao.y
         enabled: raiz.aVista && raiz.pode
         visible: x + width > 0
-        Accessible.name: qsTr("Tarefas em andamento")
+        icone: "view-refresh"
+        dica: qsTr("Tarefas em andamento")
+        girando: raiz.girando
+        balao.y: -balao.height - 6
         HoverHandler {
             id: sobreOBotao
             enabled: raiz.vigiarMouse
             onHoveredChanged: raiz.aoPassarNoBotao(hovered)
-        }
-        Dica {
-            texto: qsTr("Tarefas em andamento")
-            ativa: circulo.hovered
-            y: -height - 6
         }
         onClicked: {
             raiz.esconder(true)
@@ -168,35 +165,7 @@ Item {
             NumberAnimation { objectName: "deslizeDasTarefas"; duration: Tema.duracaoMedia; easing.type: Easing.OutCubic }
         }
 
-        contentItem: Item {
-            Icone {
-                id: glifo
-                anchors.centerIn: parent
-                nome: "view-refresh"
-                cor: "white"
-                opacity: 0.9
-            }
-        }
-        background: Rectangle {
-            radius: width / 2
-            color: circulo.down ? Qt.rgba(0.25, 0.25, 0.25, 0.65)
-                : circulo.hovered ? Qt.rgba(0.15, 0.15, 0.15, 0.65) : Qt.rgba(0, 0, 0, 0.65)
-            Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-            // Sem deslocamento: os anéis deslocados deixam uma meia-lua sob o círculo translúcido, que parece uma borda.
-            Sombra { camadas: [[0, 8, 0, 0, 0, 0, 0.3]]; raio: parent.radius }
-        }
-        AnelDeFoco { ativo: circulo.visualFocus; raio: 17; afastamento: 1 }
-
-        RotationAnimator {
-            id: giro
-            objectName: "giroDasTarefas"
-            target: glifo
-            from: 0
-            to: 360
-            duration: 1200
-            loops: Animation.Infinite
-            running: raiz.girando
-            onRunningChanged: if (!running) glifo.rotation = 0
-        }
+        // Sem deslocamento: os anéis deslocados deixam uma meia-lua sob o círculo translúcido, que parece uma borda.
+        Sombra { z: -2; camadas: [[0, 8, 0, 0, 0, 0, 0.3]]; raio: raiz.tamanho / 2 }
     }
 }

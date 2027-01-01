@@ -6,7 +6,7 @@ import QtQuick.Window
 
 // O assistente da primeira abertura: janela própria com a barra do app, num motor próprio, antes da biblioteca; só
 // desenha, o estado é do `assistente` (kyron/assistente.py).
-Window {
+JanelaPropria {
     id: raiz
     objectName: "janelaDoAssistente"
 
@@ -15,26 +15,16 @@ Window {
     readonly property var modelo: assistente
     readonly property string paginaAtual: modelo.paginas[modelo.indice] || ""
     readonly property bool modalAberto: fitas.visible || loginEpic.visible || loginEa.visible || loginPlaystation.visible || dialogo.visible
-    readonly property bool semAgente: typeof comAgente === "undefined"
-    readonly property QtObject agente: carga.item
+    semAgente: typeof comAgente === "undefined"
+    larguraPedida: 640
+    alturaPedida: 640
+    comContorno: !semAgente
+    barra { objectName: "barraDoAssistente"; visible: !semAgente; comMaximizar: false }
     readonly property real topo: semAgente ? 0 : barra.altura
 
     title: qsTr("Kyron")
-    width: 640
-    height: 640
-    minimumWidth: 640
-    maximumWidth: 640
-    minimumHeight: 640
-    maximumHeight: 640
-    color: Tema.fundo
     flags: semAgente ? Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint : Qt.Window
     visible: true
-
-    Loader {
-        id: carga
-        active: !raiz.semAgente
-        source: "AgenteDaJanela.qml"
-    }
 
     onClosing: (fechar) => fechar.accepted = raiz.modelo.fecharNoX()
 
@@ -59,19 +49,7 @@ Window {
     onProcurandoChanged: Qt.callLater(raiz.recuperarFoco)
     onBaixandoChanged: Qt.callLater(raiz.recuperarFoco)
     onModalAbertoChanged: if (!modalAberto) Qt.callLater(() => Qt.callLater(raiz.recuperarFoco))
-    // O tamanho só depois do `setup`: antes, o QWindowKit o sobrescreve.
-    Component.onCompleted: {
-        if (agente) {
-            agente.setup(raiz)
-            agente.setWindowAttribute("dark-mode", true)
-            barra.ligarAgente()
-            width = 640
-            height = 640
-            minimumWidth = maximumWidth = 640
-            minimumHeight = maximumHeight = 640
-        }
-        Qt.callLater(raiz.recuperarFoco)
-    }
+    Component.onCompleted: Qt.callLater(raiz.recuperarFoco)
 
     Connections {
         target: raiz.modelo
@@ -120,6 +98,7 @@ Window {
         clip: true
         ScrollBar.vertical: BarraDeRolagem {}
         RolagemDaRoda { alvo: pagina }
+        RolagemAoFoco { alvo: pagina }
 
         Column {
             id: coluna
@@ -133,7 +112,7 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: pagina.imagem !== ""
                 source: pagina.imagem
-                sourceSize: Qt.size(128, 128)
+                sourceSize: Qt.size(256, 256)
                 width: 128
                 height: 128
             }
@@ -185,17 +164,6 @@ Window {
                 spacing: 12
             }
         }
-    }
-
-    BarraDeTitulo {
-        id: barra
-        objectName: "barraDoAssistente"
-        anchors { top: parent.top; left: parent.left; right: parent.right }
-        visible: !raiz.semAgente
-        janela: raiz
-        agente: raiz.agente
-        titulo: qsTr("Kyron")
-        comMaximizar: false
     }
 
     Item {
@@ -317,6 +285,7 @@ Window {
                             BarraDeProgresso {
                                 objectName: "barraNasBoasVindas"
                                 width: parent.width
+                                indeterminate: raiz.modelo.atualizador.semTamanho
                                 value: raiz.modelo.atualizador.progresso
                                 corDaTrilha: Tema.botaoSobre
                                 Accessible.name: qsTr("Baixando atualização…")
@@ -324,7 +293,7 @@ Window {
                             Text {
                                 objectName: "porcentagemNasBoasVindas"
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: Math.round(raiz.modelo.atualizador.progresso * 100) + " %"
+                                text: raiz.modelo.atualizador.semTamanho ? "" : Math.round(raiz.modelo.atualizador.progresso * 100) + " %"
                                 textFormat: Text.PlainText
                                 color: Tema.textoSecundario
                                 font { family: Tema.fonte; pixelSize: Tema.legenda }
@@ -462,6 +431,8 @@ Window {
                             id: linhaDaChaveSgdb
                             objectName: "linhaDaChaveSgdb"
                             titulo: qsTr("Chave da API")
+                            subtitulo: erro ? qsTr("A chave contém espaços ou caracteres inválidos.") : ""
+                            erro: !raiz.modelo.chaveDoSgdbValida(text)
                             // Lido uma vez: com a ligação, o espaço digitado sumiria antes da letra seguinte.
                             Component.onCompleted: text = raiz.modelo.chaveSgdb
                             onEditado: raiz.modelo.definirChaveSgdb(text)
@@ -694,15 +665,5 @@ Window {
         id: dialogo
         objectName: "dialogoDoAssistente"
         z: 10
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        z: 1000
-        enabled: false
-        visible: !raiz.semAgente
-        radius: 8
-        color: "transparent"
-        border { width: 1; color: Tema.contorno }
     }
 }

@@ -20,9 +20,9 @@ FocusScope {
     // Página rolável: ↑/↓ rolam quando o vizinho do Tab fica fora dela, e PgUp/PgDn rolam sempre.
     property Flickable rolagemDasSetas: null
     property bool altSegurado: false
-    // Para o diálogo cujo modelo se esvazia ao fechar: a saída mostra a cópia do cartão de antes (como a barra da D37).
-    // Custo: a cópia fica `live` enquanto o diálogo está aberto.
-    property bool congelarAoFechar: false
+    // O tamanho do cartão no último quadro com o diálogo aberto: a saída mostra a cópia desse quadro, no mesmo tamanho, porque
+    // muitos modelos se esvaziam no instante em que fecham. Custo: a cópia fica `live` enquanto o diálogo está aberto.
+    property size _visto: Qt.size(0, 0)
     property Item focoInicial: null
     property string nomeAcessivel: ""
     default property alias conteudo: coluna.data
@@ -46,11 +46,7 @@ FocusScope {
     property real _de: 0
     property real _para: 0
     property real _t: 0
-    readonly property real progresso: _de + (_para - _de) * _mola(_t)
-    function _mola(t) {
-        const w0 = Math.sqrt(500), z = 0.62, wd = w0 * Math.sqrt(1 - z * z)
-        return 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + z * w0 / wd * Math.sin(wd * t))
-    }
+    readonly property real progresso: _de + (_para - _de) * Tema.mola(_t)
     NumberAnimation {
         id: relogio
         target: moldura
@@ -73,7 +69,9 @@ FocusScope {
     function _assentar() {
         _de = _para
         _t = 0
-        if (!aberto) visible = false
+        if (aberto) return
+        visible = false
+        _visto = Qt.size(0, 0)
     }
 
     function dentro(item) {
@@ -148,19 +146,11 @@ FocusScope {
 
     Connections {
         target: moldura.Window.window
-        function onActiveFocusItemChanged() {
-            const r = moldura.rolagemDasSetas
-            const foco = moldura.Window.window.activeFocusItem
-            if (!r || !foco || !moldura.visible) return
-            let dentro = false
-            for (var q = foco; q; q = q.parent) if (q === r.contentItem) { dentro = true; break }
-            if (!dentro) return
-            const topo = foco.mapToItem(r.contentItem, 0, 0).y
-            const base = topo + foco.height
-            if (topo < r.contentY) r.contentY = Math.max(0, topo - 8)
-            else if (base > r.contentY + r.height) r.contentY = Math.max(0, Math.min(r.contentHeight - r.height, base - r.height + 8))
-        }
+        enabled: moldura.aberto
+        function onAfterAnimating() { moldura._visto = Qt.size(cartao.width, cartao.height) }
     }
+
+    RolagemAoFoco { alvo: moldura.rolagemDasSetas }
 
     property bool pedidoPorTeclado: false
     Keys.onEscapePressed: if (fechavel) { pedidoPorTeclado = true; fecharPedido(); pedidoPorTeclado = false }
@@ -213,8 +203,8 @@ FocusScope {
         readonly property real _alturaBase: Math.min(moldura._alturaPedida, moldura.emFolha ? moldura.height - 30 : moldura.height - 2 * moldura.margemV)
         x: Math.round((moldura.width - width) / 2)
         y: moldura.emFolha ? moldura.height - height + (1 - moldura.progresso) * height : Math.round((moldura.height - height) / 2)
-        width: _larguraBase
-        height: _alturaBase
+        width: moldura.aberto || moldura._visto.width <= 0 ? _larguraBase : moldura._visto.width
+        height: moldura.aberto || moldura._visto.width <= 0 ? _alturaBase : moldura._visto.height
         radius: moldura.raio
         color: moldura.cor
         enabled: moldura.aberto
@@ -231,7 +221,6 @@ FocusScope {
         }
         // Largura 0 enquanto aberto: a cópia segue o cartão sem aparecer.
         Item {
-            visible: moldura.congelarAoFechar
             width: moldura.aberto ? 0 : coluna.width
             height: coluna.height
             clip: true
@@ -240,9 +229,9 @@ FocusScope {
                 objectName: "copiaDoDialogo"
                 width: coluna.width
                 height: coluna.height
-                sourceItem: moldura.congelarAoFechar ? coluna : null
+                sourceItem: coluna
                 live: moldura.aberto
-                hideSource: moldura.congelarAoFechar && !moldura.aberto
+                hideSource: !moldura.aberto
             }
         }
         Rectangle {

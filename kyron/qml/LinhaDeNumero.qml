@@ -55,29 +55,25 @@ LinhaDoGrupo {
             selectedTextColor: Tema.texto
             font { family: Tema.fonte; pixelSize: Tema.corpo }
         }
-        down.indicator: Rectangle {
+        down.indicator: CirculoDoBotao {
+            readonly property bool noLimite: caixa.value <= caixa.from
             x: caixa.width - 2 * 34 - 6 + 2
             y: 2
-            width: 30
-            height: 30
-            radius: 15
-            color: !caixa.enabled || caixa.value <= caixa.from ? Tema.botao
-                : caixa.down.pressed ? Tema.pressionado : caixa.down.hovered ? Tema.botaoSobre : Tema.botao
-            opacity: caixa.value <= caixa.from ? Tema.opacidadeDesabilitado : 1
-            Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-            Icone { anchors.centerIn: parent; nome: "list-remove" }
+            tamanho: 30
+            icone: "list-remove"
+            apertado: caixa.enabled && !noLimite && caixa.down.pressed
+            sobre: caixa.enabled && !noLimite && caixa.down.hovered
+            opacity: noLimite ? Tema.opacidadeDesabilitado : 1
         }
-        up.indicator: Rectangle {
+        up.indicator: CirculoDoBotao {
+            readonly property bool noLimite: caixa.value >= caixa.to
             x: caixa.width - 34 + 2
             y: 2
-            width: 30
-            height: 30
-            radius: 15
-            color: !caixa.enabled || caixa.value >= caixa.to ? Tema.botao
-                : caixa.up.pressed ? Tema.pressionado : caixa.up.hovered ? Tema.botaoSobre : Tema.botao
-            opacity: caixa.value >= caixa.to ? Tema.opacidadeDesabilitado : 1
-            Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-            Icone { anchors.centerIn: parent; nome: "list-add" }
+            tamanho: 30
+            icone: "list-add"
+            apertado: caixa.enabled && !noLimite && caixa.up.pressed
+            sobre: caixa.enabled && !noLimite && caixa.up.hovered
+            opacity: noLimite ? Tema.opacidadeDesabilitado : 1
         }
         background: null
     }

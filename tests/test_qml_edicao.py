@@ -4,15 +4,18 @@
 
 """O diálogo de edição e o "Adicionar jogo" (QML offscreen, sem a ponte do QWindowKit)."""
 
+import threading
+
 import pytest
 from PySide6.QtCore import Q_ARG, QCoreApplication, QMetaObject, QPoint, QPointF, Qt, QtMsgType, QUrl, qInstallMessageHandler
-from PySide6.QtGui import QColor, QGuiApplication, QWheelEvent
+from PySide6.QtGui import QColor, QWheelEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from kyron import shared
 from kyron.jogo import Jogo
+from kyron.store.managers import async_manager
 from kyron.utils import session_fita
 from tests.apoio_edicao import jogo
 from tests.apoio_fita import pastas  # noqa: F401  # a pasta descartável das fitas (autouse)
@@ -499,6 +502,7 @@ def test_filtro_de_capa_sem_svg(app):
     assert filtro.startswith("Imagens e vídeos (")
     assert "*.svg" not in filtro
     assert "*.png" in filtro and "*.mp4" in filtro and "*.webm" in filtro
+    assert "*.png" in app.edicao.filtroDoPapel and "*.mp4" not in app.edicao.filtroDoPapel
     assert app.edicao.filtroDoLogo.startswith("Imagens de logo (") and "*.png" in app.edicao.filtroDoLogo
 
 
@@ -582,6 +586,21 @@ def test_aplicar_grava_a_capa_e_a_provisoria_sai_depois(app, tmp_path):
     assert _papel_do_modelo(app, "shortcuts_z2", app.modelo.Papel.Capa) != ""
 
 
+@pytest.mark.parametrize(
+    "campos", [{"source": "playstation", "game_id": "playstation_A", "plataforma": "ps5"}, {"removed": True, "status": "beaten"}]
+)
+def test_enter_no_titulo_sem_executavel_na_tela_aplica(app, store, campos):
+    """O foco nunca vai ao campo escondido: o que se digitasse depois viraria o comando do jogo."""
+    sem_comando = jogo(store, 43, executable="", **campos)
+    app.edicao.abrir(sem_comando.game_id)
+    assert _esperar(lambda: app.achar("campoNome").property("visible") is True)
+    app.achar("campoNome").forceActiveFocus()
+    app.edicao.nome = "Outro nome"
+    QTest.keyClick(app.janela, Qt.Key.Key_Return)
+    assert _esperar(lambda: app.edicao.aberto is False)
+    assert (sem_comando.name, sem_comando.executable) == ("Outro nome", "")
+
+
 def test_capa_presa_nao_aborta_o_aplicar(app, tmp_path, monkeypatch):
     from kyron import edicao as regra  # noqa: PLC0415
 
@@ -626,7 +645,7 @@ def test_capa_ilegivel_na_previa_mostra_a_capa_padrao(app):
     assert _esperar(lambda: app.achar("previaDaCapa").property("source").toString().endswith("library_placeholder.svg"))
 
 
-def test_logo_titulo_e_restaurar(app):
+def test_logo_titulo_e_restaurar(app, tmp_path):
     from kyron.edicao import Escolha  # noqa: PLC0415
 
     app.edicao.abrir("shortcuts_z2")
@@ -637,8 +656,8 @@ def test_logo_titulo_e_restaurar(app):
     assert app.edicao.logoSubtitulo == "Sem logo; o título é exibido"
     assert _esperar(lambda: app.achar("botaoRestaurarLogo").property("visible") is True)
     assert app.achar("botaoRestaurarLogo").property("dica") == "Voltar a escolher o logo automaticamente"
-    app.edicao.escolherLogo(_url("C:/qualquer/logo.png"))
-    assert app.edicao.logoSubtitulo == "Escolhido manualmente"
+    app.edicao.escolherLogo(_url(_imagem(tmp_path / "logo.png")))
+    assert _esperar(lambda: app.edicao.logoSubtitulo == "Escolhido manualmente")
     _clique(app, "botaoRestaurarLogo")
     assert app.edicao.logoSubtitulo == "Automático (SteamGridDB)"
     assert app.edicao._form.logo.modo == "auto"  # noqa: SLF001
@@ -651,9 +670,65 @@ def test_logo_de_arquivo_e_gravado_no_aplicar(app, tmp_path):
     arquivo = _imagem(tmp_path / "logo.png")
     app.edicao.abrir("shortcuts_z2")
     app.edicao.escolherLogo(_url(arquivo))
+    assert app.edicao.ocupado is True, "o Aplicar espera a conferência"
+    assert _esperar(lambda: app.edicao.ocupado is False)
     app.edicao.aplicar()
+    async_manager.esperar_gravacoes()
     assert game_logo.logo_choice(shared.store.get("shortcuts_z2")) == "manual"
     assert arquivo.exists(), "o arquivo da pessoa não é apagado"
+
+
+def test_capa_de_arquivo_vale_pelo_conteudo(app, tmp_path):
+    estranha = _imagem(tmp_path / "capa.png").rename(tmp_path / "capa.imagem")
+    app.edicao.abrir("shortcuts_z2")
+    app.edicao.escolherCapa(_url(estranha))
+    assert _esperar(lambda: app.edicao.ocupado is False and app.edicao.temCapa)
+
+
+@pytest.mark.parametrize("escolher", ["escolherCapa", "escolherLogo"])
+def test_imagem_ilegivel_avisa_e_mantem_a_atual(app, tmp_path, escolher):
+    from kyron.edicao import Escolha  # noqa: PLC0415
+
+    pedidos = []
+    app.aplicativo.dialogoPedido.connect(lambda *a: pedidos.append(a[:2]))
+    ruim = tmp_path / "ruim.png"
+    ruim.write_bytes(b"nada")
+    _imagem(shared.covers_dir / "shortcuts_z2.tiff")
+    app.edicao.abrir("shortcuts_z2")
+    app.edicao._form.logo = Escolha("title")  # noqa: SLF001
+    capa = app.edicao.capa
+    getattr(app.edicao, escolher)(_url(ruim))
+    assert _esperar(lambda: bool(pedidos))
+    assert pedidos == [
+        ("Não foi possível abrir a imagem", "O arquivo está danificado ou não é compatível. A imagem atual foi mantida.")
+    ]
+    assert app.edicao.capa == capa and app.edicao._form.logo == Escolha("title")  # noqa: SLF001
+    assert app.edicao.ocupado is False
+
+
+def test_logo_em_conferencia_perde_para_a_escolha_seguinte(app, tmp_path, monkeypatch):
+    from kyron import edicao as regra  # noqa: PLC0415
+
+    solta = threading.Event()
+    monkeypatch.setattr(regra, "conferir_logo", lambda _arquivo: solta.wait(5))
+    app.edicao.abrir("shortcuts_z2")
+    app.edicao.escolherLogo(_url(_imagem(tmp_path / "logo.png")))
+    app.edicao.restaurarLogo()
+    solta.set()
+    assert _esperar(lambda: app.edicao.ocupado is False)
+    assert app.edicao.logoSubtitulo == "Automático (SteamGridDB)"
+
+
+def test_idiomas_da_busca_de_metadados_chegam_ao_jogo(app, monkeypatch):
+    from kyron.modelos import edicao as modelo  # noqa: PLC0415
+
+    monkeypatch.setattr(modelo, "fetch_times", lambda *_a: None)
+    app.edicao.abrir("shortcuts_z2")
+    app.edicao.steam_escolhida("620", {"name": "Portal 2", "idiomas_steam": ["brazilian"]}, True)
+    assert _esperar(lambda: not app.edicao.ocupado)
+    app.edicao.aplicar()
+    jogo_ = shared.store.get("shortcuts_z2")
+    assert (jogo_.steam_appid, jogo_.idiomas_steam) == ("620", ["brazilian"])
 
 
 def test_papel_de_parede_desabilitado_com_um_monitor(app, monkeypatch):
@@ -962,6 +1037,21 @@ def test_seletor_da_steam_pelo_appid_e_modal_e_preenche_o_campo(app, steam):
     assert _esperar(lambda: _foco_dentro_de(app, "botaoBuscarAppid"))
 
 
+def test_item_que_nao_e_jogo_avisa_e_mantem_a_lista_com_o_foco(app, steam):
+    from kyron.utils.steam import SteamNotAGameError  # noqa: PLC0415
+
+    steam.erro_do_get = SteamNotAGameError()
+    app.edicao.abrir("shortcuts_z1")
+    app.edicao.seletorDaSteam.abrir("Alfa")
+    assert _esperar(lambda: _nasceu_visivel(app, "seletorDaSteamLinha1"))
+    app.achar("seletorDaSteamLinha1Botao").forceActiveFocus()
+    QTest.keyClick(app.janela, Qt.Key.Key_Space)
+    assert _esperar(lambda: app.achar("textoDoAviso").property("text") == "Este item não é um jogo. Escolha outro resultado.")
+    assert _esperar(lambda: app.achar("seletorDaSteamLinha1").isVisible())
+    assert _visivel(app, "seletorDaSteamVazio") is False
+    assert _esperar(lambda: app.achar("seletorDaSteamLinha1Botao").property("activeFocus") is True)
+
+
 def test_buscar_metadados_pelo_botao_do_titulo(app, steam):
     app.edicao.abrir("shortcuts_z1")
     app.edicao.nome = "Portal"
@@ -1175,6 +1265,7 @@ def test_seletor_de_papel_escolhe_ajusta_e_o_aplicar_grava(app, wallhaven):
     assert app.edicao.papelSubtitulo == "Escolhido manualmente"
     entregue = app.edicao._form.papel_de_parede.arquivo  # noqa: SLF001
     app.edicao.aplicar()
+    async_manager.esperar_gravacoes()
     jogo_ = shared.store.get("shortcuts_z2")
     assert session_wallpaper.escolha(jogo_) == "manual"
     assert session_wallpaper.posicoes_escolhidas(jogo_.game_id).retrato == 0.25
@@ -1686,12 +1777,12 @@ def _girar(app, grade, x, y, angulo=-120):
 
 @pytest.mark.parametrize("nome", ["seletorDeCapa", "seletorDePapel"])
 def test_a_roda_rola_a_grade_um_passo_por_entalhe_em_toda_a_pagina(app, sgdb, wallhaven, nome):
-    """Um entalhe rola o mesmo nas laterais, sobre a grade e na borda: o `GridView` e o `WheelHandler` não somam."""
+    """Um entalhe rola o mesmo nas laterais, sobre a grade e na borda: as duas áreas da roda não somam."""
     erros = []
     anterior = qInstallMessageHandler(lambda _tipo, _ctx, texto: erros.append(texto))
     try:
         grade, pagina = _grade_longa(app, wallhaven, nome)
-        passo = QGuiApplication.styleHints().wheelScrollLines() * 24
+        passo = grade.height() ** (2 / 3)
         y = pagina.mapToScene(QPointF(0, pagina.height() / 2)).y()
         esquerda = pagina.mapToScene(QPointF(0, 0)).x()
         inicio_da_grade = grade.mapToScene(QPointF(0, 0)).x()

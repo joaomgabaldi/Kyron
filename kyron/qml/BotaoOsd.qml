@@ -6,6 +6,9 @@ Button {
 
     property string icone
     property string dica
+    // O ícone gira (trabalho em andamento).
+    property bool girando: false
+    property alias balao: balao
 
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
@@ -18,10 +21,21 @@ Button {
 
     contentItem: Item {
         Icone {
+            id: glifo
             anchors.centerIn: parent
             nome: botao.icone
             cor: "white"
             opacity: 0.9
+        }
+        RotationAnimator {
+            objectName: "giroDoBotao"
+            target: glifo
+            from: 0
+            to: 360
+            duration: 1200
+            loops: Animation.Infinite
+            running: botao.girando && Tema.animacoes
+            onRunningChanged: if (!running) glifo.rotation = 0
         }
     }
     background: Rectangle {
@@ -31,5 +45,5 @@ Button {
         AnelDeFoco { ativo: botao.visualFocus; raio: parent.radius }
     }
 
-    Dica { texto: botao.dica; ativa: botao.hovered; someAoClicar: true }
+    Dica { id: balao; texto: botao.dica; ativa: botao.hovered; someAoClicar: true }
 }

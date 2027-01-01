@@ -28,6 +28,7 @@ from kyron.modelos.controle import ControleDaGrade
 from kyron.modelos.detalhes import DetalhesDoJogo
 from kyron.modelos.edicao import ModeloDaEdicao
 from kyron.modelos.historico import HistoricoDeSessoes
+from kyron.modelos.jogos_removidos import JogosRemovidos
 from kyron.modelos.novidades import Novidades
 from kyron.modelos.preferencias import Preferencias
 from kyron.modelos.restauracao import ContinuacaoDaRestauracao
@@ -165,6 +166,7 @@ class _App:
         self.novidades = Novidades(self.ponte.fila, NewsChecker())
         self.sobre = Sobre(self.ponte.fila)
         self.zerados_manuais = SeletorDeZerados()
+        self.jogos_removidos = JogosRemovidos(self.aplicativo, self.restauracao)
         self.caixa_da_anotacao = CaixaDaAnotacao()
         self.leitor = _LeitorFalso()
         self.sessao = ModeloDaSessao(self.ponte.fila, big_picture=self.big_picture)  # a ligação real do app.py
@@ -193,6 +195,7 @@ class _App:
             ("novidades", self.novidades),
             ("sobre", self.sobre),
             ("zeradosManuais", self.zerados_manuais),
+            ("jogosRemovidos", self.jogos_removidos),
             ("caixaDaAnotacao", self.caixa_da_anotacao),
         ):  # fmt: skip
             contexto.setContextProperty(nome, valor)

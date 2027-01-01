@@ -127,7 +127,7 @@ def test_logo_truncado_volta_ao_titulo(app_qt, tmp_path):
     app.fechar()
 
 
-def test_zerado_mostra_excluir_e_nao_jogar(app_qt):
+def test_zerado_mostra_remover_e_nao_jogar(app_qt):
     app = _App(_jogos((1, "Alfa", {}), (2, "Zero", {"removed": True, "status": "beaten"})))
     QMetaObject.invokeMethod(app.achar("botaoZerados"), "click", Qt.ConnectionType.DirectConnection)
     assert _esperar(lambda: app.janela.property("paginaAtual") == "zerados")
@@ -136,9 +136,8 @@ def test_zerado_mostra_excluir_e_nao_jogar(app_qt):
     assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
     pagina = app.achar("paginaDoJogo")
     assert _achar(pagina, "botaoJogarDaPagina").property("visible") is False
-    assert _achar(pagina, "botaoRemover").property("visible") is False
+    assert _achar(pagina, "botaoRemover").property("visible") is True
     assert _achar(pagina, "botaoBuscarDaPagina").property("visible") is False
-    assert _achar(pagina, "botaoExcluir").property("visible") is True
     # Foco ao abrir um zerado: o botão de status.
     assert _esperar(lambda: _foco_dentro_de(app, "botaoStatus"))
     app.fechar()
@@ -281,76 +280,52 @@ def test_jogar_emite_o_sinal_e_excluir_so_pergunta(app_qt):
     _clicar(app, _cartoes(app, "gradeDeZerados")[0])
     assert _esperar(lambda: app.janela.property("paginaAtual") == "jogo")
     pagina = app.achar("paginaDoJogo")
-    pagina.excluir.connect(lambda: recebidos.append("excluir"))
-    QMetaObject.invokeMethod(_achar(pagina, "botaoExcluir"), "click", Qt.ConnectionType.DirectConnection)
-    # O botão só pergunta; o sinal sai depois da confirmação.
-    assert recebidos == ["jogar"]
+    pagina.remover.connect(lambda: recebidos.append("remover"))
+    QMetaObject.invokeMethod(_achar(pagina, "botaoRemover"), "click", Qt.ConnectionType.DirectConnection)
+    assert recebidos == ["jogar", "remover"]
     app.fechar()
 
 
-def test_excluir_pede_confirmacao(app_qt):
+def test_remover_um_zerado_nao_pergunta(app_qt):
     zero = {"removed": True, "status": "beaten", "executable": ""}
     app = _App(_jogos((1, "Zero", zero)))
-    excluidos = []
-    app.loja.excluir = lambda jogo: excluidos.append(jogo)
     app.detalhes.mostrar("imported_1")
     QMetaObject.invokeMethod(app.janela, "abrirDetalhes", Qt.ConnectionType.DirectConnection, Q_ARG("QVariant", "imported_1"))
     _esperar()
-    pagina = app.achar("paginaDoJogo")
-    dialogo = _achar(pagina, "dialogoExcluir")
-    assert dialogo.property("visible") is False
-    QMetaObject.invokeMethod(_achar(pagina, "botaoExcluir"), "click", Qt.ConnectionType.DirectConnection)
-    assert dialogo.property("visible") is True
-    assert dialogo.property("titulo") == "Excluir Zero?"
-    assert dialogo.property("corpo") == "Tem certeza que deseja excluir este jogo? Esta ação é irreversível."
-    assert dialogo.property("destrutivo") is True
-    # Cancelar (Esc) não exclui.
-    QTest.keyClick(app.janela, Qt.Key.Key_Escape)
-    assert dialogo.property("visible") is False and excluidos == []
-    QMetaObject.invokeMethod(_achar(pagina, "botaoExcluir"), "click", Qt.ConnectionType.DirectConnection)
-    QMetaObject.invokeMethod(_achar(dialogo, "botaoConfirmarDoDialogo"), "click", Qt.ConnectionType.DirectConnection)
-    assert len(excluidos) == 1
+    QMetaObject.invokeMethod(_achar(app.achar("paginaDoJogo"), "botaoRemover"), "click", Qt.ConnectionType.DirectConnection)
+    assert app.janela.property("modalAberto") is False
+    assert app.loja.get("imported_1").em_removidos
+    assert _esperar(lambda: app.janela.property("paginaAtual") != "jogo")
     app.fechar()
 
 
-def _abrir_excluir(app):
-    app.detalhes.mostrar("imported_1")
-    QMetaObject.invokeMethod(app.janela, "abrirDetalhes", Qt.ConnectionType.DirectConnection, Q_ARG("QVariant", "imported_1"))
-    _esperar()
-    pagina = app.achar("paginaDoJogo")
-    botao = _achar(pagina, "botaoExcluir")
+def test_pergunta_da_pagina_e_modal_para_teclado_e_controle(app_qt):
+    app = _App(_jogos((1, "Alfa", {"track_updates": True, "update_available_ts": 5})))
+    pagina = _abrir_pelo_cartao(app)
+    botao, dialogo = _achar(pagina, "botaoRemover"), _achar(pagina, "dialogoAtualizacao")
     botao.forceActiveFocus()
-    QMetaObject.invokeMethod(botao, "click", Qt.ConnectionType.DirectConnection)
-    return pagina, _achar(pagina, "dialogoExcluir"), botao
-
-
-def test_dialogo_destrutivo_e_modal_para_teclado_e_controle(app_qt):
-    app = _App(_jogos((1, "Zero", {"removed": True, "status": "beaten", "executable": ""})))
-    pagina, dialogo, botao = _abrir_excluir(app)
-    # Foco inicial no Cancelar (a ação é destrutiva).
-    assert _esperar(lambda: _foco_dentro_de(app, "botaoCancelarDoDialogo"))
+    QMetaObject.invokeMethod(dialogo, "abrir", Qt.ConnectionType.DirectConnection)
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoConfirmarDoDialogo"))
     cliques = []
-    for nome in ("botaoEditar", "botaoExcluir", "botaoStatus"):
+    for nome in ("botaoEditar", "botaoRemover", "botaoStatus"):
         _achar(pagina, nome).clicked.connect(lambda n=nome: cliques.append(n))
     for tecla in (Qt.Key.Key_Left, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Tab, Qt.Key.Key_Tab, Qt.Key.Key_Tab):
         QTest.keyClick(app.janela, tecla)
         assert dialogo.property("visible") is True
         assert _foco_dentro_de(app, "botaoCancelarDoDialogo") or _foco_dentro_de(app, "botaoConfirmarDoDialogo")
-    # Seis teclas deixaram o foco no Cancelar; esquerda e direita alternam entre os dois botões.
-    assert _foco_dentro_de(app, "botaoCancelarDoDialogo")
-    QTest.keyClick(app.janela, Qt.Key.Key_Right)
+    # Seis teclas deixaram o foco onde começou; esquerda e direita alternam entre os dois botões.
     assert _foco_dentro_de(app, "botaoConfirmarDoDialogo")
     QTest.keyClick(app.janela, Qt.Key.Key_Left)
     assert _foco_dentro_de(app, "botaoCancelarDoDialogo")
-    # O A do controle só aperta o botão do diálogo: Cancelar.
-    app.controle.mover.emit(1, 0)
+    QTest.keyClick(app.janela, Qt.Key.Key_Right)
     assert _foco_dentro_de(app, "botaoConfirmarDoDialogo")
+    # O A do controle só aperta o botão do diálogo: "Ainda não".
     app.controle.mover.emit(-1, 0)
     assert _foco_dentro_de(app, "botaoCancelarDoDialogo")
     app.controle.ativar.emit()
     assert dialogo.property("visible") is False and cliques == []
-    # Ao fechar, o foco volta ao botão que abriu.
-    assert _esperar(lambda: _foco_dentro_de(app, "botaoExcluir"))
+    # Ao fechar, o foco volta ao botão de antes.
+    assert _esperar(lambda: _foco_dentro_de(app, "botaoRemover"))
     app.fechar()
 
 
@@ -405,7 +380,7 @@ def test_aviso_de_atualizacao_e_ambar(app_qt):
     _abrir_pelo_cartao(app, 0)
     aviso = app.achar("avisoDeAtualizacao")
     assert _esperar(lambda: aviso.property("visible") is True)
-    cor = aviso.property("contentItem").childItems()[1].property("color")
+    cor = aviso.property("corDoTexto")
     assert cor.red() > cor.blue() + 60, cor.name()  # âmbar, nem cinza nem preto
     app.fechar()
 
@@ -670,59 +645,6 @@ def test_barra_transparente_com_o_fundo_por_baixo_so_nos_detalhes(app_qt):
     app.fechar()
 
 
-def test_fundo_da_barra_acompanha_o_deslize_da_pagina(app_qt):
-    app = _App(_tres())
-    pilha, janela = app.achar("pilha"), app.janela
-    assert janela.property("deslocamentoDoFundo") == 0
-    # Em repouso o fundo fica no lugar, mesmo com o `avanco` parado em 0 (animações desligadas nunca o movem).
-    pilha.setProperty("avanco", 0.5)
-    assert janela.property("deslocamentoDoFundo") == 0
-    pilha.setProperty("avanco", 1)
-    _abrir_pelo_cartao(app)
-    assert _esperar(lambda: janela.property("deslocamentoDoFundo") == 0)
-    app.fechar()
-
-
-def test_barra_antiga_fica_ate_a_pagina_nova_cobrir(app_qt):
-    """A barra é da página: a de Todos fica intacta onde os Detalhes ainda não chegaram, e a barra nova
-    (transparente, com a seta de voltar) entra com a página.
-
-    Os testes rodam sem animações (o `push` acaba na hora): o deslize é o `avancoDaPilha`, posto a andar devagar."""
-    from PySide6.QtQuick import QQuickItem  # noqa: PLC0415
-
-    app = _App(_tres())
-    janela = app.janela
-    copia = app.achar("barraDeAntes")
-    fonte = copia.findChild(QQuickItem, "copiaDaBarra")
-    contexto = QQmlEngine.contextForObject(janela)
-
-    def rodar(codigo):
-        QQmlExpression(contexto, janela, codigo).evaluate()
-
-    assert fonte.property("live") is True
-    assert copia.property("width") == 0
-    rodar("janela.empurrar(paginaDasNovidades); avancoDaPilha.duration = 60000; avancoDaPilha.from = 0;"
-          " avancoDaPilha.to = 1; avancoDaPilha.restart()")
-    # Durante o deslize: a cópia congela a barra de antes e cobre até a borda da página que entra, e a barra nova
-    # está deslocada até essa mesma borda.
-    deslocamento = janela.property("deslocamentoDoFundo")
-    assert deslocamento > 0
-    assert fonte.property("live") is False
-    assert janela.property("deslocamentoDaBarra") == deslocamento
-    assert copia.property("width") == deslocamento
-    # No fim do deslize, a barra nova está no lugar e a cópia volta a acompanhar a barra, sem largura.
-    rodar("avancoDaPilha.complete()")
-    assert janela.property("deslocamentoDaBarra") == 0
-    assert copia.property("width") == 0
-    assert fonte.property("live") is True
-    # A volta não usa a cópia: a barra de antes volta na hora, como antes.
-    rodar("janela.voltar(); avancoDaPilha.from = 0.5; avancoDaPilha.to = 0; avancoDaPilha.restart()")
-    assert janela.property("deslocamentoDoFundo") > 0
-    assert janela.property("deslocamentoDaBarra") == 0
-    rodar("avancoDaPilha.complete()")
-    app.fechar()
-
-
 def test_rotulos_da_pagina_tem_a_linha_de_17_px_da_main(app_qt):
     # Segoe UI de 12 px: a linha tem 17 px; sem isso a coluna inteira ficaria 14 px mais baixa.
     app = _App(_tres())
@@ -761,7 +683,7 @@ def test_clique_na_pagina_nao_vaza_para_a_biblioteca(app_qt):
     cartao = _cartoes(app)[0]
     ponto = cartao.mapToScene(cartao.boundingRect().center()).toPoint()
     _abrir_pelo_cartao(app)
-    assert _esperar(lambda: app.achar("pilha").property("avanco") == 1)
+    assert _esperar(lambda: app.janela.property("emTroca") is False)
     biblioteca = app.achar("pagina")
     pedidos = []
     biblioteca.connect(SIGNAL("editar(QString)"), pedidos.append)
@@ -971,9 +893,9 @@ def animacoes(request, monkeypatch, tmp_path):
 
 
 def _paginas(app):
-    """Os nomes das páginas da pilha, da de baixo à de cima."""
+    """Os nomes das páginas da pilha a que se pode voltar e da que está na tela, da de baixo à de cima."""
     pilha = app.achar("pilha")
-    return [_expr(pilha, f"get({i}).objectName") for i in range(pilha.property("depth"))]
+    return [_expr(pilha, f"get({i}).objectName") for i in range(pilha.property("depth")) if not _expr(pilha, f"get({i}).descartada === true")]
 
 
 def _balao(app):

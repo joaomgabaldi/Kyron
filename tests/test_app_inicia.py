@@ -146,7 +146,7 @@ def test_aviso_chega_como_texto(app_qt):
 
 def test_iniciar_roda_o_executavel_do_jogo(app_qt, monkeypatch):
     lancados = []
-    monkeypatch.setattr("kyron.jogo.run_executable", lambda comando, admin: lancados.append((comando, admin)))
+    monkeypatch.setattr("kyron.jogo.run_executable", lambda comando, admin, _ao_falhar: lancados.append((comando, admin)))
     modelo = ModeloDaBiblioteca()
     jogo = Jogo({"game_id": "a", "source": "imported", "name": "Alfa", "executable": "fake.exe"})
     jogo.save = lambda: None

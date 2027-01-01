@@ -5,7 +5,6 @@
 """A caixa do "Onde eu parei" muda de tamanho pelo puxador e lembra o tamanho (regra pura e QML)."""
 
 from PySide6.QtCore import QMetaObject, QPoint, Qt
-from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 
 from kyron import shared
@@ -110,7 +109,10 @@ def test_puxador_aumenta_a_caixa_e_grava_ao_soltar(app_qt):
     assert balao.property("contentItem").property("width") == 320
     assert _guardado() == caixa.MINIMO
     puxador = _achar(balao.property("contentItem"), "puxadorDaAnotacao")
-    assert QQmlExpression(QQmlEngine.contextForObject(puxador), puxador, "ToolTip.text").evaluate()[0] == "Arraste para mudar o tamanho"
+    dica = _achar(puxador, "dica")  # a do app
+    assert dica.property("texto") == "Arraste para mudar o tamanho" and dica.property("visible") is False
+    QTest.mouseMove(app.janela, puxador.mapToScene(puxador.boundingRect().center()).toPoint())
+    assert _esperar(lambda: dica.property("visible") is True)
 
     _arrastar_puxador(app, balao, 60, 40)
 

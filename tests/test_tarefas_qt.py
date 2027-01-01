@@ -42,6 +42,7 @@ from kyron.modelos.sessao import ModeloDaSessao
 from kyron.modelos.tarefas import PainelDasTarefas, acao_ao_fechar, pode_mostrar
 from kyron.saves import backup_de_saves
 from kyron.utils import window_geometry
+from tests.apoio_qml_biblioteca import ligar_animacoes
 from tests.apoio_registro import _apagar_chave
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -178,6 +179,16 @@ class _Cena:
 
 @pytest.fixture
 def cena(app_qt):  # noqa: ARG001
+    c = _Cena()
+    yield c
+    c.fechar()
+    _esperar()
+
+
+@pytest.fixture
+def cena_animada(app_qt, monkeypatch, tmp_path):  # noqa: ARG001
+    ligar_animacoes(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "QML", tmp_path / "qml")
     c = _Cena()
     yield c
     c.fechar()
@@ -427,8 +438,9 @@ def test_sessao_esconde_o_botao(cena, flush_idle):
     assert not _a_vista(cena)
 
 
-def test_girar_para_quando_a_tarefa_acaba(cena, flush_idle):
-    giro = cena.achar("giroDasTarefas")
+def test_girar_para_quando_a_tarefa_acaba(cena_animada, flush_idle):
+    cena = cena_animada
+    giro = cena.achar("giroDoBotao")
     tarefa = tarefas.comecar("Importação", 1)
     flush_idle()
     assert cena.botao.property("girando") is True
@@ -566,7 +578,18 @@ def test_sessao_esconde_o_botao_sem_deslizar(cena, flush_idle):
     assert cena.botao.property("deslizar") is True  # o deslize volta para a próxima vez
 
 
-def test_fim_da_tarefa_recolhe_deslizando(cena, flush_idle):
+def test_sem_as_animacoes_do_windows_o_botao_nao_desliza_nem_gira(cena, flush_idle):
+    tarefa = tarefas.comecar("Importação", 1)
+    flush_idle()
+    assert cena.circulo.property("x") == 12
+    assert cena.achar("giroDoBotao").property("running") is False
+    tarefa.terminar()
+    flush_idle()
+    assert cena.circulo.property("x") < -34
+
+
+def test_fim_da_tarefa_recolhe_deslizando(cena_animada, flush_idle):
+    cena = cena_animada
     tarefa = tarefas.comecar("Importação", 1)
     flush_idle()
     assert _esperar(lambda: cena.circulo.property("x") == 12)

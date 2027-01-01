@@ -56,7 +56,7 @@ GridView {
     keyNavigationEnabled: true
     currentIndex: 0
 
-    RolagemPorMola { objectName: "rolagemPorMola"; alvo: grade; ativa: Tema.animacoes }
+    RolagemDaRoda { alvo: grade }
 
     Keys.onReturnPressed: { porTeclado = true; abrirDoAtual() }
     Keys.onEnterPressed: { porTeclado = true; abrirDoAtual() }
@@ -118,14 +118,14 @@ GridView {
     add: Transition {
         objectName: "entradaDaCapa"
         enabled: Tema.animacoes && grade.filtrando
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { property: "scale"; from: 0.92; to: 1; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Tema.duracaoCurta; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "scale"; from: 0.92; to: 1; duration: Tema.duracaoCurta; easing.type: Easing.OutCubic }
     }
     remove: Transition {
         objectName: "saidaDaCapa"
         enabled: Tema.animacoes && grade.filtrando
-        NumberAnimation { property: "opacity"; to: 0; duration: 150; easing.type: Easing.InCubic }
-        NumberAnimation { property: "scale"; to: 0.92; duration: 150; easing.type: Easing.InCubic }
+        NumberAnimation { property: "opacity"; to: 0; duration: Tema.duracaoRapida; easing.type: Easing.InCubic }
+        NumberAnimation { property: "scale"; to: 0.92; duration: Tema.duracaoRapida; easing.type: Easing.InCubic }
     }
 
     function abrirDoAtual() {
@@ -180,7 +180,7 @@ GridView {
         rolagemDoControle.to = alvo
         rolagemDoControle.start()
     }
-    NumberAnimation { id: rolagemDoControle; objectName: "rolagemDoControle"; target: grade; property: "contentY"; duration: 200; easing.type: Easing.OutCubic }
+    NumberAnimation { id: rolagemDoControle; objectName: "rolagemDoControle"; target: grade; property: "contentY"; duration: Tema.duracaoCurta; easing.type: Easing.OutCubic }
 
     // A máscara dos cantos das capas, uma para todos os cartões (cada um criaria a sua, uma camada fora da tela a mais).
     Item {

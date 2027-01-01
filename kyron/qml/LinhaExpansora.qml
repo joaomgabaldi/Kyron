@@ -42,7 +42,7 @@ LinhaDoGrupo {
     Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: linha._topo }
         height: linha._cabecalho
-        AnelDeFoco { ativo: chave.visualFocus || seta.visualFocus; raio: 12; afastamento: -2 }
+        AnelDeFoco { ativo: chave.visualFocus; raio: 12; afastamento: -2 }
     }
 
     Text {
@@ -71,59 +71,34 @@ LinhaDoGrupo {
         id: lado
         anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: linha._topo + (linha._cabecalho - height) / 2 }
         spacing: 12
-        Switch {
+        Interruptor {
             id: chave
             objectName: linha.objectName + "Chave"
-            focusPolicy: Qt.StrongFocus
-            hoverEnabled: true
-            padding: 0
-            Keys.onReturnPressed: click()
-            Keys.onEnterPressed: click()
             Accessible.name: linha.titulo
             onToggled: { linha.expandida = checked; linha.alternado() }
-            indicator: Rectangle {
-                implicitWidth: 46
-                implicitHeight: 26
-                radius: 14
-                color: chave.checked ? Tema.destaque : Tema.mistura(chave.pressed ? 0.25 : chave.hovered ? 0.20 : 0.15)
-                Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
-                Rectangle {
-                    x: chave.checked ? parent.width - width - 3 : 3
-                    y: 3
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: chave.checked || chave.hovered || chave.pressed ? "white"
-                        : Qt.rgba(0.8 + 0.2 * Tema.vista.r, 0.8 + 0.2 * Tema.vista.g, 0.8 + 0.2 * Tema.vista.b, 1)
-                    Behavior on x { NumberAnimation { duration: Tema.duracaoCurta; easing { type: Easing.Bezier; bezierCurve: Tema.curva } } }
-                }
-            }
         }
-        FocusScope {
+        Button {
             id: seta
             objectName: linha.objectName + "Seta"
-            property bool visualFocus: false
             width: 16
             height: 26
+            padding: 0
             opacity: linha.checked ? 1 : Tema.opacidadeDesabilitado
             enabled: linha.checked
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
+            focusPolicy: Qt.StrongFocus
             Accessible.name: linha.aberta ? qsTr("Recolher") : qsTr("Expandir")
-            onActiveFocusChanged: if (!activeFocus) visualFocus = false
-            Keys.onPressed: event => {
-                visualFocus = true
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                    linha.expandida = !linha.expandida
-                    event.accepted = true
+            Keys.onReturnPressed: click()
+            Keys.onEnterPressed: click()
+            onClicked: linha.expandida = !linha.expandida
+            background: Item { AnelDeFoco { ativo: seta.visualFocus; raio: 4; afastamento: 2 } }
+            contentItem: Item {
+                Icone {
+                    anchors.centerIn: parent
+                    nome: "pan-down"
+                    cor: linha.aberta ? Tema.destaqueTexto : Tema.texto
+                    rotation: linha.aberta ? 180 : 0
+                    Behavior on rotation { enabled: Tema.animacoes; NumberAnimation { duration: Tema.duracaoCurta; easing { type: Easing.Bezier; bezierCurve: Tema.curva } } }
                 }
-            }
-            Icone {
-                anchors.centerIn: parent
-                nome: "pan-down"
-                cor: linha.aberta ? Tema.destaqueTexto : Tema.texto
-                rotation: linha.aberta ? 180 : 0
-                Behavior on rotation { enabled: Tema.animacoes; NumberAnimation { duration: Tema.duracaoCurta; easing { type: Easing.Bezier; bezierCurve: Tema.curva } } }
             }
         }
     }

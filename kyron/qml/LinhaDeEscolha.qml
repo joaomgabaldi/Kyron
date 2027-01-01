@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Window
 
 LinhaDoGrupo {
     id: linha
@@ -59,6 +60,7 @@ LinhaDoGrupo {
             required property var modelData
             required property int index
             width: caixa.popup.width - 2 * caixa.popup.padding
+            Accessible.name: modelData
             implicitWidth: textoDaOpcao.implicitWidth + 12 + 12 + 22
             implicitHeight: 32
             hoverEnabled: true
@@ -95,12 +97,22 @@ LinhaDoGrupo {
             larguraDoMaior = maior + 12 + 12 + 22
         }
         TextMetrics { id: medida; font { family: Tema.fonte; pixelSize: Tema.corpo } }
+        // O leitor de tela fica no foco, que não sai da caixa: a opção realçada é anunciada.
+        onHighlighted: indice => Accessible.announce(textAt(indice))
+        // A lista ocupa no máximo o maior dos dois vãos da janela, abaixo ou acima da caixa, e rola.
+        property real espacoDaLista: 0
+        function medirEspaco() {
+            const topo = mapToItem(null, 0, 0).y
+            espacoDaLista = Math.max(topo, Window.height - topo - height) - 2 - 6
+        }
         popup: Popup {
-            onAboutToShow: caixa.medirOpcoes()
+            onAboutToShow: { caixa.medirOpcoes(); caixa.medirEspaco() }
+            // `Center`: o item atual à vista, com os vizinhos dos dois lados.
+            onOpened: lista.positionViewAtIndex(caixa.highlightedIndex, ListView.Center)
             width: Math.max(linha.larguraDaCaixa, Math.min(caixa.larguraDoMaior + 2 * padding, linha.width))
             x: caixa.width - width - 6
             y: caixa.height + 2
-            implicitHeight: contentItem.implicitHeight + 2 * padding
+            height: Math.min(contentItem.implicitHeight + 2 * padding, caixa.espacoDaLista)
             padding: 6
             popupType: Popup.Item
             contentItem: ListView {
@@ -109,6 +121,11 @@ LinhaDoGrupo {
                 implicitHeight: contentHeight
                 model: caixa.popup.visible ? caixa.delegateModel : null
                 currentIndex: caixa.highlightedIndex
+                highlightMoveDuration: 0
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: BarraDeRolagem {}
+                RolagemDaRoda { alvo: lista }
+                RolagemAoFoco { alvo: lista }
             }
             background: Rectangle {
                 radius: 15

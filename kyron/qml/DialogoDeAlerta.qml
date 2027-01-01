@@ -155,12 +155,14 @@ MolduraDoDialogo {
                 rightPadding: 20
                 raio: 12
                 cortarRotulo: true
-                readonly property Item proximo: botoes.itemAt((index + 1) % area.quantos)
-                readonly property Item anterior: botoes.itemAt((index + area.quantos - 1) % area.quantos)
-                Keys.onRightPressed: proximo.forceActiveFocus(Qt.TabFocusReason)
-                Keys.onTabPressed: proximo.forceActiveFocus(Qt.TabFocusReason)
-                Keys.onLeftPressed: anterior.forceActiveFocus(Qt.BacktabFocusReason)
-                Keys.onBacktabPressed: anterior.forceActiveFocus(Qt.BacktabFocusReason)
+                // Na tecla, e não numa ligação: `itemAt` não avisa, e o vizinho ainda não existe quando este nasce.
+                function focarVizinho(passo, motivo) {
+                    botoes.itemAt((index + passo + area.quantos) % area.quantos).forceActiveFocus(motivo)
+                }
+                Keys.onRightPressed: focarVizinho(1, Qt.TabFocusReason)
+                Keys.onTabPressed: focarVizinho(1, Qt.TabFocusReason)
+                Keys.onLeftPressed: focarVizinho(-1, Qt.BacktabFocusReason)
+                Keys.onBacktabPressed: focarVizinho(-1, Qt.BacktabFocusReason)
                 onClicked: alerta.responder(modelData.id)
             }
         }

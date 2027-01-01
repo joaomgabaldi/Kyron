@@ -63,7 +63,13 @@ Item {
         height: 46
         radius: height / 2
         color: Tema.aviso
-        opacity: camada.fila && camada.fila.visivel ? 1 : 0
+        readonly property bool aparece: !!camada.fila && camada.fila.visivel
+        // O leitor de tela lê o aviso quando ele aparece e quando o texto muda: ninguém leva o foco até ele.
+        function anunciar() { if (aparece && textoDoAviso.text !== "") Accessible.announce(textoDoAviso.text) }
+        onApareceChanged: Qt.callLater(anunciar)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: textoDoAviso.text
+        opacity: aparece ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Tema.duracaoCurta; easing { type: Easing.Bezier; bezierCurve: Tema.curva } } }
 
@@ -92,6 +98,7 @@ Item {
                 rightPadding: 6
                 width: aviso.width - aviso._botoes - 18
                 text: camada.fila ? camada.fila.texto : ""
+                onTextChanged: Qt.callLater(aviso.anunciar)
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: "white"

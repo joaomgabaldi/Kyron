@@ -284,12 +284,12 @@ def test_um_modal_cobre_e_tranca_a_barra(app):
     assert _esperar(lambda: barra.property("enabled") is True)
 
 
-def test_a_confirmacao_de_excluir_da_pagina_do_jogo_tranca_a_barra(app):
+def test_a_confirmacao_da_pagina_do_jogo_tranca_a_barra(app):
     """O diálogo de PaginaDoJogo também trava e cobre a barra (nada de Voltar com a pergunta aberta)."""
     pagina = _abrir_pelo_cartao(app)
     barra = app.achar("barraDeTitulo")
     assert barra.property("enabled") is True
-    QMetaObject.invokeMethod(_achar(pagina, "botaoExcluir"), "click", Qt.ConnectionType.DirectConnection)
+    QMetaObject.invokeMethod(_achar(pagina, "dialogoAtualizacao"), "abrir", Qt.ConnectionType.DirectConnection)
     assert _esperar(lambda: barra.property("enabled") is False)
     assert barra.property("z") == 0
     voltar = app.achar("botaoVoltar")

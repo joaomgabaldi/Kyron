@@ -1,6 +1,7 @@
 module Cartridges
 singleton Tema 1.0 Tema.qml
 BarraDeTitulo 1.0 BarraDeTitulo.qml
+JanelaPropria 1.0 JanelaPropria.qml
 Principal 1.0 Principal.qml
 CartaoDoJogo 1.0 CartaoDoJogo.qml
 Grade 1.0 Grade.qml
@@ -20,7 +21,9 @@ DialogoDeConfirmacao 1.0 DialogoDeConfirmacao.qml
 DialogoDaAtualizacao 1.0 DialogoDaAtualizacao.qml
 DialogoDeEdicao 1.0 DialogoDeEdicao.qml
 LinhaDeTexto 1.0 LinhaDeTexto.qml
+LinhaDeSegredo 1.0 LinhaDeSegredo.qml
 LinhaDeAlternancia 1.0 LinhaDeAlternancia.qml
+Interruptor 1.0 Interruptor.qml
 LinhaDeEscolha 1.0 LinhaDeEscolha.qml
 GrupoDeLinhas 1.0 GrupoDeLinhas.qml
 SeletorDeImagens 1.0 SeletorDeImagens.qml
@@ -84,6 +87,7 @@ ModalDaRestauracao 1.0 ModalDaRestauracao.qml
 BotaoDoModal 1.0 BotaoDoModal.qml
 DialogoDaPastaDeAtalhos 1.0 DialogoDaPastaDeAtalhos.qml
 JanelaDosPendentes 1.0 JanelaDosPendentes.qml
+JanelaDosRemovidos 1.0 JanelaDosRemovidos.qml
 EscolhaDoAtalho 1.0 EscolhaDoAtalho.qml
 DadosDoJogo 1.0 DadosDoJogo.qml
 Sombra 1.0 Sombra.qml
@@ -101,17 +105,24 @@ LinhaDoGrupo 1.0 LinhaDoGrupo.qml
 Girador 1.0 Girador.qml
 RolagemPorMola 1.0 RolagemPorMola.qml
 RolagemDaRoda 1.0 RolagemDaRoda.qml
+RolagemAoFoco 1.0 RolagemAoFoco.qml
 singleton CapasPausadas 1.0 CapasPausadas.qml
 BotaoOsd 1.0 BotaoOsd.qml
+BotaoRedondo 1.0 BotaoRedondo.qml
+CirculoDoBotao 1.0 CirculoDoBotao.qml
+TituloDaBarra 1.0 TituloDaBarra.qml
 CampoDeBusca 1.0 CampoDeBusca.qml
 ListaDeSecoes 1.0 ListaDeSecoes.qml
 AmostraDeCor 1.0 AmostraDeCor.qml
 SeletorBase 1.0 SeletorBase.qml
+ListaDoSeletor 1.0 ListaDoSeletor.qml
+GradeDoSeletor 1.0 GradeDoSeletor.qml
 PaginaDoSeletor 1.0 PaginaDoSeletor.qml
 TelaDeDownload 1.0 TelaDeDownload.qml
 LinhaDeBotoes 1.0 LinhaDeBotoes.qml
 LinhaExpansora 1.0 LinhaExpansora.qml
 SombraDeRolagem 1.0 SombraDeRolagem.qml
+SombraDaTransicao 1.0 SombraDaTransicao.qml
 MenuDeTexto 1.0 MenuDeTexto.qml
 BotaoDoPeriodo 1.0 BotaoDoPeriodo.qml
 PaginaDoTempoDeJogo 1.0 PaginaDoTempoDeJogo.qml

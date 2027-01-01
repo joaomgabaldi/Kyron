@@ -20,7 +20,7 @@ from kyron.playstation.api import Titulo
 from kyron.utils import session_log
 from tests.apoio_qml_biblioteca import _achar, _App, _assentar, _esperar, _jogos
 from tests.apoio_qml_detalhes import _clicar
-from tests.apoio_qml_historico import _caixa, _expr
+from tests.apoio_qml_historico import _caixa, _expr, _todos
 
 _CONTA = "1234567890"
 
@@ -411,12 +411,12 @@ def test_detalhe_sem_capa_usa_a_largura_toda(app_qt):
 def test_cor_da_coluna_sobe_pela_barra_de_titulo(app_qt):
     app = _app()
     faixa = app.achar("lateralDaBarra")
-    assert faixa.property("opacity") == 0
+    assert faixa.property("visible") is False
     _abrir_pagina(app)
-    assert _esperar(lambda: faixa.property("opacity") == 1)
+    assert faixa.property("visible") is True
     assert faixa.property("width") == app.achar("visoesDoTempoDeJogo").property("width")
     QMetaObject.invokeMethod(app.janela, "voltar", Qt.ConnectionType.DirectConnection)
-    assert _esperar(lambda: faixa.property("opacity") == 0)
+    assert faixa.property("visible") is False
     app.fechar()
 
 
@@ -514,8 +514,45 @@ def test_mesclar_sem_diferenca_nao_pergunta(app_qt, monkeypatch):
     app.fechar()
 
 
+def test_historico_do_jogo_mesclado_soma_o_playstation(app_qt):
+    dados.mesclar(["pc:imported_1"], f"ps:{_CONTA}:PPSA01234_00")
+    app = _app()
+    _abrir_pagina(app)
+    _clicar(app, _alvo(app, "Hades"))
+    _assentar()
+    _clique(app.achar("botaoHistoricoDoTitulo0"))
+    assert _esperar(lambda: app.historico.aberto)
+    assert [s["subtitulo"].split(" · ")[0] for s in app.historico.sessoes] == ["PC", "PS5", "PC"]
+    _assentar()
+    lixeiras = [i for i in _todos(app.janela, "botaoExcluirSessao") if i.property("visible")]
+    assert len(lixeiras) == 2
+    app.historico.fechar()
+    _assentar()
+    app.fechar()
+
+
+def test_lista_de_mescla_cortada_pede_para_refinar_a_busca(app_qt):
+    app = _app(*[(n, f"Jogo {n}", {"playtime": 60}) for n in range(10, 65)])
+    _abrir_pagina(app)
+    _abrir_o_mesclar(app, "")
+    assert app.achar("mesclarHaMais").property("visible") is True
+    app.achar("dialogoMesclarVersoes").buscaEditada.emit("jogo 12")
+    _assentar()
+    assert app.achar("mesclarHaMais").property("visible") is False
+    app.fechar()
+
+
+def test_dados_do_playstation_danificados_aparecem_na_pagina(app_qt):
+    app = _app()
+    (dados.shared.app_dir / "playstation.json").write_text("{", encoding="utf-8")
+    _abrir_pagina(app)
+    aviso = app.achar("avisoDosDadosPlaystation")
+    assert aviso.property("visible") is True and "danificados" in aviso.property("text")
+    app.fechar()
+
+
 def test_dois_jogos_do_pc_mesclados_tem_um_historico_cada(app_qt):
-    dados.mesclar("pc:imported_1", "pc:imported_2")
+    dados.mesclar(["pc:imported_1"], "pc:imported_2")
     app = _app()
     _abrir_pagina(app)
     _clicar(app, _alvo(app, "Hades"))

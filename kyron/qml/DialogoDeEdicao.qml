@@ -17,17 +17,15 @@ MolduraDoDialogo {
         && !edicao.seletorDePapelDeParede.aberto && !edicao.seletorDaSteam.aberto && !edicao.seletorDoLudusavi.aberto
 
     function devolverFoco() { (ultimoFoco && dentro(ultimoFoco) ? ultimoFoco : campoNome).forceActiveFocus(Qt.TabFocusReason) }
-    function mostrar(item) {
-        var topo = item.mapToItem(rolagem.contentItem, 0, 0).y
-        var base = topo + item.height
-        if (topo < rolagem.contentY) rolagem.contentY = Math.max(0, topo - 8)
-        else if (base > rolagem.contentY + rolagem.height) rolagem.contentY = base - rolagem.height + 8
+
+    // O Enter num campo segue para o Executável; sem ele na tela (zerado, PlayStation), não há mais o que preencher.
+    function confirmarCampo() {
+        if (campoExecutavel.visible) campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+        else if (!edicao.ocupado) edicao.aplicar()
     }
 
     aberto: edicao.aberto
     largura: 480
-    // O `_fechar` esvazia o formulário e solta a capa antes da saída animada.
-    congelarAoFechar: true
     focoInicial: campoNome
     nomeAcessivel: edicao.titulo
     onFecharPedido: edicao.cancelar()
@@ -40,9 +38,7 @@ MolduraDoDialogo {
         target: dialogo.Window.window
         function onActiveFocusItemChanged() {
             var foco = dialogo.Window.window.activeFocusItem
-            if (!dialogo.visible || !foco || !dialogo.dentro(foco)) return
-            dialogo.ultimoFoco = foco
-            if (foco !== botaoCancelar && foco !== botaoAplicar) dialogo.mostrar(foco)
+            if (dialogo.visible && foco && dialogo.dentro(foco)) dialogo.ultimoFoco = foco
         }
     }
     Connections {
@@ -135,6 +131,7 @@ MolduraDoDialogo {
         contentHeight: grupos.implicitHeight + 48
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
+        RolagemAoFoco { alvo: rolagem }
         clip: true
         ScrollBar.vertical: BarraDeRolagem {}
 
@@ -343,7 +340,7 @@ MolduraDoDialogo {
                     titulo: qsTr("Título")
                     text: edicao.nome
                     onEditado: edicao.nome = text
-                    onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+                    onConfirmado: dialogo.confirmarCampo()
                     Item {
                         width: 34
                         height: 34
@@ -373,28 +370,28 @@ MolduraDoDialogo {
                     titulo: qsTr("Desenvolvedora (opcional)")
                     text: edicao.desenvolvedora
                     onEditado: edicao.desenvolvedora = text
-                    onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+                    onConfirmado: dialogo.confirmarCampo()
                 }
                 LinhaDeTexto {
                     objectName: "campoPublicadora"
                     titulo: qsTr("Publicadora (opcional)")
                     text: edicao.publicadora
                     onEditado: edicao.publicadora = text
-                    onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+                    onConfirmado: dialogo.confirmarCampo()
                 }
                 LinhaDeTexto {
                     objectName: "campoLancamento"
                     titulo: qsTr("Data de lançamento (opcional)")
                     text: edicao.lancamento
                     onEditado: edicao.lancamento = text
-                    onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+                    onConfirmado: dialogo.confirmarCampo()
                 }
                 LinhaDeTexto {
                     objectName: "campoGenero"
                     titulo: qsTr("Gênero (opcional)")
                     text: edicao.genero
                     onEditado: edicao.genero = text
-                    onConfirmado: campoExecutavel.forceActiveFocus(Qt.TabFocusReason)
+                    onConfirmado: dialogo.confirmarCampo()
                 }
                 LinhaDeEscolha {
                     objectName: "escolhaDeControle"

@@ -77,8 +77,12 @@ Column {
             buscavel: true
             objectName: "campoDaChaveDoSgdb"
             titulo: qsTr("Chave da API")
-            text: preferencias.valores["sgdb-key"] || ""
+            subtitulo: erro ? qsTr("A chave contém espaços ou caracteres inválidos.") : ""
+            erro: !preferencias.chaveDoSgdbValida(text)
             onEditado: preferencias.definirTexto("sgdb-key", text)
+            // Lido a cada abertura, sem ligação: a chave recusada ou aparada continua no campo enquanto se digita.
+            readonly property bool dialogoAberto: preferencias.aberto
+            onDialogoAbertoChanged: if (dialogoAberto) text = preferencias.valores["sgdb-key"] || ""
         }
         InterruptorDaPreferencia {
             chave: "sgdb"

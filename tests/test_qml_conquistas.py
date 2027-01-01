@@ -22,7 +22,7 @@ from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.formatos import Desbloqueio
 from kyron.jogo import Jogo
 from tests.apoio_conquistas import com_fonte
-from tests.apoio_qml_biblioteca import _achar, _App, _assentar, _esperar, _jogos
+from tests.apoio_qml_biblioteca import _achar, _App, _assentar, _esperar, _jogos, ligar_animacoes
 from tests.apoio_qml_detalhes import _abrir_pelo_cartao, _clicar, _foco_dentro_de
 from tests.apoio_qml_historico import _caixa, _expr, _todos
 
@@ -620,10 +620,12 @@ def test_abre_e_fecha_pela_moldura_com_o_esmaecimento_da_main(app_qt):
     app.fechar()
 
 
-def test_cartao_da_pagina_segue_a_main(app_qt):
+def test_cartao_da_pagina_segue_a_main(app_qt, monkeypatch, tmp_path):
     """Contagem 14, porcentagem e `+N` 12, sem espaço entre elas; ícones sem ladrilho; foco a -1; hover a 200 ms."""
+    ligar_animacoes(monkeypatch, tmp_path)
     app = _app()
     _abrir_pelo_cartao(app, 0)
+    assert _esperar(lambda: app.janela.property("emTroca") is False)
     contagem = app.achar("contagemDeConquistas")
     porcentagem = app.achar("porcentagemDeConquistas")
     assert _expr(contagem, "font.pixelSize") == 14 and _expr(contagem, "font.weight") == 700  # title-4

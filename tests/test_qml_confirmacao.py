@@ -210,6 +210,44 @@ def test_confirmar_responde_que_sim_uma_vez(janela):
     assert respostas == [True]
 
 
+@pytest.mark.parametrize("alternativo", ["", "Comparar"])
+@pytest.mark.parametrize(
+    ("avancar", "recuar"),
+    [
+        ((Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)),
+        ((Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier)),
+    ],
+)
+def test_o_teclado_anda_por_todos_os_botoes_da_pergunta(janela, alternativo, avancar, recuar):
+    """Os rótulos mudam a cada pergunta, e os botões nascem de novo: o vizinho é o de agora, não o de quando nasceram."""
+    respostas = []
+    confirmacao = janela.achar("confirmacaoDoApp")
+    confirmacao.setProperty("rotuloAlternativo", alternativo)
+    janela.aplicativo.pedir_confirmacao("Excluir?", "Corpo", "Excluir de vez", respostas.append, destrutivo=True)
+    nomes = ["botaoCancelarDoDialogo", "botaoConfirmarDoDialogo"] + (["botaoAlternativoDoDialogo"] if alternativo else [])
+
+    def focado():
+        return [n for n in nomes if janela.dentro_da_confirmacao(n).property("activeFocus")]
+
+    assert _esperar(lambda: focado() == nomes[:1])
+    for nome in [*nomes[1:], nomes[0]]:
+        QTest.keyClick(janela.janela, *avancar)
+        assert focado() == [nome]
+    for nome in reversed(nomes):
+        QTest.keyClick(janela.janela, *recuar)
+        assert focado() == [nome]
+    QTest.keyClick(janela.janela, *avancar)
+    QTest.keyClick(janela.janela, Qt.Key.Key_Return)
+    assert _esperar(lambda: confirmacao.property("visible") is False)
+    assert respostas == [True]
+    janela.aplicativo.pedir_confirmacao("Excluir?", "Corpo", "Excluir", respostas.append)
+    assert _esperar(lambda: confirmacao.property("visible") is True)
+    QTest.keyClick(janela.janela, *avancar)
+    QTest.keyClick(janela.janela, Qt.Key.Key_Escape)
+    assert _esperar(lambda: confirmacao.property("visible") is False)
+    assert respostas == [True, False]
+
+
 def test_o_pedido_novo_cobre_a_confirmacao_e_ela_volta_ao_fechar(janela):
     """Em pilha: o mais recente é o que se vê e responde."""
     respostas = []

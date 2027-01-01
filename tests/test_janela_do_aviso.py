@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QColor, QWindow
 from PySide6.QtQml import QQmlEngine, QQmlExpression
@@ -97,6 +98,7 @@ def test_icone_que_chega_aparece_no_lugar_da_estrela(abrir, entregas, tmp_path):
     janela = abrir(icone="https://exemplo.test/i.jpg")
     assert [origem for origem, _ in entregas] == ["https://exemplo.test/i.jpg"]
     arquivo = tmp_path / "i.png"
+    Image.new("RGB", (8, 8)).save(arquivo)
     entregas[0][1](arquivo)
     assert _filho(janela, "iconeDoAviso").property("visible") is True
     assert _filho(janela, "estrelaDoAviso").property("visible") is False
@@ -248,6 +250,17 @@ def test_estrela_so_no_aviso_sem_icone_nenhum(abrir, entregas):
     assert com.rootObject().property("semIcone") is False
     assert _filho(com, "estrelaDoAviso").property("visible") is False
     assert [origem for origem, _ in entregas] == ["https://exemplo.test/i.jpg"]
+
+
+def test_icone_ilegivel_mostra_a_estrela(abrir, tmp_path):
+    """Um arquivo que não decodifica deixaria o lugar do ícone vazio."""
+    quebrado = tmp_path / "icone.png"
+    quebrado.write_bytes(b"nada de imagem")
+    janela = abrir()
+    janela.rootObject().setProperty("semIcone", False)  # há um ícone: o que se mostra até ele chegar é o espaço vazio
+    janela.rootObject().setProperty("icone", quebrado.as_uri())
+    assert _filho(janela, "iconeDoAviso").property("visible") is False
+    assert _filho(janela, "estrelaDoAviso").property("visible") is True
 
 
 def test_estrela_e_o_starred_da_main(abrir):

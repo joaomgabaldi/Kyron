@@ -20,7 +20,6 @@ Item {
     function focarJogo(jogoId) { grade.focarJogo(jogoId) }
     function marcarTeclado() { grade.marcarTeclado() }
 
-    readonly property bool menuDoJogoAberto: grade.menuAberto
     // Com a grade rolada, a barra de título mostra a linha de baixo; com a busca aberta, a linha fica sob ela (só uma, nunca duas).
     readonly property bool buscaVisivel: comBusca && buscaAberta
     readonly property bool rolado: grade.rolado && !buscaVisivel
@@ -103,7 +102,7 @@ Item {
         height: raiz.buscaVisivel ? 46 : 0
         visible: height > 0
         clip: true
-        Behavior on height { enabled: Tema.animacoes; NumberAnimation { duration: 250 } }
+        Behavior on height { NumberAnimation { duration: Tema.duracaoLonga } }
 
         // O campo espera 150 ms depois da última tecla para filtrar; Enter e Esc aplicam na hora.
         Timer {
@@ -112,25 +111,14 @@ Item {
             onTriggered: if (raiz.pagina) raiz.pagina.busca = campo.text
         }
 
-        TextField {
+        CampoDeBusca {
             id: campo
             objectName: "campoDeBusca"
             x: Math.round((parent.width - width) / 2)
             y: 6
             width: Math.min(500, parent.width - 12)
-            height: 34
             placeholderText: qsTr("Buscar")
-            ContextMenu.menu: MenuDeTexto { campo: campo }
-            placeholderTextColor: Tema.textoSecundario
-            color: Tema.texto
-            selectionColor: Tema.destaque
-            font { family: Tema.fonte; pixelSize: Tema.corpo }
-            verticalAlignment: TextInput.AlignVCenter
-            // padding 9, o ícone de 16 e 6 de espaço; à direita, o botão de limpar quando há texto.
-            leftPadding: 9 + 16 + 6
-            rightPadding: text !== "" ? 9 + 16 + 6 : 9
-            topPadding: 0
-            bottomPadding: 0
+            Accessible.name: placeholderText
             onTextChanged: esperaDaBusca.restart()
             onAccepted: {
                 esperaDaBusca.stop()
@@ -141,35 +129,6 @@ Item {
                 raiz.abrirDetalhes(id)
             }
             Keys.onEscapePressed: raiz.buscaAberta = false
-
-            Icone {
-                x: 9
-                anchors.verticalCenter: parent.verticalCenter
-                nome: "edit-find"
-                opacity: 0.7
-            }
-            Icone {
-                id: limpar
-                objectName: "limparBusca"
-                visible: campo.text !== ""
-                x: parent.width - width - 9
-                anchors.verticalCenter: parent.verticalCenter
-                nome: "edit-clear"
-                opacity: toqueDoLimpar.pressed ? 0.8 : toqueDoLimpar.containsMouse ? 1 : 0.7
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Limpar")
-                MouseArea {
-                    id: toqueDoLimpar
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: { campo.text = ""; campo.forceActiveFocus() }
-                }
-            }
-            background: Rectangle {
-                radius: 9
-                color: Tema.mistura(0.10)
-            }
-            AnelDeFoco { ativo: campo.activeFocus; raio: 9; afastamento: -2 }
         }
     }
 

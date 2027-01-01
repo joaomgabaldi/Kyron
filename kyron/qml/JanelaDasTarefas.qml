@@ -3,52 +3,23 @@ import QtQuick.Window
 
 // A janela "Tarefas em andamento": de topo, sem moldura, não modal; posta pelo Python acima do botão (`alvo`), depois do
 // primeiro quadro. `painelDasTarefas` vem do contexto.
-Window {
+JanelaPropria {
     id: raiz
     objectName: "janelaDasTarefas"
 
     property Item alvo: null
     property bool pronta: false
-    property bool semAgente: false
-    readonly property QtObject agente: carga.item
 
     property real larguraDoConteudo: 0
-    readonly property real larguraPedida: Math.max(360, larguraDoConteudo + 48)
+    larguraPedida: Math.max(360, larguraDoConteudo + 48)
 
     title: qsTr("Tarefas em andamento")
-    width: larguraPedida
-    minimumWidth: larguraPedida
-    maximumWidth: larguraPedida
-    // Ligadas ao conteúdo, e não ao `height`: o limite lido de volta travaria a janela na altura de antes.
-    minimumHeight: alturaPedida
-    maximumHeight: alturaPedida
-    height: alturaPedida
-    readonly property real alturaPedida: Math.max(barra.altura + conteudo.implicitHeight, aviso.aberto ? aviso._alturaPedida + 2 * aviso.margemV : 0)
-    color: Tema.fundo
+    alturaPedida: Math.max(barra.altura + conteudo.implicitHeight, aviso.aberto ? aviso._alturaPedida + 2 * aviso.margemV : 0)
+    barra { objectName: "barraDasTarefas"; comMaximizar: false }
     opacity: pronta ? 1 : 0
     transientParent: null
     flags: Qt.Window
     visible: true
-
-    Loader {
-        id: carga
-        active: !raiz.semAgente
-        source: "AgenteDaJanela.qml"
-    }
-    // O tamanho e os limites só depois do `setup`: antes, o QWindowKit os sobrescreve.
-    Component.onCompleted: {
-        if (agente) {
-            agente.setup(raiz)
-            agente.setWindowAttribute("dark-mode", true)
-            barra.ligarAgente()
-        }
-        width = Qt.binding(() => larguraPedida)
-        minimumWidth = Qt.binding(() => larguraPedida)
-        maximumWidth = Qt.binding(() => larguraPedida)
-        height = Qt.binding(() => alturaPedida)
-        minimumHeight = Qt.binding(() => alturaPedida)
-        maximumHeight = Qt.binding(() => alturaPedida)
-    }
 
     function medir() {
         var maior = 0
@@ -89,16 +60,6 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: raiz.close()
-    }
-
-    BarraDeTitulo {
-        id: barra
-        objectName: "barraDasTarefas"
-        anchors { top: parent.top; left: parent.left; right: parent.right }
-        janela: raiz
-        agente: raiz.agente
-        titulo: qsTr("Tarefas em andamento")
-        comMaximizar: false
     }
 
     Column {
@@ -165,17 +126,6 @@ Window {
             color: Tema.textoSecundario
             font { family: Tema.fonte; pixelSize: Tema.corpo }
         }
-    }
-
-    Rectangle {
-        objectName: "contornoDasTarefas"
-        anchors.fill: parent
-        z: 1000
-        enabled: false
-        visible: raiz.visibility === Window.Windowed
-        radius: 8
-        color: "transparent"
-        border { width: 1; color: Tema.contorno }
     }
 
     DialogoDeAviso {

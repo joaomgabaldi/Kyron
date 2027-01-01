@@ -15,7 +15,10 @@ import time
 import uuid
 import winreg
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import pytest
 from PySide6.QtCore import QEventLoop, Qt, QTimer
 
 from kyron import app as modulo_app
@@ -116,6 +119,65 @@ def test_restauracao_que_falha_abre_o_app_com_o_aviso(app_qt, monkeypatch):  # n
         assert _esperar(lambda: not janela.isVisible())
     finally:
         _fechar_restauracao(abertura)
+
+
+def test_biblioteca_fora_do_lugar_nao_abre_ate_voltar(app_qt, monkeypatch):  # noqa: ARG001
+    """Uma restauração caiu no meio e um arquivo segue preso: a biblioteca não abre vazia; solto o arquivo, abre inteira."""
+    anterior = shared.app_dir.with_name(shared.app_dir.name + ".anterior")
+    (anterior / "games").mkdir(parents=True)
+    _ficha(anterior / "games", "imported_9", "Antes")
+    shared.games_dir.rmdir()
+    monkeypatch.setattr(backup, "pasta_dos_saves_desfeita", None)
+    monkeypatch.setattr(redefinir, "falha", None)
+    abertas = []
+
+    def abrir(_app, _argv, abertura):
+        abertas.append((shared.games_dir / "imported_9.json").is_file())
+        abertura.aplicativo = AplicativoAnotado()
+
+    with open(anterior / "games" / "imported_9.json", "rb"):
+        abertura, janela, restaurando = _restaurar(monkeypatch, abrir)
+        try:
+            assert _esperar(lambda: restaurando.presa)
+            assert abertas == [] and janela.isVisible()
+        except BaseException:
+            _fechar_restauracao(abertura)
+            raise
+    try:
+        restaurando.tentarDeNovo()
+        assert _esperar(lambda: abertas)
+        assert abertas == [True]
+        assert abertura.aplicativo.dialogos[0][0] == "Não foi possível restaurar"
+        assert _esperar(lambda: not janela.isVisible())
+    finally:
+        _fechar_restauracao(abertura)
+
+
+def test_main_com_a_biblioteca_fora_do_lugar_mostra_a_janela_da_restauracao(monkeypatch):
+    eventos = []
+    preparar_main(monkeypatch, lambda *_a: eventos.append("abrir"), eventos)
+    monkeypatch.setattr(modulo_app.backup, "aplicar_pendente", lambda: False)
+    monkeypatch.setattr(modulo_app.backup, "biblioteca_fora_do_lugar", True)
+    monkeypatch.setattr(modulo_app, "_restaurar_e_abrir", lambda *_a: eventos.append("restaurar"))
+    monkeypatch.setattr(modulo_app, "_mostrar_assistente", lambda *_a, **_k: eventos.append("assistente") or True)
+    assert modulo_app.main(["kyron"]) == 0
+    assert eventos == ["log", "restaurar"]
+
+
+def test_caminhos_de_rede_do_backup_avisam(monkeypatch):
+    monkeypatch.setattr(backup, "pasta_dos_saves_desfeita", None)
+    monkeypatch.setattr(backup, "caminhos_de_rede_ignorados", True)
+    monkeypatch.setattr(redefinir, "falha", None)
+    aplicativo = AplicativoAnotado()
+    monkeypatch.setattr(shared, "store", SimpleNamespace(estragados=0))
+    modulo_app._avisos_da_abertura(aplicativo, False)  # noqa: SLF001
+    assert aplicativo.dialogos == [
+        (
+            "Backup restaurado sem os caminhos de rede",
+            "Por segurança, os caminhos de atalhos em pastas de rede não foram restaurados. Se necessário, selecione "
+            "novamente a pasta de atalhos em Preferências > Importação.",
+        )
+    ]
 
 
 def test_abertura_quebrada_depois_da_restauracao_fecha_a_janela(app_qt, monkeypatch, caplog):  # noqa: ARG001
@@ -269,6 +331,23 @@ def test_redefinicao_que_falha_avisa_depois_da_janela(monkeypatch, caplog):
     assert registro.levelno == logging.ERROR and registro.exc_info is not None
 
 
+def test_abertura_que_falha_no_meio_passa_pelo_fechamento(monkeypatch):
+    """Sem o `exec()` não vem o `aboutToQuit`: as fitas já acesas ficariam na cor do app."""
+    eventos = []
+
+    def abrir(_app, _argv, abertura):
+        abertura.sessao = SimpleNamespace(devolver=lambda: eventos.append("luzes devolvidas"))
+        raise RuntimeError("abertura quebrada")
+
+    preparar_main(monkeypatch, abrir, eventos)
+    for nome in ("login", "conta", "epic_conta", "ea_conta", "playstation_conta", "copias_animadas", "icones"):
+        monkeypatch.setattr(modulo_app, nome, MagicMock())
+    monkeypatch.setattr(modulo_app, "async_manager", SimpleNamespace(encerrar=lambda: eventos.append("gravações esperadas")))
+    with pytest.raises(RuntimeError, match="abertura quebrada"):
+        modulo_app.main(["kyron"])
+    assert eventos == ["log", "luzes devolvidas", "gravações esperadas"]
+
+
 def test_fechar_durante_a_restauracao_pula_o_que_ainda_nao_existe(monkeypatch, caplog):
     """O desligar do Windows durante a restauração: o `aboutToQuit` vem sem a biblioteca aberta."""
     feitos = []
@@ -280,13 +359,13 @@ def test_fechar_durante_a_restauracao_pula_o_que_ainda_nao_existe(monkeypatch, c
         def __getattr__(self, metodo):
             return lambda: feitos.append(f"{self._nome}.{metodo}")
 
-    for nome in ("login", "ea_conta", "playstation_conta", "async_manager", "copias_animadas", "icones"):
+    for nome in ("login", "conta", "epic_conta", "ea_conta", "playstation_conta", "async_manager", "copias_animadas", "icones"):
         monkeypatch.setattr(modulo_app, nome, Anotado(nome))
     monkeypatch.setattr(shared, "aplicativo", None, raising=False)
     with caplog.at_level(logging.ERROR):
         modulo_app._fechar(modulo_app._Abertura())  # noqa: SLF001
     assert feitos == [
-        "login.cancelar_pendente", "ea_conta.gravar_pendente", "playstation_conta.gravar_pendente",
+        "login.cancelar_pendente", "conta.gravar_pendente", "epic_conta.gravar_pendente", "ea_conta.gravar_pendente", "playstation_conta.gravar_pendente",
         "async_manager.encerrar", "copias_animadas.encerrar",
         "icones.encerrar",
     ]  # fmt: skip
@@ -494,3 +573,13 @@ def test_pedir_reinicio_sai_e_marca(tmp_path):
 
 def test_aplicativo_nasce_sem_reinicio(app_qt):  # noqa: ARG001
     assert Aplicativo().reiniciar is False
+
+
+def test_dados_do_playstation_danificados_sao_avisados_na_abertura(monkeypatch):
+    """As mesclagens se perderam: quem não abrir o Tempo de jogo também precisa saber."""
+    monkeypatch.setattr(backup, "pasta_dos_saves_desfeita", None)
+    monkeypatch.setattr(redefinir, "falha", None)
+    monkeypatch.setattr(modulo_app.playstation_dados, "_situacao", "danificado")
+    aplicativo = AplicativoAnotado()
+    modulo_app._avisos_da_abertura(aplicativo, False)  # noqa: SLF001
+    assert [titulo for titulo, _corpo in aplicativo.dialogos] == ["Tempo de jogo do PlayStation"]

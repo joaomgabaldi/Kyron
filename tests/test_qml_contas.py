@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt, QUrl
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -104,8 +105,8 @@ def test_grupo_tem_os_textos_da_main(tela):
     for chave, titulo in (
         ("microsoft", "Conta Microsoft"), ("epic", "Conta Epic"), ("ea", "Conta EA"), ("playstation", "Conta PlayStation")
     ):
-        assert tela.achar(f"tituloDaConta_{chave}").property("text") == titulo
-        assert tela.achar(f"subtituloDaConta_{chave}").property("text") == "Não conectada"
+        assert tela.achar(f"conta_{chave}Titulo").property("text") == titulo
+        assert tela.achar(f"conta_{chave}Subtitulo").property("text") == "Não conectada"
         assert tela.achar(f"botaoDaConta_{chave}").property("text") == "Entrar"
 
 
@@ -125,7 +126,7 @@ def test_nome_da_conta_em_texto_puro(monkeypatch, desconectadas, avisos):
     monkeypatch.setattr(epic_conta, "nome", lambda: "A & B <i>")
     t = _Tela(avisos)
     try:
-        subtitulo = t.achar("subtituloDaConta_epic")
+        subtitulo = t.achar("conta_epicSubtitulo")
         assert subtitulo.property("text") == "A & B <i>"
         assert _valor(subtitulo, "textFormat") == 0  # Text.PlainText
         assert t.achar("botaoDaConta_epic").property("text") == "Sair"
@@ -190,10 +191,10 @@ def test_linha_playstation_entrar_e_sair(monkeypatch, desconectadas, avisos):
         assert _esperar(lambda: t.contas.loginPlaystation is None)
         assert conectada == ["a" * 64]
         assert _esperar(lambda: t.achar("botaoDaConta_playstation").property("text") == "Sair")
-        assert t.achar("subtituloDaConta_playstation").property("text") == "Jogador"
+        assert t.achar("conta_playstationSubtitulo").property("text") == "Jogador"
         t.clicar("botaoDaConta_playstation")
         assert _esperar(lambda: t.achar("botaoDaConta_playstation").property("text") == "Entrar")
-        assert t.achar("subtituloDaConta_playstation").property("text") == "Não conectada"
+        assert t.achar("conta_playstationSubtitulo").property("text") == "Não conectada"
     finally:
         t.fechar()
 
@@ -530,14 +531,14 @@ def test_grupo_das_contas_segue_as_medidas_da_main(tela):
     descricao = tela.achar("descricaoDoGrupoDasContas")
     assert _valor(descricao, "font.pixelSize") == 12 and _valor(descricao, "color.toString()") == _valor(descricao, "Tema.textoSecundario.toString()")
     for chave in ("microsoft", "epic", "ea"):
-        assert _valor(tela.achar(f"tituloDaConta_{chave}"), "font.pixelSize") == 12
-        assert _valor(tela.achar(f"subtituloDaConta_{chave}"), "font.pixelSize") == 10
+        assert _valor(tela.achar(f"conta_{chave}Titulo"), "font.pixelSize") == 12
+        assert _valor(tela.achar(f"conta_{chave}Subtitulo"), "font.pixelSize") == 10
         botao = tela.achar(f"botaoDaConta_{chave}")
         assert botao.height() == 34 and _valor(botao, "estilo") == "normal"
-    linha = tela.achar("tituloDaConta_microsoft").parentItem().parentItem()
+    linha = tela.achar("conta_microsoftTitulo").parentItem().parentItem()
     assert linha.height() == 54
-    assert tela.achar("tituloDaConta_microsoft").mapToItem(linha, 0, 0).x() == 14
-    assert _valor(tela.achar("tituloDaConta_microsoft").parentItem(), "spacing") == 3
+    assert tela.achar("conta_microsoftTitulo").mapToItem(linha, 0, 0).x() == 14
+    assert _valor(tela.achar("conta_microsoftTitulo").parentItem(), "spacing") == 3
     botao = tela.achar("botaoDaConta_microsoft")
     assert linha.width() - (botao.mapToItem(linha, 0, 0).x() + botao.width()) == 14
 
@@ -549,11 +550,44 @@ def test_nome_longo_da_conta_quebra_a_linha_e_alarga_a_fileira(monkeypatch, desc
     monkeypatch.setattr(epic_conta, "nome", lambda: nome)
     t = _Tela(avisos)
     try:
-        subtitulo = t.achar("subtituloDaConta_epic")
+        subtitulo = t.achar("conta_epicSubtitulo")
         assert subtitulo.property("lineCount") > 1
         assert subtitulo.property("text") == nome  # inteiro, sem corte
         linha = subtitulo.parentItem().parentItem()
         assert linha.height() > 54
-        assert t.achar("tituloDaConta_microsoft").parentItem().parentItem().height() == 54
+        assert t.achar("conta_microsoftTitulo").parentItem().parentItem().height() == 54
     finally:
         t.fechar()
+
+
+@pytest.mark.parametrize("fechar_por", ["cancelar", "modelo", "conectar"])
+def test_o_codigo_do_playstation_fica_oculto_e_some_ao_fechar(monkeypatch, tela, fechar_por):
+    """O código colado é uma credencial: oculto na tela, e nem o campo nem o modelo o guardam depois de fechar."""
+    recebidos = []
+    monkeypatch.setattr(playstation_conta, "conectar", recebidos.append)
+    codigo = "A" * 64
+    QGuiApplication.clipboard().setText(codigo)
+    tela.clicar("botaoDaConta_playstation")
+    janela, login = tela.achar("janelaPlaystation"), tela.contas.loginPlaystation
+    linha = tela.achar("campoDeUmaLinha", janela)
+    assert _esperar(lambda: tela.janela.activeFocusItem() is not None and linha.hasActiveFocus())
+    QTest.keyClick(tela.janela, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert _esperar(lambda: login.texto == codigo)
+    campo = tela.janela.activeFocusItem()
+    assert _valor(campo, "displayText") != codigo and _valor(campo, "echoMode === TextInput.Password") is True
+
+    mostrar = tela.achar("campoDeUmaLinhaMostrar", janela)
+    QMetaObject.invokeMethod(mostrar, "click", Qt.ConnectionType.DirectConnection)
+    assert _valor(campo, "displayText") == codigo
+
+    if fechar_por == "cancelar":
+        QMetaObject.invokeMethod(tela.achar("botaoCancelarLogin", janela), "click", Qt.ConnectionType.DirectConnection)
+    elif fechar_por == "modelo":
+        login.fechar()
+    else:
+        login.conectar()
+    assert _esperar(lambda: janela.property("visible") is False)
+    assert campo.property("text") == "" and login.texto == ""
+    assert _valor(campo, "canUndo") is False  # nem o Ctrl+Z o traz de volta
+    assert _valor(campo, "echoMode === TextInput.Password") is True  # a próxima abertura começa oculta
+    assert len(recebidos) == (fechar_por == "conectar")

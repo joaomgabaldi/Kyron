@@ -8,7 +8,6 @@ Item {
 
     signal voltar()
 
-    readonly property bool menuDoJogoAberto: false
     readonly property bool comLista: novidades.estado === "lista"
 
     function focarInicial() {
@@ -62,7 +61,7 @@ Item {
 
     StackView.onStatusChanged: novidades.paginaVisivel(StackView.status === StackView.Active || StackView.status === StackView.Activating)
     // Depois do foco que a própria StackView dá à página ao ativá-la.
-    StackView.onActivated: Qt.callLater(() => focarInicial())
+    StackView.onActivated: Qt.callLater(() => { if (!Window.window.modalAberto) focarInicial() })
 
     Rectangle { anchors.fill: parent; color: Tema.fundo; z: -1 }
 
@@ -72,13 +71,13 @@ Item {
         function onListaRefeita() { lista.positionViewAtBeginning() }
     }
 
-    BusyIndicator {
+    Girador {
         objectName: "carregandoNovidades"
         anchors.centerIn: parent
         visible: novidades.estado === "carregando"
         running: visible
-        implicitWidth: 32
-        implicitHeight: 32
+        width: 32
+        height: 32
         Accessible.name: qsTr("Carregando")
     }
 
@@ -107,7 +106,8 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: BarraDeRolagem {}
-        RolagemPorMola { alvo: lista }
+        RolagemDaRoda { alvo: lista }
+        RolagemAoFoco { alvo: lista }
 
         // Filho direto da ListView não entra no contentItem: ficaria parado e acima das linhas (topMargin).
         Rectangle {

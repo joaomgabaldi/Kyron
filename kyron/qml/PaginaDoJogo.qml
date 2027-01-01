@@ -14,13 +14,10 @@ Item {
     signal jogar()
     signal editar()
     signal remover()
-    signal excluir()
     signal atualizacaoConfirmada()
     signal abrirHistorico()
 
-    readonly property bool menuDoJogoAberto: menuDeStatus.opened || menuDeBuscas.opened || balaoDaAnotacao.opened
-        || dialogoExcluir.visible || dialogoAtualizacao.visible
-    readonly property bool dialogoAberto: dialogoExcluir.aberto || dialogoAtualizacao.aberto
+    readonly property bool dialogoAberto: dialogoAtualizacao.aberto
     readonly property bool compacta: width <= 850
     readonly property int larguraDaCapa: compacta ? 280 : 420
     readonly property int alturaDaCapa: larguraDaCapa * 3 / 2
@@ -48,8 +45,8 @@ Item {
         var daVersao = []
         for (var i = 0; i < repetidorDasVersoes.count; ++i) daVersao.push(repetidorDasVersoes.itemAt(i))
         var linhas = [daVersao, [cartaoDeConquistas.botao], tempoDeJogo.activeFocusOnTab ? [tempoDeJogo] : [],
-                      [botaoStatus, botaoAnotacao], [avisoDeAtualizacao],
-                      [botaoJogar, botaoEditar, botaoExcluir, botaoRemover, botaoBuscar]]
+                      [botaoStatus, botaoAnotacao, botaoDlcs], [avisoDeAtualizacao],
+                      [botaoJogar, botaoEditar, botaoRemover, botaoBuscar]]
         return linhas.map(l => l.filter(b => b.visible && b.enabled)).filter(l => l.length > 0)
     }
     function moverSelecao(dx, dy) {
@@ -71,7 +68,6 @@ Item {
             botao = alvo[Math.min(c, alvo.length - 1)]
         }
         botao.forceActiveFocus(Qt.TabFocusReason)
-        mostrarBotao(botao)
         return true
     }
     // Trocar de versão (ou perder uma, numa sincronização) pode esconder ou destruir o botão com o foco.
@@ -82,12 +78,6 @@ Item {
         var foco = Window.window ? Window.window.activeFocusItem : null
         for (var p = raiz; p && foco; p = p.parent) if (p === foco) foco = null
         if (!foco || !foco.visible) focarInicial()
-    }
-    function mostrarBotao(botao) {
-        var topo = botao.mapToItem(rolagem.contentItem, 0, 0).y
-        var fim = topo + botao.height
-        if (topo < rolagem.contentY) rolagem.contentY = Math.max(0, topo)
-        else if (fim > rolagem.contentY + rolagem.height) rolagem.contentY = Math.min(rolagem.contentHeight - rolagem.height, fim - rolagem.height)
     }
     function abrirDetalhesDoAtual() {
         var foco = Window.window ? Window.window.activeFocusItem : null
@@ -111,7 +101,7 @@ Item {
     }
     // Depois do foco que a própria StackView dá à página ao ativá-la.
     StackView.onActivated: Qt.callLater(() => {
-        focarInicial()
+        if (!Window.window.modalAberto) focarInicial()
         if (anotarAoEntrar) abrirAnotacao()
         anotarAoEntrar = false  // a página volta a ser ativada ao sair do "Tempo de jogo"
     })
@@ -239,6 +229,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
+        RolagemAoFoco { alvo: rolagem }
         ScrollBar.vertical: BarraDeRolagem {}
 
         GridLayout {
@@ -303,9 +294,12 @@ Item {
                         objectName: "capaAnimadaDaPagina"
                         readonly property bool aVista: Window.visibility !== Window.Minimized
                             && Window.visibility !== Window.Hidden && !sessao.emAndamento
+                        // Com outra página ou o Big Picture por cima, só pausa: solta, a capa recomeçaria do primeiro quadro na volta.
+                        readonly property bool coberta: raiz.StackView.status !== StackView.Active || bigPicture.visivel
                         anchors.fill: parent
                         source: detalhes.capaAnimada !== "" && aVista ? detalhes.capaAnimada : ""
                         playing: aVista
+                        paused: coberta
                         visible: status === AnimatedImage.Ready
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
@@ -674,36 +668,20 @@ Item {
                     }
                 }
 
-                Button {
+                Botao {
                     id: avisoDeAtualizacao
                     objectName: "avisoDeAtualizacao"
                     Layout.topMargin: 15
                     Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignLeft
                     visible: detalhes.temAtualizacao
-                    focusPolicy: Qt.StrongFocus
-                    hoverEnabled: true
                     text: qsTr("Atualização disponível")
-                    topPadding: 8
-                    bottomPadding: 8
+                    icone: "software-update-available"
+                    corDoTexto: raiz.corDeAviso
                     leftPadding: 16
-                    rightPadding: 16
-                    Accessible.name: text
-                    Keys.onReturnPressed: click()
-                    Keys.onEnterPressed: click()
+                    dica: qsTr("Abrir a página da atualização")
                     onClicked: {
                         detalhes.abrirAtualizacao()
                         dialogoAtualizacao.abrir()
-                    }
-                    contentItem: Row {
-                        spacing: 8
-                        Icone { anchors.verticalCenter: parent.verticalCenter; nome: "software-update-available"; cor: raiz.corDeAviso }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: avisoDeAtualizacao.text
-                            textFormat: Text.PlainText
-                            color: raiz.corDeAviso
-                            font { family: Tema.fonte; pixelSize: Tema.corpo; weight: Tema.pesoForte }
-                        }
                     }
                     background: Rectangle {
                         radius: 12
@@ -711,7 +689,6 @@ Item {
                         Behavior on color { ColorAnimation { duration: Tema.duracaoCurta } }
                         AnelDeFoco { ativo: avisoDeAtualizacao.visualFocus; raio: 12 }
                     }
-                    Dica { texto: qsTr("Abrir a página da atualização"); ativa: avisoDeAtualizacao.hovered }
                 }
 
                 GridLayout {
@@ -724,33 +701,15 @@ Item {
                     columnSpacing: 0
                     rowSpacing: 0
 
-                    Button {
+                    Botao {
                         id: botaoJogar
                         objectName: "botaoJogarDaPagina"
                         Layout.alignment: raiz.compacta ? Qt.AlignHCenter : Qt.AlignVCenter
                         visible: !detalhes.zerado && detalhes.podeAbrir
-                        focusPolicy: Qt.StrongFocus
-                        hoverEnabled: true
+                        pilula: true
                         text: qsTr("Iniciar")
-                        leftPadding: 32
-                        rightPadding: 32
-                        topPadding: 0
-                        bottomPadding: 0
-                        implicitHeight: 44
-                        implicitWidth: contentItem.implicitWidth + 64
-                        Accessible.name: qsTr("Iniciar")
-                        Keys.onReturnPressed: click()
-                        Keys.onEnterPressed: click()
+                        corDoTexto: Qt.rgba(0, 0, 0, 0.8)
                         onClicked: raiz.jogar()
-                        readonly property color corDoTexto: Qt.rgba(0, 0, 0, 0.8)
-                        contentItem: Text {
-                            text: botaoJogar.text
-                            textFormat: Text.PlainText
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            color: botaoJogar.corDoTexto
-                            font { family: Tema.fonte; pixelSize: Tema.corpo; weight: Tema.pesoForte }
-                        }
                         background: Rectangle {
                             radius: height / 2
                             color: "white"
@@ -777,18 +736,8 @@ Item {
                             onClicked: raiz.editar()
                         }
                         Botao {
-                            id: botaoExcluir
-                            objectName: "botaoExcluir"
-                            visible: detalhes.zerado
-                            circular: true
-                            icone: "user-trash"
-                            dica: qsTr("Excluir")
-                            onClicked: dialogoExcluir.abrir()
-                        }
-                        Botao {
                             id: botaoRemover
                             objectName: "botaoRemover"
-                            visible: !detalhes.zerado
                             circular: true
                             icone: "user-trash"
                             dica: qsTr("Remover")
@@ -824,17 +773,6 @@ Item {
         }
     }
 
-    DialogoDeConfirmacao {
-        id: dialogoExcluir
-        objectName: "dialogoExcluir"
-        titulo: qsTr("Excluir %1?").arg(detalhes.nome)
-        corpo: qsTr("Tem certeza que deseja excluir este jogo? Esta ação é irreversível.")
-        rotuloConfirmar: qsTr("Excluir")
-        rotuloCancelar: qsTr("Cancelar")
-        destrutivo: true
-        onConfirmado: raiz.excluir()
-        onRetornoPerdido: raiz.forceActiveFocus()
-    }
     DialogoDeConfirmacao {
         id: dialogoAtualizacao
         objectName: "dialogoAtualizacao"

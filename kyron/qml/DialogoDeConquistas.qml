@@ -14,12 +14,6 @@ MolduraDoDialogo {
             if (p === pai) return true
         return false
     }
-    function trazer(item) {
-        var topo = item.mapToItem(rolagem.contentItem, 0, 0).y
-        var base = topo + item.height
-        if (topo < rolagem.contentY) rolagem.contentY = Math.max(0, topo - 8)
-        else if (base > rolagem.contentY + rolagem.height) rolagem.contentY = base - rolagem.height + 8
-    }
     function irParaVizinha(de, adiante) {
         var proximo = de.nextItemInFocusChain(adiante)
         if (proximo && contem(rolagem.contentItem, proximo)) proximo.forceActiveFocus(Qt.TabFocusReason)
@@ -33,14 +27,6 @@ MolduraDoDialogo {
     onFecharPedido: conquistasDoJogo.fechar()
     onRetornoPerdido: if (Window.window && Window.window.paginaDoControle) Window.window.paginaDoControle.focarGrade()
     onAbertoChanged: if (aberto) rolagem.contentY = 0
-
-    Connections {
-        target: dialogo.Window.window
-        function onActiveFocusItemChanged() {
-            var foco = dialogo.Window.window.activeFocusItem
-            if (dialogo.visible && foco && dialogo.contem(rolagem.contentItem, foco)) dialogo.trazer(foco)
-        }
-    }
 
     component Secao: ColumnLayout {
         id: secao
@@ -182,6 +168,7 @@ MolduraDoDialogo {
         contentHeight: conteudo.implicitHeight + 48
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
+        RolagemAoFoco { alvo: rolagem }
         clip: true
         ScrollBar.vertical: BarraDeRolagem {}
         Keys.onPressed: event => {

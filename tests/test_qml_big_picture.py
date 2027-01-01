@@ -6,6 +6,8 @@
 
 import math
 import os
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -290,6 +292,8 @@ def test_ocupada_ignora_entrada(app_qt):
 
 
 def _capa_de_teste(motor, pasta, *, central, animar=False, animada=False, escala=1.25):
+    # Arquivos próprios: regravar o da capa anterior, que ainda carrega noutra thread, daria a ela uma imagem cortada.
+    pasta = Path(tempfile.mkdtemp(dir=pasta))
     png = pasta / "capa.png"
     Image.new("RGB", (200, 300), "red").save(png)
     gif = pasta / "capa.gif"

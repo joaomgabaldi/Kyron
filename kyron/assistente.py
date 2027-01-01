@@ -36,9 +36,10 @@ from kyron.emuladores import idiomas, ini
 from kyron.fita_wizard import FitaWizard
 from kyron.modelos import big_picture
 from kyron.modelos.avisos import FilaDeAvisos
-from kyron.modelos.contas import ContasDasLojas
+from kyron.modelos.contas import ContasDasLojas, mostrar_no_app
 from kyron.utils import backup, open_uri, session_fita, window_geometry
 from kyron.utils.app_updater import AppUpdater
+from kyron.utils.steamgriddb import chave_aceita
 from kyron.utils.thread_principal import na_thread_principal
 
 _log = logging.getLogger(__name__)
@@ -96,12 +97,14 @@ def quadro_das_capas(instante: float) -> tuple[float, float, float]:
 
 
 def _preparar_backup(eu: "weakref.ref[Assistente]", caminho: Path) -> None:
-    """Na thread: valida e agenda o backup; o resultado volta à principal (``ok``, ``invalido`` ou ``falhou``)."""
+    """Na thread: valida e agenda o backup; o resultado volta à principal (``ok``, ``invalido``, ``sem-espaco`` ou ``falhou``)."""
     try:
         backup.validar(caminho)
         backup.agendar(caminho)
     except backup.BackupInvalido:
         resultado = "invalido"
+    except backup.SemEspaco:
+        resultado = "sem-espaco"
     except Exception:  # noqa: BLE001
         logging.exception("Não foi possível agendar a restauração do backup")
         resultado = "falhou"
@@ -113,6 +116,15 @@ def _preparar_backup(eu: "weakref.ref[Assistente]", caminho: Path) -> None:
 def _entregar_backup(eu: "weakref.ref[Assistente]", resultado: str) -> None:
     if (assistente := eu()) is not None:
         assistente._backup_preparado(resultado)  # noqa: SLF001
+
+
+def _mostrar_dialogo(eu: "weakref.ref[Assistente]", titulo: str, corpo: str) -> None:
+    """No assistente ou, se o login terminou depois de ele sair, no app."""
+    assistente = eu()
+    if assistente is None or assistente._saindo:  # noqa: SLF001
+        mostrar_no_app(titulo, corpo)
+    else:
+        assistente.dialogoPedido.emit(titulo, corpo)
 
 
 class Assistente(QObject):
@@ -141,7 +153,7 @@ class Assistente(QObject):
         self._animar = _animacoes_do_sistema()
         self._avisos = FilaDeAvisos(self)
         # O texto do grupo, que as Preferências mostram, a página do assistente já explica: a tela o esconde.
-        self._contas = ContasDasLojas(self._avisos, parent=self)
+        self._contas = ContasDasLojas(self._avisos, parent=self, mostrar=partial(_mostrar_dialogo, weakref.ref(self)))
         # As boas-vindas procuram e instalam a versão nova antes dos botões; quem começa a busca é o `_mostrar_assistente`.
         self._atualizador = AppUpdater(self, avisar=self._avisos.adicionar)
         self._monitores = window_geometry.monitores_da_sessao()
@@ -315,6 +327,10 @@ class Assistente(QObject):
             self._ao_restaurar()
         elif resultado == "invalido":
             self.dialogoPedido.emit(_("Backup inválido"), _("O arquivo não é um backup válido do Kyron."))
+        elif resultado == "sem-espaco":
+            self.dialogoPedido.emit(
+                _("Não foi possível restaurar"), _("Não há espaço livre em disco suficiente para restaurar este backup.")
+            )
         else:
             self.dialogoPedido.emit(
                 _("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente.")
@@ -329,9 +345,15 @@ class Assistente(QObject):
         shared.schema.set_boolean("auto-import", True)
         self.alterado.emit()
 
+    @Slot(str, result=bool)
+    def chaveDoSgdbValida(self, texto: str) -> bool:  # noqa: N802
+        return chave_aceita(texto.strip())
+
     @Slot(str)
     def definirChaveSgdb(self, texto: str) -> None:  # noqa: N802
         chave = texto.strip()
+        if not chave_aceita(chave):
+            return  # a tela mostra o aviso
         shared.schema.set_string("sgdb-key", chave)
         shared.schema.set_boolean("sgdb", bool(chave))
         self.alterado.emit()
@@ -412,8 +434,8 @@ class Assistente(QObject):
         config, self._config = self._config, None
         if config is not None:
             config.deleteLater()  # filho daqui: o QML ainda pode estar no clique que o fechou
-        # Sem isso nada acenderia: o recurso nasce desligado. Só grava: as fitas acendem com a biblioteca aberta.
-        if session_fita.fitas():
+        # Sem isso nada acenderia: o recurso nasce desligado. Só grava: as fitas acendem com a biblioteca aberta. Fechar sem aplicar mantém a escolha anterior.
+        if config is not None and config.salvou and session_fita.fitas():
             shared.schema.set_boolean("session-fita", True)
         self.alterado.emit()
 
