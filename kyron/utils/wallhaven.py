@@ -25,7 +25,6 @@ O módulo não escolhe formato: só 21% dos jogos de uma biblioteca real têm pa
 A busca vai em degraus (o formato pedido, depois qualquer um) e o corte (``session_wallpaper.enquadrar``) resolve a diferença.
 """
 
-import logging
 import re
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -34,6 +33,8 @@ import requests
 
 from kyron import shared
 from kyron.utils.download import get_capped
+from kyron.utils.imagem import MAX_PIXELS
+from kyron.utils.title_match import SUFIXOS_DE_EDICAO
 
 BASE = "https://wallhaven.cc/api/v1/search"
 
@@ -50,10 +51,9 @@ _CAMPOS = ("id", "path", "resolution", "dimension_x", "dimension_y", "favorites"
 
 # Edições e remasterizações não mudam a arte e deixam a busca sem resultado ("Conan Exiles Enhanced" volta vazio).
 _SUFIXO_EDICAO = re.compile(
-    r"\s*[-–]?\s*\(?\b("
-    r"game of the year|goty|definitive|anniversary|enhanced|remastered|"
-    r"complete|deluxe|ultimate|legendary|redux"
-    r")\b\s*(edition)?\)?\s*$",
+    r"\s*[-–]?\s*\(?\b(?:(?:definitive|anniversary|complete|ultimate|legendary)(?:\s+edition)?|"
+    + "|".join(map(re.escape, SUFIXOS_DE_EDICAO))
+    + r")\)?\s*$",
     re.IGNORECASE,
 )
 
@@ -136,6 +136,10 @@ def buscar(
         if not isinstance(item, dict) or not item.get("path"):
             continue
         registro = {campo: item.get(campo) for campo in _CAMPOS}
+        lados = (registro["dimension_x"], registro["dimension_y"])
+        # Acima do teto o app recusaria abri-la depois de baixar, a cada sessão.
+        if all(isinstance(lado, int) for lado in lados) and lados[0] * lados[1] > MAX_PIXELS:
+            continue
         miniaturas = item.get("thumbs")
         # A "large" preserva a proporção original; a "small" vem cortada em 3x2 pelo site.
         registro["thumb"] = (
@@ -154,15 +158,11 @@ def melhor_para(
     """O melhor candidato para ``nome``, descendo os degraus até achar um.
 
     Em cada forma do nome, ``formato`` primeiro e qualquer formato depois. ``None`` se nenhum degrau deu
-    resultado (quem chamou cai na capa). Nunca levanta: roda enquanto o jogo abre.
+    resultado. Levanta :class:`WallhavenError` na primeira falha: os degraus perguntam ao mesmo site, e isto roda enquanto
+    o jogo abre.
     """
     for consulta in consultas(nome):
         for degrau in (formato, None):
-            try:
-                achados = buscar(consulta, largura, altura, formato=degrau)
-            except WallhavenError as erro:
-                logging.info("Busca no wallhaven falhou (%s): %s", consulta, erro)
-                continue
-            if achados:
+            if achados := buscar(consulta, largura, altura, formato=degrau):
                 return achados[0]
     return None

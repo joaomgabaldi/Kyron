@@ -13,7 +13,6 @@ no tamanho da tela e com os quadros curtos fundidos.
 import contextlib
 import io
 import logging
-import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -30,8 +29,9 @@ except ImportError:  # Pillow sem WebP: ``_PorQuadro`` cai no caminho da lista
     _webp = None  # pylint: disable=invalid-name
 
 from kyron import shared
-from kyron.utils.na_tela import entregar_na_tela
-from kyron.utils.thread_principal import eh_thread_principal
+from kyron.utils.gravar_atomico import copiar_atomico
+from kyron.utils.imagem import abrir_imagem
+from kyron.utils.thread_principal import eh_thread_principal, na_thread_principal
 
 # ``ilegivel`` é a origem que não abre; ``falhou`` é a cópia que não pôde ser gravada (disco cheio, permissão): a capa segue animada.
 Resultado = Literal["pronta", "estatica", "ilegivel", "falhou"]
@@ -65,6 +65,11 @@ def caminho_para(origem: Path, tamanho: tuple[int, int]) -> Path:
     if origem.parent == shared.covers_dir:
         return shared.capas_animadas_dir / nome
     return origem.with_name(nome)
+
+
+def _marca_de_estatica(destino: Path) -> Path:
+    """Arquivo vazio no lugar da cópia: a capa, apesar do sufixo, não é animada, e não precisa ser lida a cada abertura."""
+    return destino.with_suffix(".estatica")
 
 
 class _CodificadorIndisponivel(Exception):
@@ -145,7 +150,7 @@ def _codificar(
     pendente: Image.Image | None = None
     duracao_pendente = 0
     entregues = 0
-    with Image.open(io.BytesIO(dados)) as imagem:
+    with abrir_imagem(io.BytesIO(dados)) as imagem:
         for quadro in ImageSequence.Iterator(imagem):
             # Centenas de quadros levam segundos: se a capa mudou ou o app fecha, para já (vale também para a codificação).
             if not vigente():
@@ -270,6 +275,10 @@ def _rodar(
             origem, destino, tamanho, vigente=lambda: not trabalho.invalido
         )
         resultado = "pronta" if gravada else "estatica"
+        if not gravada and not trabalho.invalido and destino.parent == shared.capas_animadas_dir:
+            with contextlib.suppress(OSError):
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                _marca_de_estatica(destino).touch()
     except GravacaoFalhou:
         logging.warning("Não foi possível gravar a cópia animada de %s", origem.name)
         resultado = "falhou"
@@ -289,7 +298,7 @@ def _rodar(
     if resultado is None or descartado:
         return
     for pronto in prontos:
-        entregar_na_tela(_entregar, pronto, resultado)
+        na_thread_principal(_entregar, pronto, resultado)
 
 
 def _entregar(pronto: Callable[[Resultado], None], resultado: Resultado) -> bool:
@@ -323,7 +332,7 @@ def apagar(game_id: str) -> None:
     if eh_thread_principal():
         _descartar_do_lote(game_id)
     else:
-        entregar_na_tela(_descartar_do_lote, game_id)
+        na_thread_principal(_descartar_do_lote, game_id)
     with _trava:
         for destino, trabalho in list(_trabalhos.items()):
             if trabalho.chave == game_id:
@@ -368,17 +377,11 @@ def adotar(origem: Path, capa: Path) -> None:
         # ``gerar`` só põe a cópia no lugar inteira: existindo, está pronta.
         if fonte == destino or not fonte.is_file():
             continue
-        temporario = destino.with_name(f"{destino.name}.{uuid4().hex}.tmp")
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(fonte, temporario)
-            temporario.replace(destino)
+            copiar_atomico(fonte, destino)
         except OSError as erro:
             logging.warning("Não foi possível aproveitar a cópia animada %s: %s", fonte.name, erro)
-            continue
-        finally:
-            with contextlib.suppress(OSError):
-                temporario.unlink(missing_ok=True)
 
 
 def _dono_e_tamanho(arquivo: Path) -> tuple[str, str]:
@@ -388,17 +391,17 @@ def _dono_e_tamanho(arquivo: Path) -> tuple[str, str]:
 
 
 def _copias_de(game_id: str) -> list[Path]:
-    """As cópias do jogo ``game_id``, de todos os tamanhos (o id é o que vem antes do último ``_``: o glob ``{id}_*`` pegaria ``x_y`` junto com ``x``)."""
+    """As cópias do jogo ``game_id``, de todos os tamanhos, e as marcas de capa parada (o id é o que vem antes do último ``_``: o glob ``{id}_*`` pegaria ``x_y`` junto com ``x``)."""
     return [
         arquivo
-        for arquivo in shared.capas_animadas_dir.glob("*.webp")
-        if _dono_e_tamanho(arquivo)[0] == game_id
+        for arquivo in shared.capas_animadas_dir.glob("*")
+        if arquivo.suffix in (".webp", ".estatica") and _dono_e_tamanho(arquivo)[0] == game_id
     ]
 
 
 def pares_de_migracao(antigo: str, novo: str) -> list[tuple[Path, Path]]:
     return [
-        (arquivo, arquivo.with_name(f"{novo}_{_dono_e_tamanho(arquivo)[1]}.webp"))
+        (arquivo, arquivo.with_name(f"{novo}_{_dono_e_tamanho(arquivo)[1]}{arquivo.suffix}"))
         for arquivo in _copias_de(antigo)
     ]
 
@@ -413,7 +416,7 @@ def limpar(ids: set[str]) -> None:
         try:
             if not arquivo.is_file():
                 continue
-            if arquivo.suffix == ".webp":
+            if arquivo.suffix in (".webp", ".estatica"):
                 dono, tamanho = _dono_e_tamanho(arquivo)
                 if dono in ids and tamanho in validos:
                     continue
@@ -453,8 +456,11 @@ _lote: _Lote | None = None
 
 
 def _em_dia(origem: Path, destino: Path, game_id: str) -> bool:
-    """A cópia existe e não é mais velha que a capa; uma velha é largada pela tela para ser refeita (senão a animação velha ficaria na grade)."""
+    """A cópia (ou a marca de capa parada) existe e não é mais velha que a capa; uma velha é largada pela tela para ser refeita (senão a animação velha ficaria na grade)."""
     try:
+        marca = _marca_de_estatica(destino)
+        if marca.exists() and marca.stat().st_mtime_ns >= origem.stat().st_mtime_ns:
+            return True
         if not destino.exists():
             return False
         if destino.stat().st_mtime_ns >= origem.stat().st_mtime_ns:

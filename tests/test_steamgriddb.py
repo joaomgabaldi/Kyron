@@ -56,6 +56,15 @@ def responses(monkeypatch):
     return queue
 
 
+@pytest.mark.parametrize("chave", ["\u201cabc\u201d", "abc\r\nX: y", "a b"])
+def test_chave_que_nao_cabe_no_cabecalho_e_chave_invalida(schema, responses, make_game, caplog, chave):
+    """Gravada por uma versão que não conferia: a pessoa precisa ouvir "chave", e não "conexão"; e ela não vai ao log."""
+    schema.set_string("sgdb-key", chave)
+    with pytest.raises(SgdbAuthError) as erro:
+        sgdb.SgdbHelper().get_game_id(make_game())
+    assert chave not in str(erro.value) + caplog.text
+
+
 def test_html_401_becomes_an_auth_error(responses, make_game):
     """A Cloudflare page is not JSON, and must not be read as one."""
     responses.append(
@@ -149,7 +158,7 @@ def test_busca_automatica_animada_200_e_parada_25(make_game, schema, monkeypatch
     continua em 25 MB."""
     limites = []
 
-    def baixar(_url, timeout=10, max_bytes=download.MAX_IMAGE_BYTES):
+    def baixar(_url, timeout=10, max_bytes=download.MAX_IMAGE_BYTES, prazo_total=None):
         limites.append(max_bytes)
         raise requests.RequestException("x")
 
@@ -159,7 +168,7 @@ def test_busca_automatica_animada_200_e_parada_25(make_game, schema, monkeypatch
     monkeypatch.setattr(sgdb.SgdbHelper, "get_image_uri", lambda *_a, **_k: "https://x/a.png")
     monkeypatch.setattr(sgdb, "download_bytes", baixar)
 
-    with pytest.raises(sgdb.SgdbNoImageFound):
+    with pytest.raises(requests.RequestException):
         sgdb.SgdbHelper().conditionaly_update_cover(make_game())
 
     assert limites == [download.MAX_ANIMATED_IMAGE_BYTES, download.MAX_IMAGE_BYTES]
@@ -177,7 +186,7 @@ def test_no_maximo_duas_capas_animadas_baixando_ao_mesmo_tempo(
     liberar = threading.Event()
     estado = {"agora": 0, "pico": 0}
 
-    def baixar(_url, timeout=10, max_bytes=download.MAX_IMAGE_BYTES):
+    def baixar(_url, timeout=10, max_bytes=download.MAX_IMAGE_BYTES, prazo_total=None):
         if max_bytes == download.MAX_ANIMATED_IMAGE_BYTES:
             with trava:
                 estado["agora"] += 1
@@ -194,7 +203,7 @@ def test_no_maximo_duas_capas_animadas_baixando_ao_mesmo_tempo(
     monkeypatch.setattr(sgdb, "download_bytes", baixar)
 
     def buscar(game_id):
-        with contextlib.suppress(sgdb.SgdbNoImageFound):
+        with contextlib.suppress(requests.RequestException):
             sgdb.SgdbHelper().conditionaly_update_cover(make_game(game_id=game_id))
 
     threads = [threading.Thread(target=buscar, args=(f"g{i}",)) for i in range(3)]
@@ -230,3 +239,132 @@ def test_capa_baixada_vira_tiff_e_nao_deixa_temporario(make_game, schema, monkey
 
     assert (shared.covers_dir / "g1.tiff").is_file()
     assert list(temporarios.iterdir()) == []
+
+
+def _png(cor="red"):
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    corpo = io.BytesIO()
+    Image.new("RGB", (60, 90), cor).save(corpo, "PNG")
+    return corpo.getvalue()
+
+
+@pytest.fixture
+def capa_remota(schema, monkeypatch):
+    """O SteamGridDB ligado, que acha sempre a mesma capa."""
+    schema.set_boolean("sgdb", True)
+    monkeypatch.setattr(sgdb.SgdbHelper, "get_game_id", lambda *_a: 1)
+    monkeypatch.setattr(sgdb.SgdbHelper, "get_image_uri", lambda *_a, **_k: "https://x/y.png")
+    monkeypatch.setattr(sgdb, "download_bytes", lambda *_a, **_k: _png())
+
+
+def _gerente():
+    from kyron.store.managers.sgdb_manager import SgdbManager  # noqa: PLC0415
+
+    gerente = SgdbManager()
+    gerente.retry_delay = 0
+    return gerente
+
+
+@pytest.mark.parametrize("priorizar", [False, True])
+def test_capa_escolhida_pela_pessoa_nunca_e_trocada(make_game, schema, app_dirs, capa_remota, priorizar):
+    schema.set_boolean("sgdb-prefer", priorizar)
+    jogo = make_game(capa_manual=True)
+    capa = app_dirs.covers / f"{jogo.game_id}.tiff"
+    capa.write_bytes(b"escolhida")
+    assert sgdb.SgdbHelper().conditionaly_update_cover(jogo) is False
+    assert capa.read_bytes() == b"escolhida"
+
+
+def test_priorizar_troca_a_capa_sem_a_marca(make_game, schema, app_dirs, capa_remota):
+    schema.set_boolean("sgdb-prefer", True)
+    jogo = make_game()
+    capa = app_dirs.covers / f"{jogo.game_id}.tiff"
+    capa.write_bytes(b"automatica")
+    assert sgdb.SgdbHelper().conditionaly_update_cover(jogo) is True
+    assert capa.read_bytes() != b"automatica"
+
+
+def test_capa_escolhida_durante_o_download_fica(make_game, schema, app_dirs, capa_remota, monkeypatch):
+    schema.set_boolean("sgdb-prefer", True)
+    jogo = make_game()
+    capa = app_dirs.covers / f"{jogo.game_id}.tiff"
+
+    def baixar(*_a, **_k):
+        jogo.capa_manual = True
+        capa.write_bytes(b"escolhida")
+        return _png()
+
+    monkeypatch.setattr(sgdb, "download_bytes", baixar)
+    assert sgdb.SgdbHelper().conditionaly_update_cover(jogo) is False
+    assert capa.read_bytes() == b"escolhida"
+
+
+def test_capa_escolhida_que_nao_coube_no_disco_tambem_fica(make_game, schema, capa_remota, tmp_path):
+    schema.set_boolean("sgdb-prefer", True)
+    jogo = make_game()
+    jogo.capa_da_sessao = tmp_path / "provisoria.tiff"
+    assert sgdb.pode_trocar_a_capa(jogo) is False
+
+
+def test_queda_de_rede_ao_baixar_a_capa_e_repetida_e_informada(monkeypatch, make_game, capa_remota):
+    pedidos = []
+
+    def cai(*_a, **_k):
+        pedidos.append(1)
+        raise requests.ConnectionError("caiu")
+
+    monkeypatch.setattr(sgdb, "download_bytes", cai)
+    gerente, respostas = _gerente(), {}
+    gerente.run(make_game(), {"sgdb_respostas": respostas})
+    assert len(pedidos) == 3
+    assert [type(erro) for erro in gerente.collect_errors()] == [requests.ConnectionError]
+    assert respostas == {}
+
+
+def test_jogo_sem_capa_no_site_e_resposta_e_nao_falha(monkeypatch, make_game, capa_remota):
+    def nao_ha(*_a, **_k):
+        raise sgdb.SgdbNoImageFound
+
+    monkeypatch.setattr(sgdb.SgdbHelper, "get_image_uri", nao_ha)
+    gerente, respostas, jogo = _gerente(), {}, make_game()
+    gerente.run(jogo, {"sgdb_respostas": respostas})
+    assert gerente.collect_errors() == []
+    assert respostas == {jogo.game_id: False}
+
+
+def test_pagina_de_erro_no_lugar_da_capa_mantem_a_atual(monkeypatch, make_game, schema, app_dirs, capa_remota):
+    schema.set_boolean("sgdb-prefer", True)
+    jogo = make_game()
+    capa = app_dirs.covers / f"{jogo.game_id}.tiff"
+    capa.write_bytes(b"atual")
+    monkeypatch.setattr(sgdb, "download_bytes", lambda *_a, **_k: b"<html>portal</html>")
+    gerente = _gerente()
+    gerente.run(jogo, {})
+    assert capa.read_bytes() == b"atual"
+    assert [type(erro) for erro in gerente.collect_errors()] == [sgdb.SgdbBadRequest]
+
+
+@pytest.mark.parametrize("status", [204, 302])
+def test_resposta_inesperada_nao_e_lista_vazia(responses, status):
+    responses.append(FakeResponse(status, None))
+    responses[0].raise_for_status = lambda: None
+    with pytest.raises(sgdb.SgdbBadRequest):
+        sgdb.SgdbHelper().get_logos("1")
+
+
+def test_429_pausa_os_pedidos_dos_outros_jogos(responses, make_game, monkeypatch):
+    from kyron.utils import pausa_geral  # noqa: PLC0415
+
+    monkeypatch.setattr(sgdb, "_pausa", pausa_geral.PausaGeral())
+    recusa = requests.Response()
+    recusa.status_code, recusa.headers["Retry-After"] = 429, "900"
+    recusa.raw = type("Corpo", (), {"stream": lambda *_a, **_k: iter(()), "read": lambda *_a: b"", "close": lambda *_a: None})()
+    responses.append(recusa)
+    with pytest.raises(requests.HTTPError):
+        sgdb.SgdbHelper().get_game_id(make_game(name="Halo"))
+    # A fila de respostas está vazia: um segundo pedido levantaria IndexError.
+    with pytest.raises(pausa_geral.LimiteAtingido):
+        sgdb.SgdbHelper().get_game_id(make_game(name="Celeste"))

@@ -37,6 +37,8 @@ from kyron.utils.steamgriddb import (
 
 # Chave pela qual `process_game` entrega ao `main` o cancellable do lote.
 _CANCELLABLE = "sgdb_cancellable"
+# Opcional: um dict em que fica, por id de jogo, se a capa foi trocada. Quem não aparece nele não foi respondido.
+RESPOSTAS = "sgdb_respostas"
 
 
 class SgdbManager(AsyncManager):
@@ -68,7 +70,12 @@ class SgdbManager(AsyncManager):
 
         try:
             sgdb = SgdbHelper()
-            sgdb.conditionaly_update_cover(game, additional_data)
+            respostas = additional_data.get(RESPOSTAS, {})
+            try:
+                respostas[game.game_id] = sgdb.conditionaly_update_cover(game, additional_data)
+            except (SgdbGameNotFound, SgdbNoImageFound):
+                respostas[game.game_id] = False
+                raise
         except SgdbAuthError as error:
             cancellable.set()
             raise FriendlyError(

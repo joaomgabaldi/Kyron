@@ -224,7 +224,7 @@ def fila(monkeypatch):
     monkeypatch.setattr(copias_animadas, "_executor", executor)
     # A entrega "na thread principal" vira uma chamada direta.
     monkeypatch.setattr(
-        copias_animadas, "entregar_na_tela", lambda funcao, *args: funcao(*args)
+        copias_animadas, "na_thread_principal", lambda funcao, *args: funcao(*args)
     )
     yield executor
     # Nenhum estado da fila vaza para o teste seguinte.
@@ -994,7 +994,7 @@ def test_capa_nova_avisa_a_grade_quando_a_copia_fica_pronta(fila, tarefas_criada
     from kyron.utils import save_cover  # noqa: PLC0415
 
     entregas = []  # a entrega à principal de verdade chega depois do que a principal já fez
-    monkeypatch.setattr(copias_animadas, "entregar_na_tela", lambda funcao, *args: entregas.append((funcao, args)))
+    monkeypatch.setattr(copias_animadas, "na_thread_principal", lambda funcao, *args: entregas.append((funcao, args)))
     avisados = []
     monkeypatch.setattr(copias_animadas, "ao_terminar_copia", lambda game_id, resultado: avisados.append(game_id))
     shared.covers_dir.mkdir(parents=True, exist_ok=True)
@@ -1015,7 +1015,7 @@ def test_apagar_de_outra_thread_continua_na_fila(fila, tarefas_criadas, geradas,
     """Só a thread principal descarta na hora; de outra, o descarte vai pela entrega, em ordem."""
     copias_animadas.preparar([_capa("a")])
     entregas = []
-    monkeypatch.setattr(copias_animadas, "entregar_na_tela", lambda funcao, *args: entregas.append((funcao, args)))
+    monkeypatch.setattr(copias_animadas, "na_thread_principal", lambda funcao, *args: entregas.append((funcao, args)))
 
     thread = threading.Thread(target=copias_animadas.apagar, args=("a",))
     thread.start()
@@ -1025,3 +1025,27 @@ def test_apagar_de_outra_thread_continua_na_fila(fila, tarefas_criadas, geradas,
     assert copias_animadas._lote.pendentes  # noqa: SLF001
     entregas[0][0](*entregas[0][1])
     assert tarefas_criadas[0].terminadas == 1
+
+
+def test_capa_de_um_quadro_so_nao_e_lida_de_novo(monkeypatch, flush_idle):
+    import os  # noqa: PLC0415
+
+    shared.covers_dir.mkdir(parents=True, exist_ok=True)
+    capa = shared.covers_dir / "j.webp"
+    Image.new("RGB", (60, 90), "red").save(capa)
+    lidas, real = [], copias_animadas.gerar
+    monkeypatch.setattr(copias_animadas, "gerar", lambda *a, **k: lidas.append(1) or real(*a, **k))
+
+    def abrir_o_app():
+        copias_animadas.limpar({"j"})
+        copias_animadas.preparar([("j", capa)])
+        flush_idle(0.5)
+
+    abrir_o_app()
+    abrir_o_app()
+    assert len(lidas) == 2  # a da grade e a dos detalhes, uma vez cada
+    os.utime(capa, ns=(capa.stat().st_atime_ns, capa.stat().st_mtime_ns + 10**10))
+    abrir_o_app()
+    assert len(lidas) == 4, "a capa mudou"
+    copias_animadas.apagar("j")
+    assert list(shared.capas_animadas_dir.iterdir()) == []

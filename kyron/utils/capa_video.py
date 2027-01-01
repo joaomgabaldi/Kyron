@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -73,37 +74,81 @@ def filtro(largura: int, altura: int, capa: tuple[int, int]) -> str:
     )
 
 
-def _rodar(argumentos: list[str]) -> bytes:
+# O que a conversão em andamento tem aberto. `encerrar` sobe a geração: a que veio de antes dele não começa outro ffmpeg.
+_trava = threading.Lock()
+_geracao = 0
+_processos: set[subprocess.Popen] = set()
+_arquivos: set[Path] = set()
+
+
+def encerrar() -> None:
+    """Para as conversões e apaga o que elas deixavam em %TEMP%: sem isto o ffmpeg seguiria depois de o app fechar."""
+    global _geracao  # pylint: disable=global-statement
+    with _trava:
+        _geracao += 1
+        processos, arquivos = list(_processos), list(_arquivos)
+        for processo in processos:
+            processo.kill()
+    for processo in processos:
+        try:
+            processo.wait(2)  # até sair, ele segura os arquivos
+        except subprocess.TimeoutExpired:
+            logging.warning("O ffmpeg não encerrou a tempo")
+    for arquivo in arquivos:
+        _apagar(arquivo)
+
+
+def _apagar(arquivo: Path) -> None:
+    try:
+        arquivo.unlink(missing_ok=True)
+    except OSError as erro:
+        logging.info("Temporário do vídeo não apagado (%s): %s", arquivo.name, erro)
+
+
+def _rodar(argumentos: list[str], geracao: int) -> bytes:
     exe = executavel()
     if exe is None:
         raise VideoFalhou(_("O ffmpeg não foi encontrado."))
+    with _trava:
+        if geracao != _geracao:
+            raise VideoFalhou
+        try:
+            processo = subprocess.Popen(
+                [str(exe), "-hide_banner", "-loglevel", "error", "-nostdin", *argumentos],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as erro:
+            raise VideoFalhou(_("Não foi possível iniciar o ffmpeg.")) from erro
+        _processos.add(processo)
     try:
-        processo = subprocess.run(
-            [str(exe), "-hide_banner", "-loglevel", "error", "-nostdin", *argumentos],
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            timeout=LIMITE_DE_TEMPO,
-            check=False,
-        )
+        saida, erros = processo.communicate(timeout=LIMITE_DE_TEMPO)
     except subprocess.TimeoutExpired as erro:
+        processo.kill()
+        processo.communicate()
         raise VideoFalhou(_("A conversão do vídeo demorou demais e foi interrompida.")) from erro
-    except OSError as erro:
-        raise VideoFalhou(_("Não foi possível iniciar o ffmpeg.")) from erro
+    finally:
+        with _trava:
+            _processos.discard(processo)
+    if geracao != _geracao:
+        raise VideoFalhou
     if processo.returncode != 0:
         logging.warning(
             "ffmpeg saiu com o código %s: %s",
             processo.returncode,
-            processo.stderr.decode(errors="replace").strip(),
+            erros.decode(errors="replace").strip(),
         )
         raise VideoFalhou(_("O arquivo não pôde ser lido como vídeo."))
-    return processo.stdout
+    return saida
 
 
-def _tamanho(video: Path) -> tuple[int, int]:
+def _tamanho(video: Path, geracao: int) -> tuple[int, int]:
     png = _rodar(
         ["-i", str(video), "-map", "0:v:0", "-frames:v", "1", "-vf", _PIXEL_QUADRADO,
-         "-f", "image2pipe", "-c:v", "png", "-"]
+         "-f", "image2pipe", "-c:v", "png", "-"],
+        geracao,
     )  # fmt: skip
     try:
         with Image.open(io.BytesIO(png)) as quadro:
@@ -127,10 +172,11 @@ def converter(video: Path, copias: Copias = lambda _capa: ()) -> Path:
     """Um WebP animado, em %TEMP%, com o começo de ``video`` como capa. Roda fora da thread principal.
 
     As cópias reduzidas que ``copias`` pedir saem do mesmo ffmpeg (o Pillow levaria dezenas de segundos) e o
-    Aplicar as reaproveita. Levanta ``VideoFalhou``.
+    Aplicar as reaproveita. Levanta ``VideoFalhou``, e sem mensagem se `encerrar` a interrompe.
     """
-    largura, altura = _tamanho(video)
-    descritor, nome = tempfile.mkstemp(suffix=".webp")
+    geracao = _geracao
+    largura, altura = _tamanho(video, geracao)
+    descritor, nome = tempfile.mkstemp(prefix="cartridges_capa_", suffix=".webp")
     os.close(descritor)
     destino = Path(nome)
     reduzidas = list(copias(destino))
@@ -141,16 +187,22 @@ def converter(video: Path, copias: Copias = lambda _capa: ()) -> Path:
     for indice, (caminho, (largura_copia, altura_copia)) in enumerate(reduzidas):
         grafo += f";[r{indice}]scale={largura_copia}:{altura_copia}:flags=lanczos[c{indice}]"
         saidas += _saida_webp(f"c{indice}", caminho, 90)
+    temporarios = {destino, *(caminho for caminho, _tamanho_copia in reduzidas)}
+    with _trava:
+        _arquivos.update(temporarios)
     try:
         _rodar(
             ["-y", "-t", str(DURACAO_MAXIMA_S), "-i", str(video),
-             "-filter_complex", grafo, *saidas]
+             "-filter_complex", grafo, *saidas],
+            geracao,
         )  # fmt: skip
         if destino.stat().st_size == 0:
             raise VideoFalhou(_("O arquivo não pôde ser lido como vídeo."))
     except BaseException:
-        destino.unlink(missing_ok=True)
-        for caminho, _tamanho_copia in reduzidas:
-            caminho.unlink(missing_ok=True)
+        for caminho in temporarios:
+            _apagar(caminho)
         raise
+    finally:
+        with _trava:
+            _arquivos.difference_update(temporarios)
     return destino

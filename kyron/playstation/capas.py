@@ -27,9 +27,17 @@ _MAX_LADO = 8192
 _LADO = 512
 
 
+def pasta() -> Path:
+    return shared.app_dir / "cache" / "playstation"
+
+
+def nome(imagem: str) -> str:
+    """O nome do arquivo, sem a extensão: o hash da URL, para nada do que a Sony manda virar caminho."""
+    return hashlib.sha256(imagem.encode()).hexdigest()
+
+
 def _caminho(imagem: str) -> Path:
-    # O nome é o hash da URL: nada do que a Sony manda vira caminho.
-    return shared.app_dir / "cache" / "playstation" / f"{hashlib.sha256(imagem.encode()).hexdigest()}.png"
+    return pasta() / f"{nome(imagem)}.png"
 
 
 def arquivo(imagem: str) -> Path | None:

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageStat
 
+from kyron.utils.imagem import abrir_imagem
+
 # Luminância de quando não há capa legível (a página usa o fundo de reserva).
 LUMINANCIA_RESERVA = 0.3
 # O Big Picture ocupa a tela inteira: o desfoque da página vira uma média cinza, então o dele borra menos e satura.
@@ -43,7 +45,7 @@ def calcular(caminho: Path | None) -> Desfoque | None:
     if not caminho:
         return None
     try:
-        with Image.open(caminho) as imagem:
+        with abrir_imagem(caminho) as imagem:
             pequena = imagem.convert("RGB").resize((100, 150))
             imagem = pequena.filter(ImageFilter.GaussianBlur(20))
             saida = BytesIO()

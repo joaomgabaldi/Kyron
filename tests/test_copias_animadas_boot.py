@@ -33,7 +33,7 @@ def abertura(monkeypatch):
     """Registra, na ordem, o que a abertura chamou."""
     eventos = []
     _ThreadFalsa.criadas = []
-    monkeypatch.setattr(app_modulo.threading, "Thread", _ThreadFalsa)
+    monkeypatch.setattr(app_modulo, "threading", SimpleNamespace(Thread=_ThreadFalsa))  # só a do `app`: a fila de gravação usa a de verdade
     monkeypatch.setattr(app_modulo, "na_thread_principal", lambda funcao, *args: funcao(*args))
     monkeypatch.setattr(copias_animadas, "limpar", lambda ids: eventos.append(("limpar", ids)))
     modelo = SimpleNamespace(ativar_copias=lambda: eventos.append(("ativar",)))
@@ -60,3 +60,19 @@ def test_os_ids_sao_coletados_antes_da_thread_comecar(abertura, store):
     _ThreadFalsa.criadas[0].target()
 
     assert abertura.eventos[0] == ("limpar", {"g1"})
+
+
+def test_a_limpeza_dos_caches_recebe_os_removidos_e_a_falha_dela_nao_prende_as_capas(abertura, store, monkeypatch):
+    for game_id, removido in (("g1", False), ("removido", True)):
+        store.source_games.setdefault("imported", {})[game_id] = SimpleNamespace(game_id=game_id, removed=removido)
+    recebidos = []
+
+    def podar(ids):
+        recebidos.append(ids)
+        raise RuntimeError("disco")
+
+    monkeypatch.setattr(app_modulo.limpeza_de_cache, "podar_imagens", podar)
+    app_modulo._limpar_e_ativar_copias(abertura.modelo)
+    _ThreadFalsa.criadas[0].target()
+    assert recebidos == [{"g1", "removido"}]
+    assert abertura.eventos[-1] == ("ativar",)

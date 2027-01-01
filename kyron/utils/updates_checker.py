@@ -24,70 +24,73 @@ A rede roda numa thread de trabalho; o que toca jogos ou tela volta à principal
 
 import logging
 import threading
+import time
 from typing import Optional
 
 import requests
 
 from kyron import shared
 from kyron.jogo import Jogo
+from kyron.utils.passada_agendada import PassadaAgendada
 from kyron.utils.thread_principal import na_thread_principal
 from kyron.utils.title_match import CONFIDENT_SCORE, compare_titles
-from kyron.utils.updates_feed import DigestEntry, UpdatePost, fetch_feed
+from kyron.utils.updates_feed import DigestEntry, UpdatePost, fetch_feed_text, parse_feed
 
 _INTERVAL_KEY = "updates-check-interval"
 
+# Uma consulta que falhou não espera o intervalo inteiro (horas).
+ESPERA_DEPOIS_DA_FALHA = 10 * 60
 
-class UpdatesChecker:
-    """Dono da consulta recorrente ao feed e da aplicação dos resultados."""
+_trava_do_feed = threading.Lock()
+_lido_em, _ultimo_texto = float("-inf"), ""
+
+
+def texto_do_feed(aceita_recente: bool = False) -> str:
+    """O feed que as Novidades e este aviso leem, baixado uma vez por vez.
+
+    ``aceita_recente``: vale o que foi baixado há menos de `ESPERA_DEPOIS_DA_FALHA` (na abertura os dois o pedem).
+    Levanta ``requests.RequestException``.
+    """
+    global _lido_em, _ultimo_texto  # pylint: disable=global-statement
+    with _trava_do_feed:
+        if not aceita_recente or time.monotonic() - _lido_em > ESPERA_DEPOIS_DA_FALHA:
+            _ultimo_texto = fetch_feed_text()
+            _lido_em = time.monotonic()
+        return _ultimo_texto
+
+
+def fetch_feed() -> list[UpdatePost]:
+    return parse_feed(texto_do_feed(aceita_recente=True))
+
+
+class UpdatesChecker(PassadaAgendada):
+    """A consulta ao feed, repetida no intervalo das preferências, e a aplicação dos resultados."""
 
     def __init__(self) -> None:
-        self._timer: Optional[threading.Timer] = None
-        # Sobe a cada armação e a cada `stop()`: a partida já disparada que espera na fila confere o número e se descarta.
-        self._armacao = 0
-        # Uma consulta por vez: `check_async` é chamada pelo timer, pela abertura e pela edição.
-        self._lock = threading.Lock()
-        self._running = False
-        # No encerramento: a consulta em voo não se cancela, então o resultado é descartado (`_apply` mexe na store e na tela).
-        self._stopped = False
+        super().__init__()
         # O aviso "há atualizações" sai uma vez por execução, não a cada consulta.
         self._startup_toast_shown = False
 
+    @staticmethod
+    def _intervalo() -> int:
+        """Em segundos; 0 desliga a consulta agendada."""
+        return max(0, shared.schema.get_int(_INTERVAL_KEY)) * 3600
+
     def start(self) -> None:
-        """Consulta já e arma o timer recorrente. O intervalo vem das preferências; 0 desliga tudo sem tocar nos jogos."""
-        self._stopped = False
-        self.check_async()
+        """Arma a consulta da abertura, que depois se repete. Com intervalo 0, nada é armado e os jogos ficam como estão."""
+        if self._intervalo():
+            super().start()
+        else:
+            self._stopped = False  # a pedida pela edição de um jogo ainda vale
+            self._desarmar()
 
-        # Cancela antes de ler a opção: com intervalo 0, o timer já armado seguiria rodando.
-        self._cancelar_timer()
-        self._armar()
-
-    def _armar(self) -> None:
-        interval_hours = shared.schema.get_int(_INTERVAL_KEY)
-        if interval_hours <= 0:
+    def run_async(self) -> None:
+        if self._running:
+            self._armar(self.espera_da_importacao)  # uma de antes do `stop` ainda está em voo
             return
-        self._armacao += 1
-        self._timer = threading.Timer(
-            min(interval_hours * 3600, threading.TIMEOUT_MAX),
-            na_thread_principal, (self._on_timer, self._armacao)
-        )
-        self._timer.daemon = True
-        self._timer.start()
-
-    def _cancelar_timer(self) -> None:
-        self._armacao += 1
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
-
-    def stop(self) -> None:
-        self._stopped = True
-        self._cancelar_timer()
-
-    def _on_timer(self, armacao: int) -> None:
-        if self._stopped or armacao != self._armacao:
-            return
+        if intervalo := self._intervalo():
+            self._armar(intervalo)
         self.check_async()
-        self._armar()  # recorrente
 
     def check_async(self) -> None:
         """Uma consulta fora da principal, se não houver uma. Sem jogo ativado, nem faz a requisição."""
@@ -96,13 +99,10 @@ class UpdatesChecker:
         # Sobre um retrato: a importação adiciona jogos de outra thread.
         if not any(getattr(game, "track_updates", False) for game in list(shared.store)):
             return
-        with self._lock:
-            if self._running:
-                return
-            self._running = True
-        threading.Thread(target=self._poll_thread, daemon=True).start()
+        if self._reservar():
+            threading.Thread(target=self._poll_thread, args=(self._generation,), daemon=True).start()
 
-    def _poll_thread(self) -> None:
+    def _poll_thread(self, geracao: int) -> None:
         posts: Optional[list[UpdatePost]] = None
         try:
             posts = fetch_feed()
@@ -112,13 +112,16 @@ class UpdatesChecker:
         except Exception:  # pylint: disable=broad-exception-caught
             logging.warning("Unexpected error polling repack update feed", exc_info=True)
         finally:
-            na_thread_principal(self._apply, posts)
+            na_thread_principal(self._apply, posts, geracao)
 
-    def _apply(self, posts: Optional[list[UpdatePost]]) -> None:
-        with self._lock:
-            self._running = False
-        # Resultado que chega depois do encerramento é descartado.
-        if self._stopped or not posts:
+    def _apply(self, posts: Optional[list[UpdatePost]], geracao: int) -> None:
+        self._liberar()
+        # Resultado que chega depois do encerramento, ou de antes de um recomeço, é descartado.
+        if self._deve_parar(geracao):
+            return
+        if posts is None and self._intervalo():
+            self._armar(ESPERA_DEPOIS_DA_FALHA)
+        if not posts:
             return
 
         self._evaluate_all(posts)

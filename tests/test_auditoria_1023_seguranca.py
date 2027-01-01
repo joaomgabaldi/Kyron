@@ -164,7 +164,7 @@ def test_restauracao_marca_os_comandos_a_conferir(app_dirs):
     gravar("zerado", game_id="zerado", executable="", removed=True)
     (shared.games_dir / "quebrado.json").write_text("{", encoding="utf-8")
 
-    backup._marcar_comandos_a_conferir()
+    backup._sanear_jogos(shared.games_dir)
 
     ler = lambda nome: json.loads((shared.games_dir / f"{nome}.json").read_text("utf-8"))  # noqa: E731
     assert ler("jogo")["comando_a_conferir"] is True
@@ -175,13 +175,13 @@ def test_restauracao_marca_os_comandos_a_conferir(app_dirs):
 
 
 def test_comando_com_caminho_unc_nao_e_vigiado(monkeypatch):
-    from kyron.utils import process_monitor  # noqa: PLC0415
+    from kyron.utils import game_folder  # noqa: PLC0415
 
     listados = []
-    monkeypatch.setattr(process_monitor.os, "scandir", lambda p: listados.append(p) or iter(()))
+    monkeypatch.setattr(game_folder.os, "scandir", lambda p: listados.append(p) or iter(()))
     comando = 'start "" "\\\\203.0.113.9\\jogos\\Jogo\\game.exe"'
 
-    assert process_monitor.install_dir_from_command(comando) == ""
+    assert game_folder.pasta_do_jogo(comando) == ""
     assert listados == []
 
 

@@ -220,3 +220,123 @@ def test_game_logo_sem_gi():
         "assert 'gi' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", codigo], check=True, cwd=Path(__file__).resolve().parent.parent)
+
+
+def _logo(tmp_path, nome="logo.png", tamanho=(90, 30)):
+    from PIL import Image  # noqa: PLC0415
+
+    caminho = tmp_path / nome
+    Image.new("RGB", tamanho, "white").save(caminho)
+    return caminho
+
+
+@pytest.fixture
+def remoto(monkeypatch, tmp_path):
+    """O SteamGridDB com um logo só; `baixar` devolve os bytes dele."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    estado = SimpleNamespace(baixar=_logo(tmp_path).read_bytes)
+    monkeypatch.setattr(game_logo.SgdbHelper, "get_game_id", lambda *_a: 1)
+    monkeypatch.setattr(game_logo.SgdbHelper, "get_logos", lambda *_a: [{"url": "https://x/l.png"}])
+    monkeypatch.setattr(game_logo, "download_bytes", lambda *_a, **_k: estado.baixar())
+    return estado
+
+
+def test_logo_baixado_e_gravado(make_game, remoto):
+    jogo = make_game()
+    assert game_logo.fetch_logo(jogo) == shared.logos_dir / f"{jogo.game_id}.png"
+    assert game_logo.logo_lookup_needed(jogo) is False
+
+
+@pytest.mark.parametrize("falha", ["sumiu", "disco", "escolha"])
+def test_logo_escolhido_que_nao_grava_mantem_o_anterior(app_dirs, tmp_path, monkeypatch, make_game, falha):
+    jogo = make_game()
+    game_logo.save_manual_logo(jogo.game_id, "J", _logo(tmp_path))
+    novo = _logo(tmp_path, "novo.jpg")
+
+    def cheio(*_a, **_k):
+        raise OSError(28, "disco cheio")
+
+    if falha == "sumiu":
+        novo.unlink()
+    else:
+        monkeypatch.setattr(game_logo, "copiar_atomico" if falha == "disco" else "gravar_atomico", cheio)
+    assert game_logo.save_manual_logo(jogo.game_id, "J", novo) is None
+    assert game_logo.cached_logo_path(jogo) == app_dirs.logos / f"{jogo.game_id}.png"
+
+
+def test_usar_o_titulo_que_nao_grava_levanta_e_mantem_o_logo(app_dirs, tmp_path, monkeypatch, make_game):
+    jogo = make_game()
+    game_logo.save_manual_logo(jogo.game_id, "J", _logo(tmp_path))
+
+    def cheio(*_a, **_k):
+        raise OSError(28, "disco cheio")
+
+    monkeypatch.setattr(game_logo, "gravar_atomico", cheio)
+    with pytest.raises(OSError):
+        game_logo.use_title_instead(jogo.game_id, "J")
+    assert game_logo.logo_choice(jogo) == "manual"
+
+
+def test_usar_o_titulo_tira_o_logo(tmp_path, make_game):
+    jogo = make_game()
+    game_logo.save_manual_logo(jogo.game_id, "J", _logo(tmp_path))
+    game_logo.use_title_instead(jogo.game_id, "J")
+    assert game_logo.logo_choice(jogo) == "title"
+    assert [p.suffix for p in shared.logos_dir.iterdir()] == [".json"]
+
+
+def test_resposta_que_nao_e_do_site_nao_vira_sem_logo_por_uma_semana(monkeypatch, make_game):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from kyron.utils import steamgriddb  # noqa: PLC0415
+
+    def json_de_portal():
+        raise ValueError
+
+    monkeypatch.setattr(steamgriddb, "get_capped", lambda *_a, **_k: SimpleNamespace(status_code=200, json=json_de_portal))
+    jogo = make_game()
+    assert game_logo.fetch_logo(jogo) is None
+    assert game_logo.logo_lookup_needed(jogo) is True
+
+
+def test_jogo_que_o_site_nao_conhece_vira_sem_logo(monkeypatch, make_game):
+    from kyron.utils.steamgriddb import SgdbGameNotFound  # noqa: PLC0415
+
+    def nao_ha(*_a):
+        raise SgdbGameNotFound
+
+    monkeypatch.setattr(game_logo.SgdbHelper, "get_game_id", nao_ha)
+    jogo = make_game()
+    assert game_logo.fetch_logo(jogo) is None
+    assert game_logo.logo_lookup_needed(jogo) is False
+
+
+def test_pagina_de_erro_no_lugar_do_logo_mantem_o_atual(make_game, remoto):
+    jogo = make_game()
+    bom = game_logo.fetch_logo(jogo)
+    conteudo = bom.read_bytes()
+    remoto.baixar = lambda: b"<html>portal</html>"
+    assert game_logo.fetch_logo(jogo) == bom
+    assert bom.read_bytes() == conteudo
+
+
+def test_logo_escolhido_durante_o_download_fica(make_game, remoto, tmp_path):
+    jogo = make_game()
+    meu, bom = _logo(tmp_path, "meu.jpg"), remoto.baixar
+    remoto.baixar = lambda: game_logo.save_manual_logo(jogo.game_id, jogo.name, meu) and bom()
+    assert game_logo.fetch_logo(jogo).suffix == ".jpg"
+    assert game_logo.logo_choice(jogo) == "manual"
+
+
+def test_escolha_de_logo_que_nao_pode_ser_lida_nao_e_substituida(make_game, remoto, sidecar, monkeypatch):
+    jogo = make_game()
+    sidecar(jogo.game_id, filename=f"{jogo.game_id}.png", locked=True)
+
+    def presa(_caminho):
+        raise PermissionError(13, "preso")
+
+    monkeypatch.setattr(game_logo, "ler_json", presa)
+    assert game_logo.logo_lookup_needed(jogo) is False
+    game_logo.fetch_logo(jogo)
+    assert (shared.logos_dir / f"{jogo.game_id}.png").read_bytes() == b"logo"

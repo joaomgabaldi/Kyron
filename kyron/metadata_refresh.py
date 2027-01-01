@@ -44,6 +44,8 @@ class MetadataRefresh(QObject):
     cancelled: bool = False
     done: int = 0
     total: int = 0
+    # Dos `done`, os jogos em que alguma fonte não respondeu.
+    falhas: int = 0
 
     def __init__(self) -> None:
         super().__init__()
@@ -117,7 +119,7 @@ class MetadataRefresh(QObject):
         self._queue = list(games)
         self.running = True
         self.cancelled = False
-        self.done = 0
+        self.done = self.falhas = 0
         self.total = len(games)
         self.progress.emit()
         self._tarefa = tarefas.comecar(_("Metadados"), self.total)
@@ -181,6 +183,17 @@ class MetadataRefresh(QObject):
                 return
             game = self._queue.pop(0)
             managers = self.managers_for(game)
+            falhou = False
+
+            def respondeu(manager: Any, index: int) -> None:
+                nonlocal falhou
+                erros = manager.collect_errors()
+                for error in erros:
+                    if isinstance(error, FriendlyError):
+                        logging.warning("Metadata refresh: %s", error.title)
+                # O gerente que engole a falha de rede deixa a marca; "a fonte não tem o jogo" não é falha.
+                falhou = bool(additional_data.pop("sem_resposta", False) or erros) or falhou
+                next_manager(index + 1)
 
             def next_manager(index: int) -> None:
                 if index >= len(managers):
@@ -197,13 +210,14 @@ class MetadataRefresh(QObject):
 
                             ligacao_zerado.agendar(game)
                     self.done += 1
+                    self.falhas += falhou
                     if self._tarefa is not None:
                         self._tarefa.atualizar(self.done)
                     self.progress.emit()
                     next_game()
                     return
                 managers[index].process_game(
-                    game, additional_data, lambda _manager: next_manager(index + 1)
+                    game, additional_data, lambda manager: respondeu(manager, index)
                 )
 
             next_manager(0)
@@ -211,13 +225,7 @@ class MetadataRefresh(QObject):
         next_game()
 
     def _finish(self) -> None:
-        # Só o log fica: não perder o rastro de uma falha silenciosa num refresh longo.
-        for manager in self._managers:
-            for error in manager.collect_errors():
-                if isinstance(error, FriendlyError):
-                    logging.warning("Metadata refresh: %s", error.title)
-
-        done, total, cancelled = self.done, self.total, self.cancelled
+        done, total, cancelled, falhas = self.done, self.total, self.cancelled, self.falhas
         if self._tarefa is not None:
             self._tarefa.terminar()
             self._tarefa = None
@@ -225,17 +233,26 @@ class MetadataRefresh(QObject):
         self._queue = []
         self._managers = []
         self.progress.emit()
-        self._announce(done, total, cancelled)
+        self._announce(done, total, cancelled, falhas)
 
     @staticmethod
-    def _announce(done: int, total: int, cancelled: bool) -> None:
+    def _announce(done: int, total: int, cancelled: bool, falhas: int = 0) -> None:
         """Avisa como foi, na janela principal e não no diálogo: ao fim de uma execução longa as Preferências costumam estar fechadas."""
         if cancelled:
             message = _("Atualização cancelada após {} de {} jogos").format(done, total)
         else:
-            message = ngettext(
-                "Metadados atualizados: {} jogo", "Metadados atualizados: {} jogos", done
-            ).format(done)
+            partes = []
+            if (atualizados := done - falhas) or not falhas:
+                partes.append(
+                    ngettext("Metadados atualizados: {} jogo", "Metadados atualizados: {} jogos", atualizados).format(atualizados)
+                )
+            if falhas:
+                partes.append(
+                    ngettext(
+                        "Não foi possível obter todos os dados de {} jogo", "Não foi possível obter todos os dados de {} jogos", falhas
+                    ).format(falhas)
+                )
+            message = ". ".join(partes)
         aplicativo = getattr(shared, "aplicativo", None)
         if aplicativo is not None:
             aplicativo.avisos.adicionar(message)

@@ -74,6 +74,7 @@ class HLTBManager(AsyncManager):
             logging.debug(
                 "HowLongToBeat lookup failed for %s", game.name, exc_info=error
             )
+            additional_data["sem_resposta"] = True  # lido por `MetadataRefresh`
             return
 
         game.update_values(times)

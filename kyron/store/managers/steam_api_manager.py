@@ -116,6 +116,7 @@ class SteamAPIManager(AsyncManager):
                 return
             except SteamError as error:
                 logging.debug("Steam lookup failed for %s", game.name, exc_info=error)
+                additional_data["sem_resposta"] = True  # lido por `MetadataRefresh`
                 return
             game.steam_appid = str(appid)
             game.update_values(_keep_user_edits(game, online_data, additional_data))
@@ -135,6 +136,7 @@ class SteamAPIManager(AsyncManager):
             return
         except SteamError as error:
             logging.debug("Steam search failed for %s", game.name, exc_info=error)
+            additional_data["sem_resposta"] = True
             return
 
         game.steam_appid = appid

@@ -23,6 +23,8 @@ if not hasattr(builtins, "_"):
 
 import time  # noqa: E402
 
+import pytest  # noqa: E402
+
 from kyron.utils import hltb as hltb_module  # noqa: E402
 from kyron.utils.hltb import (  # noqa: E402
     HLTBGameNotFoundError,
@@ -752,3 +754,66 @@ class TestResponseCap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_credencial_vencida_e_renovada_uma_vez_so(monkeypatch):
+    import contextlib  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    from kyron.utils import hltb  # noqa: PLC0415
+
+    helper = hltb.HLTBHelper(contextlib.nullcontext())
+    helper._credential = "velha"
+    renovacoes, barreira = [], threading.Barrier(8)
+
+    def buscar(_nome, credencial):
+        if credencial == "velha":
+            barreira.wait(5)
+            return None, True
+        return [], False
+
+    monkeypatch.setattr(helper, "_fetch_credential", lambda: renovacoes.append(1) or f"nova{len(renovacoes)}")
+    monkeypatch.setattr(helper, "_post_search", buscar)
+    threads = [threading.Thread(target=helper.search, args=("x",)) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert len(renovacoes) == 1
+
+
+@pytest.mark.parametrize("falha", [False, True])
+def test_o_mesmo_jogo_pedido_duas_vezes_ao_mesmo_tempo_e_um_pedido_so(monkeypatch, falha):
+    import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    from kyron.utils import hltb  # noqa: PLC0415
+
+    pedidos, soltar, recebidos = [], threading.Event(), []
+
+    def buscar(*args):
+        pedidos.append(args)
+        assert soltar.wait(5)
+        if falha:
+            raise hltb.HLTBUnavailableError("x")
+        return {"hltb_main": 1}
+
+    monkeypatch.setattr(hltb, "_fetch_times", buscar)
+    helper = object()
+
+    def pedir():
+        try:
+            recebidos.append(hltb.fetch_times(helper, "Hades", None))
+        except hltb.HLTBUnavailableError:
+            recebidos.append("falhou")
+
+    threads = [threading.Thread(target=pedir) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.1)
+    soltar.set()
+    for thread in threads:
+        thread.join(5)
+    assert len(pedidos) == 1
+    assert recebidos == ["falhou" if falha else {"hltb_main": 1}] * 2
+    assert hltb._em_voo == {}

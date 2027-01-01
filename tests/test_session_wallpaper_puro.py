@@ -182,6 +182,16 @@ class TestConsultas:
 
 
 class TestBuscaPorFormato:
+    def test_imagem_acima_do_teto_nao_e_candidata(self, monkeypatch) -> None:
+        """Baixada, seria recusada ao abrir, e a sessão seguinte a baixaria de novo."""
+        from kyron.utils import wallhaven  # noqa: PLC0415
+
+        itens = [{"path": "https://x/a.jpg", "dimension_x": 16384, "dimension_y": 8192, "favorites": 9},
+                 {"path": "https://x/b.jpg", "dimension_x": 7680, "dimension_y": 4320, "favorites": 1}]
+        resposta = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"data": itens})
+        monkeypatch.setattr(wallhaven, "get_capped", lambda *_a, **_k: resposta)
+        assert [item["path"] for item in wallhaven.buscar("Halo", 1920, 1080)] == ["https://x/b.jpg"]
+
     def test_formato_vira_ratios_e_o_minimo_vira_atleast(self, monkeypatch) -> None:
         from kyron.utils import download, wallhaven  # noqa: PLC0415
 

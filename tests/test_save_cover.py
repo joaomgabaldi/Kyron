@@ -5,6 +5,8 @@
 """A troca de capa não pode destruir a atual antes da nova existir: apagar e então copiar deixava a capa ausente ou
 truncada num disco cheio, e uma truncada passa no ``is_file()`` do SGDB, que nunca mais re-busca."""
 
+import _winapi
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ from PIL import Image, UnidentifiedImageError
 from PySide6.QtCore import QEventLoop, QTimer
 
 from kyron import shared
+from kyron.utils import save_cover as modulo
 from kyron.utils.save_cover import save_cover
 
 
@@ -43,6 +46,44 @@ def test_a_replaced_cover_drops_the_other_formats_afterwards(tmp_path):
     assert (shared.covers_dir / "g1.tiff").is_file()
     assert not old_gif.exists(), "a forma antiga sai depois que a nova está no lugar"
     assert list(shared.covers_dir.glob("*.tmp")) == []
+
+
+def test_provisorias_de_uma_queda_saem_na_abertura(tmp_path, monkeypatch):
+    temp, fora = tmp_path / "temp", tmp_path / "fora"
+    temp.mkdir()
+    fora.mkdir()
+    (fora / "da_pessoa.txt").write_text("x")
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    velho = time.time() - 2 * 24 * 60 * 60
+
+    def criar(nome, pasta=False, idade=velho):
+        caminho = temp / nome
+        if pasta:
+            caminho.mkdir()
+            (caminho / "miniatura.png").write_bytes(b"x")
+        else:
+            caminho.write_bytes(b"x")
+        os.utime(caminho, (idade, idade))
+        return caminho
+
+    saem = [
+        criar("cartridges_capa_a.webp"), criar("cartridges_lnks_b.txt"), criar("cartridges_sgdb_c", pasta=True),
+        criar("cartridges_logo_d.png"), criar("cartridges_wallpaper_e", pasta=True),
+    ]  # fmt: skip
+    ficam = [
+        criar("cartridges_capa_de_agora.tiff", idade=time.time()), criar("Cartridges-update", pasta=True),
+        criar("tmpabc.tiff"), criar("cartridges_de_outro_programa.txt"),
+    ]  # fmt: skip
+    atalho = temp / "cartridges_sgdb_junction"
+    _winapi.CreateJunction(str(fora), str(atalho))
+    modulo.limpar_provisorias()
+    assert [c for c in saem if c.exists()] == []
+    assert all(c.exists() for c in ficam) and (fora / "da_pessoa.txt").exists()
+
+
+def test_os_temporarios_de_capa_sao_reconheciveis(tmp_path, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    assert modulo.convert_cover(make_image(tmp_path / "x.png")).name.startswith("cartridges_capa_")
 
 
 def test_passing_none_still_clears_every_format():
@@ -80,12 +121,12 @@ def test_remover_capa_apaga_as_copias():
 
 @pytest.fixture
 def entregas(monkeypatch):
-    """Troca a entrega à thread principal por um registro."""
+    """Troca a entrega das cópias à thread principal por um registro."""
     from kyron.utils import save_cover as modulo
 
     registro = []
     monkeypatch.setattr(
-        modulo, "entregar_na_tela", lambda func, *args: registro.append((func, args))
+        modulo, "na_thread_principal", lambda func, *args: func is modulo._refazer_copias and registro.append((func, args))
     )
     return registro
 
@@ -189,11 +230,11 @@ def test_pedido_no_meio_da_troca_nao_deixa_copia_da_capa_velha(tmp_path, monkeyp
     fila, avisos, recebidos = [], [], []
     monkeypatch.setattr(copias_animadas, "_executor", SimpleNamespace(submit=fila.append))
     monkeypatch.setattr(
-        copias_animadas, "entregar_na_tela", lambda func, *a: avisos.append((func, a))
+        copias_animadas, "na_thread_principal", lambda func, *a: avisos.append((func, a))
     )
     grade, detalhes = copias_animadas.tamanhos()
     copias = [copias_animadas.caminho_para(velha, t) for t in (grade, detalhes)]
-    copiar = modulo.copyfile
+    copiar = modulo.copiar_atomico
 
     def copiar_com_pedidos(origem, destino):
         # Um pedido da capa velha gera inteiro antes da cópia; outro fica na fila.
@@ -202,7 +243,7 @@ def test_pedido_no_meio_da_troca_nao_deixa_copia_da_capa_velha(tmp_path, monkeyp
         copias_animadas.pedir(velha, copias[1], detalhes, recebidos.append)
         return copiar(origem, destino)
 
-    monkeypatch.setattr(modulo, "copyfile", copiar_com_pedidos)
+    monkeypatch.setattr(modulo, "copiar_atomico", copiar_com_pedidos)
     save_cover("g1", nova)
     _rodar()  # a troca das cópias (apagar) corre na thread principal
     while fila:
@@ -314,13 +355,13 @@ def test_convert_cover_nao_deixa_temporario_numa_falha_inesperada(tmp_path, monk
 
 
 def test_save_cover_com_destino_que_falha_nao_deixa_tmp(tmp_path, monkeypatch):
-    from kyron.utils import save_cover as modulo  # noqa: PLC0415
+    from kyron.utils import gravar_atomico  # noqa: PLC0415
 
     def copiar_pela_metade(origem, destino):  # noqa: ARG001
-        destino.write_bytes(b"metade")
+        destino.write(b"metade")
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(modulo, "copyfile", copiar_pela_metade)
+    monkeypatch.setattr(gravar_atomico.shutil, "copyfileobj", copiar_pela_metade)
 
     with pytest.raises(OSError):
         save_cover("g1", make_image(tmp_path / "nova.tiff"))
@@ -428,3 +469,32 @@ def test_modulos_desta_tarefa_nao_importam_gi():
     )
     saida = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, check=False)
     assert saida.stdout.strip() == "[]", saida.stderr
+
+
+def _segurar(arquivo, segundos):
+    """Como o antivírus: aberto sem compartilhar a exclusão."""
+    import threading  # noqa: PLC0415
+
+    aberto = arquivo.open("rb")
+    relogio = threading.Timer(segundos, aberto.close)
+    relogio.start()
+    return relogio
+
+
+@pytest.mark.parametrize("velha", ["g1.tiff", "g1.gif"])
+def test_save_cover_espera_a_capa_velha_presa(tmp_path, velha):
+    antiga = shared.covers_dir / velha
+    antiga.write_bytes(b"velha")
+    nova = make_image(tmp_path / "nova.tiff")
+    relogio = _segurar(antiga, 0.15)
+    try:
+        assert save_cover("g1", nova) is True
+    finally:
+        relogio.join()
+    assert [c.name for c in shared.covers_dir.iterdir()] == ["g1.tiff"]
+    assert (shared.covers_dir / "g1.tiff").read_bytes() == nova.read_bytes()
+
+
+def test_save_cover_desiste_se_nao_vale_mais(tmp_path):
+    assert save_cover("g1", make_image(tmp_path / "nova.tiff"), se=lambda: False) is False
+    assert list(shared.covers_dir.iterdir()) == []

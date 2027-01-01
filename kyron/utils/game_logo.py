@@ -24,6 +24,7 @@ It replaces the game's title, so everything stays inside the space a title occup
 
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -35,11 +36,12 @@ from PIL import Image
 from kyron import shared
 from kyron.jogo import Jogo as Game
 from kyron.utils.download import download_bytes
-from kyron.utils.gravar_atomico import gravar_atomico
+from kyron.utils.gravar_atomico import copiar_atomico, gravar_atomico
+from kyron.utils.imagem import ImagemInvalida, conferir
 from kyron.utils.ler_json import ler_json
 from kyron.utils.logo_arquivos import IMAGE_SUFFIXES, remove_logo  # noqa: F401  (reexportados)
 from kyron.utils.logo_arquivos import sidecar_path as _sidecar_path
-from kyron.utils.steamgriddb import SgdbAuthError, SgdbError, SgdbHelper
+from kyron.utils.steamgriddb import SgdbAuthError, SgdbError, SgdbGameNotFound, SgdbHelper
 
 # Limites do cabeçalho. A altura é o controle principal (varia bem menos que a largura entre jogos); a largura é a rede de
 # segurança contra um wordmark muito largo. 360px fica um pouco além do cartão do HowLongToBeat abaixo.
@@ -64,6 +66,9 @@ TRANSPARENT_SUFFIXES = (".png",)
 
 # Quanto vale a resposta "este jogo não tem logo".
 MISS_TTL_SECONDS = 7 * 24 * 60 * 60
+
+# A busca confere se o usuário não escolheu outro logo e grava o dela num passo só em relação à escolha dele.
+_trava = threading.Lock()
 
 
 def logo_display_size(
@@ -116,12 +121,25 @@ def load_logo(
     return (path, width)
 
 
+def _choice_unreadable(game_id: str) -> bool:
+    """O arquivo da escolha existe e não pôde ser lido agora: não se sabe o que o usuário decidiu, e nada pode substituí-lo."""
+    try:
+        ler_json(_sidecar_path(game_id))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return True
+    except (ValueError, RecursionError):
+        pass
+    return False
+
+
 def _read_sidecar(game_id: str) -> Optional[dict[str, Any]]:
     try:
         data = ler_json(_sidecar_path(game_id))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         logging.warning("Unreadable logo sidecar %s: %s", _sidecar_path(game_id).name, error)
         return None
     return data if isinstance(data, dict) else None
@@ -129,7 +147,7 @@ def _read_sidecar(game_id: str) -> Optional[dict[str, Any]]:
 
 def _write_sidecar(
     game_id: str, name: str, filename: Optional[str], locked: bool = False
-) -> None:
+) -> bool:
     data = {
         "name": name,
         "file": filename,
@@ -142,7 +160,9 @@ def _write_sidecar(
     try:
         gravar_atomico(_sidecar_path(game_id), json.dumps(data))
     except OSError as error:
-        logging.debug("Could not record logo lookup for %s: %s", game_id, error)
+        logging.warning("Could not record logo lookup for %s: %s", game_id, error)
+        return False
+    return True
 
 
 def _cached_file(sidecar: Optional[dict[str, Any]]) -> Optional[Path]:
@@ -199,37 +219,49 @@ def logo_choice(game: Game) -> str:
 
 
 def save_manual_logo(game_id: str, name: str, source: Path) -> Optional[Path]:
-    """Adopt ``source`` as ``game_id``'s logo, chosen by hand. Locks it."""
+    """Adopt ``source`` as ``game_id``'s logo, chosen by hand. Locks it. ``None``: it could not be saved, and the previous logo stays."""
     suffix = source.suffix.lower()
     if suffix not in IMAGE_SUFFIXES:
         suffix = ".png"
 
     filename = f"{game_id}{suffix}"
     destination = shared.logos_dir / filename
-    try:
-        shared.logos_dir.mkdir(parents=True, exist_ok=True)
-        remove_logo(game_id, keep=filename)
-        destination.write_bytes(source.read_bytes())
-    except OSError as error:
-        logging.warning("Could not save the chosen logo for %s: %s", game_id, error)
-        return None
-
-    _write_sidecar(game_id, name, filename, locked=True)
+    with _trava:
+        try:
+            copiar_atomico(source, destination)
+        except OSError as error:
+            logging.warning("Could not save the chosen logo for %s: %s", game_id, error)
+            return None
+        if not _write_sidecar(game_id, name, filename, locked=True):
+            return None
+        _remove_others(game_id, filename)
     return destination
+
+
+def _remove_others(game_id: str, filename: str) -> None:
+    """O logo em outro formato, que a escolha já não nomeia: preso, ele só ocupa espaço."""
+    try:
+        remove_logo(game_id, keep=filename)
+    except OSError as error:
+        logging.warning("Could not remove the previous logo for %s: %s", game_id, error)
 
 
 def use_title_instead(game_id: str, name: str) -> None:
     """Record that ``game_id`` should show its title, not a logo.
 
     Stored as a locked lookup with no image, not as a deletion, so the automatic fetch does not put a logo back.
+    Raises ``OSError`` if the decision could not be saved.
     """
-    remove_logo(game_id)
-    _write_sidecar(game_id, name, None, locked=True)
+    with _trava:
+        if not _write_sidecar(game_id, name, None, locked=True):
+            raise OSError("logo choice not saved")
+        _remove_others(game_id, "")
 
 
 def reset_logo(game_id: str) -> None:
     """Forget every decision about ``game_id``'s logo, manual ones included; the ordinary lookup runs again."""
-    remove_logo(game_id)
+    with _trava:
+        remove_logo(game_id)
 
 
 def logo_lookup_needed(game: Game) -> bool:
@@ -246,7 +278,7 @@ def logo_lookup_needed(game: Game) -> bool:
 
     sidecar = _read_sidecar(game.game_id)
     if not sidecar:
-        return True
+        return not _choice_unreadable(game.game_id)
 
     if sidecar.get("locked"):
         return False
@@ -318,18 +350,19 @@ def _keep_existing_logo(game: Game) -> Optional[Path]:
 
     A lookup that failed says nothing about the logo on disk: otherwise an unreachable SteamGridDB would replace a good logo with a miss.
     """
-    sidecar = _read_sidecar(game.game_id)
-    # Jogo renomeado: o logo antigo foi casado com o título anterior.
-    if not sidecar or sidecar.get("name") != game.name:
-        return None
+    with _trava:
+        sidecar = _read_sidecar(game.game_id)
+        # Jogo renomeado: o logo antigo foi casado com o título anterior.
+        if not sidecar or sidecar.get("name") != game.name:
+            return None
 
-    path = _cached_file(sidecar)
-    if path is None:
-        return None
+        path = _cached_file(sidecar)
+        if path is None:
+            return None
 
-    _write_sidecar(
-        game.game_id, game.name, path.name, locked=bool(sidecar.get("locked"))
-    )
+        _write_sidecar(
+            game.game_id, game.name, path.name, locked=bool(sidecar.get("locked"))
+        )
     return path
 
 
@@ -352,16 +385,17 @@ def fetch_logo(game: Game) -> Optional[Path]:
         logging.debug("No logo for %s: %s", game.name, error)
         if kept := _keep_existing_logo(game):
             return kept
-        # Jogo desconhecido do SteamGridDB é uma resposta real e vale cache; falha de rede não, e repete na visita seguinte.
-        if isinstance(error, SgdbError):
-            _write_sidecar(game.game_id, game.name, None)
+        # Jogo desconhecido do SteamGridDB é uma resposta real e vale cache; falha de rede ou resposta que não é dele não, e
+        # repete na visita seguinte.
+        if isinstance(error, SgdbGameNotFound):
+            _record_miss(game)
         return None
 
     logo = pick_logo(logos)
     if not logo:
         if kept := _keep_existing_logo(game):
             return kept
-        _write_sidecar(game.game_id, game.name, None)
+        _record_miss(game)
         return None
 
     url = str(logo["url"])
@@ -371,32 +405,49 @@ def fetch_logo(game: Game) -> Optional[Path]:
         logging.debug("Could not download logo for %s: %s", game.name, error)
         return _keep_existing_logo(game)
 
-    # O usuário pode ter escolhido à mão enquanto a requisição estava no ar; sobrescrever apagaria o arquivo dele
-    # (`remove_logo` abaixo) e destravaria o sidecar, e a visita seguinte o trocaria de novo.
-    if (existing := _read_sidecar(game.game_id)) and existing.get("locked"):
-        logging.debug("Keeping the chosen logo for %s", game.name)
-        return _cached_file(existing)
+    # Uma página de erro ou um download truncado viraria um *acerto*, confiado para sempre: não diz nada sobre o logo, e repete.
+    try:
+        size = conferir(content)
+    except ImagemInvalida as error:
+        logging.debug("Discarding an unreadable logo for %s: %s", game.name, error)
+        return _keep_existing_logo(game)
+    # Desmedido é inutilizável (o metadado da API pode mentir), e isso é resposta: vale "sem logo".
+    if max(size) > MAX_SOURCE_DIMENSION:
+        logging.debug("Discarding an oversized logo for %s", game.name)
+        if kept := _keep_existing_logo(game):
+            return kept
+        _record_miss(game)
+        return None
 
     suffix = Path(urlparse(url).path).suffix.lower() or ".png"
     filename = f"{game.game_id}{suffix}"
     path = shared.logos_dir / filename
-    try:
-        shared.logos_dir.mkdir(parents=True, exist_ok=True)
+    with _trava:
+        # O usuário pode ter escolhido à mão enquanto a requisição estava no ar: a escolha dele fica.
+        if (existing := _locked(game.game_id)) is not None:
+            logging.debug("Keeping the chosen logo for %s", game.name)
+            return _cached_file(existing)
+        try:
+            gravar_atomico(path, content)
+        except OSError as error:
+            logging.debug("Could not save logo for %s: %s", game.name, error)
+            return None
+        if not _write_sidecar(game.game_id, game.name, filename):
+            return None
         # Tira o logo em outro formato, para não deixar o arquivo antigo para sempre.
-        remove_logo(game.game_id, keep=filename)
-        path.write_bytes(content)
-    except OSError as error:
-        logging.debug("Could not save logo for %s: %s", game.name, error)
-        return None
-
-    # Confere que os bytes são uma imagem: uma página de erro ou download truncado viraria um *acerto*, confiado para sempre.
-    fetched_size = _intrinsic_size(path)
-    # Desmedido é inutilizável (o metadado da API pode mentir): descartar aqui registra "sem logo" e não deixa o arquivo gigante no disco.
-    if fetched_size is None or max(fetched_size) > MAX_SOURCE_DIMENSION:
-        logging.debug("Discarding an unusable logo for %s", game.name)
-        path.unlink(missing_ok=True)
-        _write_sidecar(game.game_id, game.name, None)
-        return None
-
-    _write_sidecar(game.game_id, game.name, filename)
+        _remove_others(game.game_id, filename)
     return path
+
+
+def _locked(game_id: str) -> Optional[dict[str, Any]]:
+    """A decisão do usuário, ``{}`` se ela não pôde ser lida agora, ou ``None`` se não há. Com a ``_trava``."""
+    if _choice_unreadable(game_id):
+        return {}
+    sidecar = _read_sidecar(game_id)
+    return sidecar if sidecar and sidecar.get("locked") else None
+
+
+def _record_miss(game: Game) -> None:
+    with _trava:
+        if _locked(game.game_id) is None:
+            _write_sidecar(game.game_id, game.name, None)

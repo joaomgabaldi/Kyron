@@ -33,13 +33,18 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from kyron import shared
 from kyron.utils.elamigos_feed import fetch_elamigos
-from kyron.utils.news_feed import NewsPost, fetch_news
+from kyron.utils.news_feed import NewsPost, parse_news
 from kyron.utils.thread_principal import na_thread_principal
+from kyron.utils.updates_checker import ESPERA_DEPOIS_DA_FALHA, texto_do_feed
 
 # Horas entre as buscas em segundo plano; 0 desliga (a página ainda busca ao abrir).
 _INTERVAL_KEY = "news-check-interval"
 
 _LAST_SEEN_KEY = "news-last-seen-ts"
+
+
+def fetch_news() -> list[NewsPost]:
+    return parse_news(texto_do_feed())
 
 
 class NewsChecker(QObject):
@@ -60,6 +65,12 @@ class NewsChecker(QObject):
         # Depois do `stop()` (fim do app, ou a chave desligada) o resultado de uma busca em voo só solta a trava.
         self._stopped = False
         self._posts: tuple[NewsPost, ...] = ()
+        # O último resultado de cada fonte: a que cai não leva os posts dela da página.
+        self._por_fonte: dict[str, list[NewsPost]] = {}
+        # Uma busca que falhou não espera o intervalo inteiro (horas).
+        self._de_novo = QTimer(self)
+        self._de_novo.setSingleShot(True)
+        self._de_novo.timeout.connect(self.check_async)
         self._has_unseen = False
 
     @property
@@ -76,16 +87,18 @@ class NewsChecker(QObject):
 
     def start(self) -> None:
         self._stopped = False
-        self.check_async()
         self._timer.stop()
+        self._de_novo.stop()
         interval_hours = shared.schema.get_int(_INTERVAL_KEY)
         if interval_hours > 0:
+            self.check_async()
             # O QTimer guarda int32: a chave aceita mais horas do que cabem em milissegundos.
             self._timer.start(min(interval_hours * 3600 * 1000, 2**31 - 1))
 
     def stop(self) -> None:
         self._stopped = True
         self._timer.stop()
+        self._de_novo.stop()
 
     def check_async(self) -> None:
         if self._stopped:
@@ -99,10 +112,10 @@ class NewsChecker(QObject):
         threading.Thread(target=self._poll_thread, daemon=True).start()
 
     def _poll_thread(self) -> None:
-        posts: Optional[list[NewsPost]] = None
+        posts: dict[str, list[NewsPost]] = {}
         try:
             # Cada fonte falha sozinha: a outra ainda aparece. Só as duas caídas contam como falha.
-            for fetch in (fetch_news, fetch_elamigos):
+            for nome, fetch in (("fitgirl", fetch_news), ("elamigos", fetch_elamigos)):
                 try:
                     fetched = fetch()
                 except requests.RequestException as error:
@@ -113,25 +126,27 @@ class NewsChecker(QObject):
                     # Defeito de leitura numa fonte não derruba a outra.
                     logging.warning("Unexpected error polling a news source", exc_info=True)
                     continue
-                posts = (posts or []) + fetched
-            if posts:
-                posts.sort(key=lambda post: post.timestamp, reverse=True)
-        except Exception:  # pylint: disable=broad-exception-caught
-            logging.warning("Unexpected error polling news sources", exc_info=True)
-            posts = None
+                if fetched:
+                    posts[nome] = fetched
         finally:
             na_thread_principal(self._apply, posts)
 
-    def _apply(self, posts: Optional[list[NewsPost]]) -> None:
+    def _apply(self, posts: Optional[dict[str, list[NewsPost]]]) -> None:
         with self._lock:
             self._running = False
         if self._stopped:
             return
         if not posts:
             # O cache fica: uma conexão caída não esvazia a página que a pessoa lê. Mas é falha.
+            if self._timer.isActive():
+                self._de_novo.start(ESPERA_DEPOIS_DA_FALHA * 1000)
             self.buscaTerminou.emit(False)
             return
-        fetched = tuple(posts)
+        self._de_novo.stop()
+        self._por_fonte.update(posts)
+        fetched = tuple(
+            sorted((post for fonte in self._por_fonte.values() for post in fonte), key=lambda post: post.timestamp, reverse=True)
+        )
         # A lista só é refeita (e a rolagem volta ao topo) quando mudou.
         if fetched != self._posts:
             self._posts = fetched

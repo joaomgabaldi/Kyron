@@ -22,14 +22,16 @@ import json
 import logging
 import re
 from datetime import date
-from typing import Callable, Optional, TypedDict
+from typing import Any, Callable, Optional, TypedDict
 
 from PySide6.QtCore import QDate
+from requests import Response
 from requests.exceptions import HTTPError, RequestException
 
 from kyron import idioma, shared
 from kyron.emuladores import idiomas
 from kyron.utils.download import get_capped
+from kyron.utils.pausa_geral import PausaGeral
 from kyron.utils.rate_limiter import RateLimiter
 from kyron.utils.steam_genre import pick_genre
 from kyron.utils.title_match import TitleMatch, rank_candidates
@@ -57,7 +59,7 @@ TAG_BATCH_SIZE = 200
 
 
 class SteamError(Exception):
-    pass
+    """A Steam não respondeu direito. As subclasses são respostas dela: o jogo não existe, ou não é um jogo."""
 
 
 class SteamGameNotFoundError(SteamError):
@@ -86,6 +88,26 @@ class SteamAPIData(TypedDict, total=False):
     idiomas_steam: list[str]
     # O idioma do app na busca (`idioma.atual()`): a descrição e o gênero vêm nele.
     steam_idioma: str
+
+
+_pausa = PausaGeral()
+
+
+def _pedir(url: str, **kwargs: Any) -> Response:
+    """`get_capped` que respeita a pausa pedida pela Steam (429), a mesma para todos os pedidos a ela."""
+    _pausa.esperar()
+    resposta = get_capped(url, **kwargs)
+    _pausa.conferir(resposta)
+    return resposta
+
+
+def _texto(valor: Any) -> str:
+    return valor.strip() if isinstance(valor, str) else ""
+
+
+def _nomes(valor: Any) -> str:
+    """Os nomes de uma lista da Steam, separados por vírgula; "" se veio outra coisa."""
+    return ", ".join(nome for item in valor if (nome := _texto(item))) if isinstance(valor, list) else ""
 
 
 class SteamRateLimiter(RateLimiter):
@@ -236,18 +258,17 @@ class SteamAPIHelper:
         """Os resultados crus da busca da loja. Levanta ``SteamGameNotFoundError`` se nada for utilizável."""
         with self.rate_limiter:
             try:
-                with get_capped(
+                with _pedir(
                     self.search_url,
                     params={"term": name, "l": "english", "cc": "us"},
                     timeout=10,
                 ) as response:
                     response.raise_for_status()
                     payload = response.json()
-                    # JSON válido que não é objeto (proxy) estourava AttributeError fora de todo except: a thread do seletor morria
-                    # e o spinner ficava eterno. Formato errado vale o mesmo "não encontrado" do JSON inválido.
+                    # JSON válido de outro formato (proxy) vale o mesmo que o JSON inválido.
                     items = payload.get("items") if isinstance(payload, dict) else None
                     if not isinstance(items, list):
-                        items = []
+                        raise ValueError("no items")
                     # Só entradas com appid numérico: `"id": null` passava e estourava TypeError/KeyError adiante, fora de todo except.
                     items = [
                         item
@@ -258,9 +279,9 @@ class SteamAPIHelper:
                 logging.warning("Steam search HTTP error for %s", name, exc_info=error)
                 raise error
             except ValueError as error:
-                # 200 com corpo JSON inválido (proxy, captive portal): vale "não encontrado", o jogo fica como está
+                # 200 com corpo JSON inválido (proxy, captive portal): não é resposta da Steam, o jogo fica como está
                 logging.warning("Steam search invalid response for %s", name)
-                raise SteamGameNotFoundError() from error
+                raise SteamError("invalid response") from error
 
         if not items:
             raise SteamGameNotFoundError()
@@ -315,25 +336,27 @@ class SteamAPIHelper:
         """
         with self.rate_limiter:
             try:
-                with get_capped(
+                with _pedir(
                     # No idioma do app: descrição em prosa; o resto sobrevive (ids iguais, e a data só muda de forma, que o parser já lê).
                     f"{self.base_url}/appdetails?appids={appid}&l={idioma.para_loja('steam')}",
                     timeout=10,
                 ) as response:
                     response.raise_for_status()
                     payload = response.json()
+                    if not isinstance(payload, dict):  # a Steam também responde `null` quando recusa
+                        raise ValueError("no payload")
             except HTTPError as error:
                 logging.warning("Steam API HTTP error for %s", appid, exc_info=error)
                 raise error
             except ValueError as error:
                 logging.warning("Steam API invalid response for %s", appid)
-                raise SteamGameNotFoundError() from error
+                raise SteamError("invalid response") from error
 
         # Um pedido leva um appID só, então a resposta tem uma entrada só. A chave não serve: a Steam passou a devolvê-la sob o ID de um
         # DLC (o 391220 veio como "541750"), com o appID certo em `data`. Outro formato vale "não encontrado".
         entry = (
             next(iter(payload.values()))
-            if isinstance(payload, dict) and len(payload) == 1
+            if len(payload) == 1
             else None
         )
         if not isinstance(entry, dict) or not entry.get("success"):
@@ -370,18 +393,18 @@ class SteamAPIHelper:
     def parse_app_data(app_data: dict) -> SteamAPIData:
         """Os campos que guardamos de um appdetails. Todos opcionais: o nome só entra não vazio e o resto fica de fora se ausente, para o `update_values` não sobrescrever."""
         values = SteamAPIData()
-        if name := app_data.get("name"):
+        if name := _texto(app_data.get("name")):
             values["name"] = name
         # `short_description` e não `about_the_game`: o longo é HTML com imagens e vídeo, e às vezes só isso (o do Cyberpunk 2077 tem 3665 caracteres sem texto algum).
-        if description := app_data.get("short_description"):
-            values["description"] = description.strip()
-        if developers := app_data.get("developers"):
-            values["developer"] = ", ".join(developers)
-        if publishers := app_data.get("publishers"):
-            values["publisher"] = ", ".join(publishers)
+        if description := _texto(app_data.get("short_description")):
+            values["description"] = description
+        if developers := _nomes(app_data.get("developers")):
+            values["developer"] = developers
+        if publishers := _nomes(app_data.get("publishers")):
+            values["publisher"] = publishers
         release_info = app_data.get("release_date")
         if isinstance(release_info, dict) and (
-            release_date := format_release_date(release_info.get("date"))
+            release_date := format_release_date(_texto(release_info.get("date")))
         ):
             values["release_date"] = release_date
         metacritic_info = app_data.get("metacritic")
@@ -414,7 +437,7 @@ class SteamAPIHelper:
         categories = app_data.get("categories")
         if not isinstance(categories, list):
             return set()
-        return {entry.get("id") for entry in categories if isinstance(entry, dict)}
+        return {entry["id"] for entry in categories if isinstance(entry, dict) and isinstance(entry.get("id"), int)}
 
     @staticmethod
     def parse_controller_support(app_data: dict) -> Optional[str]:
@@ -469,7 +492,7 @@ class SteamAPIHelper:
             }
             with self.rate_limiter:
                 try:
-                    with get_capped(
+                    with _pedir(
                         self.store_items_url,
                         params={"input_json": json.dumps(payload)},
                         timeout=30,
@@ -508,7 +531,7 @@ class SteamAPIHelper:
         """O resumo de avaliações da Steam (ex.: "Muito positivas"), do endpoint público appreviews. None sem avaliações ou em qualquer erro: nunca bloqueia a importação."""
         with self.rate_limiter:
             try:
-                with get_capped(
+                with _pedir(
                     f"{self.reviews_url}/{appid}",
                     params={
                         "json": 1,

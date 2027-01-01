@@ -20,15 +20,13 @@
 
 import contextlib
 import logging
-import os
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
 import requests
-from requests.exceptions import HTTPError, RequestException
+from requests.exceptions import RequestException
 
 from kyron import shared
 from kyron.jogo import Jogo
@@ -38,12 +36,19 @@ from kyron.utils.download import (
     download_bytes,
     get_capped,
 )
+from kyron.utils.constantes import SUFIXOS_DE_CAPA
 from kyron.utils.name_cleaner import clean_for_search
-from kyron.utils.save_cover import ANIMATED_SUFFIXES, convert_cover, save_cover
+from kyron.utils.pausa_geral import PausaGeral
+from kyron.utils.save_cover import _temporario, convert_cover, save_cover  # noqa: PLC2701
 from kyron.utils.title_match import rank_candidates
 
 
 _downloads_animados = threading.BoundedSemaphore(2)
+
+# Uma capa animada pode ter 200 MB, e só duas baixam por vez: um servidor que pinga bytes não pode ocupar a vaga para sempre.
+PRAZO_DA_ANIMADA = 10 * 60
+
+_pausa = PausaGeral()
 
 
 class SgdbError(Exception):
@@ -59,11 +64,16 @@ class SgdbGameNotFound(SgdbError):
 
 
 class SgdbBadRequest(SgdbError):
-    pass
+    """Veio uma resposta, mas não a do SteamGridDB (um portal de rede, um proxy): não diz nada sobre o jogo."""
 
 
 class SgdbNoImageFound(SgdbError):
     pass
+
+
+def chave_aceita(chave: str) -> bool:
+    """A chave cabe num cabeçalho HTTP? Com aspas curvas ou uma quebra de linha no meio, o pedido nem sairia. Vazia vale."""
+    return chave.isascii() and chave.isprintable() and " " not in chave
 
 
 def auth_error(res: requests.Response) -> SgdbAuthError:
@@ -94,6 +104,19 @@ def _data_list(res: requests.Response) -> list:
     return payload["data"]
 
 
+def pode_trocar_a_capa(game: Jogo) -> bool:
+    """A busca automática pode pôr (ou trocar) a capa deste jogo?
+
+    A escolhida pela pessoa fica sempre. As outras, só com "Priorizar o SteamGridDB", que não alcança os do PlayStation: lá a
+    imagem oficial é a da PSN, fora de `covers_dir`, e uma capa escolhida antes de existir a marca não se distingue.
+    """
+    if game.blacklisted or game.capa_manual or game.capa_da_sessao is not None:
+        return False
+    if shared.schema.get_boolean("sgdb-prefer") and not game.do_playstation:
+        return True
+    return not any((shared.covers_dir / f"{game.game_id}{sufixo}").is_file() for sufixo in SUFIXOS_DE_CAPA)
+
+
 class SgdbHelper:
     """Consultas ao SteamGridDB."""
 
@@ -101,7 +124,9 @@ class SgdbHelper:
 
     @property
     def auth_headers(self) -> dict[str, str]:
-        key = shared.schema.get_string("sgdb-key")
+        key = shared.schema.get_string("sgdb-key").strip()
+        if not chave_aceita(key):  # gravada por uma versão que não conferia
+            raise SgdbAuthError("The API key has invalid characters")
         headers = {"Authorization": f"Bearer {key}"}
         return headers
 
@@ -110,34 +135,27 @@ class SgdbHelper:
         # A consulta é um segmento de caminho: precisa de URL-encode (espaços, ':', '&', acentos).
         query = clean_for_search(game.name)
         uri = f"{self.base_url}search/autocomplete/{quote(query, safe='')}"
-        res = get_capped(uri, headers=self.auth_headers, timeout=10)
-        match res.status_code:
-            case 200:
-                results = [r for r in _data_list(res) if isinstance(r, dict)]
-                if not results:
-                    raise SgdbGameNotFound(query)
-                with_ids = [r for r in results if r.get("id") is not None]
-                if not with_ids:
-                    raise SgdbBadRequest(res.status_code)
-                # Pelo mesmo casamento de títulos da Steam, não por igualdade: a consulta é o nome *limpo* e os
-                # resultados são crus. Um casamento confiante vence; senão o melhor plausível; sequência ou título alheio nunca.
-                ranked = rank_candidates(query, with_ids)
-                if not ranked:
-                    raise SgdbGameNotFound(query)
-                return ranked[0][0]["id"]
-            case 401:
-                raise auth_error(res)
-            case 404:
-                raise SgdbGameNotFound(res.status_code)
-            case _:
-                # raise_for_status() só levanta em 4xx/5xx; guarda contra um 2xx/3xx inesperado devolver None.
-                res.raise_for_status()
-                raise SgdbBadRequest(res.status_code)
+        results = [r for r in self._lista(uri) if isinstance(r, dict)]
+        if not results:
+            raise SgdbGameNotFound(query)
+        with_ids = [r for r in results if r.get("id") is not None]
+        if not with_ids:
+            raise SgdbBadRequest("no ids")
+        # Pelo mesmo casamento de títulos da Steam, não por igualdade: a consulta é o nome *limpo* e os
+        # resultados são crus. Um casamento confiante vence; senão o melhor plausível; sequência ou título alheio nunca.
+        ranked = rank_candidates(query, with_ids)
+        if not ranked:
+            raise SgdbGameNotFound(query)
+        return ranked[0][0]["id"]
 
     def _lista(self, uri: str, jogo: bool = True) -> list[dict]:
-        """O ``data`` de uma resposta em lista. Levanta na chave recusada e, com ``jogo``, no 404 (`SgdbGameNotFound`);
-        um 2xx/3xx inesperado vira lista vazia."""
+        """O ``data`` de uma resposta em lista; a única leitura de respostas do SteamGridDB.
+
+        Levanta na chave recusada, com ``jogo`` no 404 (`SgdbGameNotFound`), e no que não é resposta dele (`SgdbBadRequest`).
+        """
+        _pausa.esperar()
         res = get_capped(uri, headers=self.auth_headers, timeout=10)
+        _pausa.conferir(res)
         match res.status_code:
             case 200:
                 return _data_list(res)
@@ -146,8 +164,9 @@ class SgdbHelper:
             case 404 if jogo:
                 raise SgdbGameNotFound(res.status_code)
             case _:
+                # raise_for_status() só levanta em 4xx/5xx.
                 res.raise_for_status()
-                return []
+                raise SgdbBadRequest(res.status_code)
 
     def search_games(self, query: str) -> list[dict]:
         # Busca sem resultado é lista vazia, não "jogo não encontrado": o 404 cai no `raise_for_status`.
@@ -185,111 +204,79 @@ class SgdbHelper:
         uri = f"{self.base_url}grids/game/{game_id}?dimensions=600x900"
         if animated:
             uri += "&types=animated"
-        res = get_capped(uri, headers=self.auth_headers, timeout=10)
-        match res.status_code:
-            case 200:
-                data = _data_list(res)
-                if len(data) == 0:
-                    raise SgdbNoImageFound()
-                first = data[0]
-                if not isinstance(first, dict) or not first.get("url"):
-                    raise SgdbBadRequest(res.status_code)
-                return first["url"]
-            case 401:
-                raise auth_error(res)
-            case 404:
-                raise SgdbGameNotFound(res.status_code)
-            case _:
-                # raise_for_status() só levanta em 4xx/5xx; guarda contra um 2xx/3xx inesperado devolver None.
-                res.raise_for_status()
-                raise SgdbBadRequest(res.status_code)
+        data = self._lista(uri)
+        if not data:
+            raise SgdbNoImageFound()
+        if not isinstance(data[0], dict) or not data[0].get("url"):
+            raise SgdbBadRequest("no image url")
+        return data[0]["url"]
 
     def conditionaly_update_cover(
         self, game: Jogo, additional_data: Optional[dict] = None
-    ) -> None:
-        use_sgdb = shared.schema.get_boolean("sgdb")
-        if not use_sgdb or game.blacklisted:
-            return
+    ) -> bool:
+        """Baixa a capa do jogo, se ele pode recebê-la (`pode_trocar_a_capa`); devolve se trocou.
 
-        prefer_sgdb = shared.schema.get_boolean("sgdb-prefer")
-
-        # Sem efeito se já há capa e não se prefere o SGDB. Confere todo sufixo que `save_cover` grava: só .tiff/.gif
-        # deixava um .webp animado escolhido à mão passar por "sem capa", e o download o apagava.
-        # Num jogo do PlayStation a imagem oficial é a da PSN, que não mora aqui: a preferência não alcança a escolhida à mão.
-        def ja_tem_capa() -> bool:
-            return (not prefer_sgdb or game.do_playstation) and any(
-                (shared.covers_dir / f"{game.game_id}{suffix}").is_file()
-                for suffix in (*ANIMATED_SUFFIXES, ".tiff")
-            )
-
-        if ja_tem_capa():
-            return
+        Levanta `SgdbGameNotFound` ou `SgdbNoImageFound` quando o SteamGridDB respondeu que não há; qualquer outra exceção é
+        não ter conseguido perguntar ou baixar.
+        """
+        if not shared.schema.get_boolean("sgdb") or not pode_trocar_a_capa(game):
+            return False
 
         try:
             sgdb_id = self.get_game_id(game)
-        except (HTTPError, SgdbError) as error:
+        except (RequestException, SgdbError) as error:
             logging.warning(
                 "%s while getting SGDB ID for %s", type(error).__name__, game.name
             )
-            raise error
+            raise
 
-        image_uri_kwargs_sets = [{"animated": False}]
-        if shared.schema.get_boolean("sgdb-animated"):
-            image_uri_kwargs_sets.insert(0, {"animated": True})
-
-        for uri_kwargs in image_uri_kwargs_sets:
+        falha: Optional[Exception] = None
+        for animada in (True, False) if shared.schema.get_boolean("sgdb-animated") else (False,):
             try:
-                uri = self.get_image_uri(sgdb_id, **uri_kwargs)
-                # Só duas capas animadas por vez: cada jogo busca numa thread própria e uma animada pode ter 200 MB (o dobro na RAM).
-                with (
-                    _downloads_animados
-                    if uri_kwargs["animated"]
-                    else contextlib.nullcontext()
-                ):
-                    # download_bytes limita o tamanho e levanta em erro HTTP: uma página de erro nunca vira capa.
-                    content = download_bytes(
-                        uri,
-                        timeout=10,
-                        max_bytes=MAX_ANIMATED_IMAGE_BYTES
-                        if uri_kwargs["animated"]
-                        else MAX_IMAGE_BYTES,
-                    )
-                    descritor, nome = tempfile.mkstemp()
-                    os.close(descritor)
-                    tmp_file_path = Path(nome)
-                    converted = None
-                    try:
-                        tmp_file_path.write_bytes(content)
-                        # `convert_cover` recebe um Path (lê `.suffix`).
-                        converted = convert_cover(tmp_file_path)
-                        # A conversão que falha devolve None, e `save_cover` apaga as capas existentes *antes* de checar o
-                        # argumento (None é como a edição limpa a capa): passar a falha adiante destruía a capa que o jogo já tinha.
-                        if converted is None:
-                            raise SgdbNoImageFound()
-                        if ja_tem_capa():  # escolhida à mão durante o download
-                            return
-                        save_cover(game.game_id, converted)
-                    finally:
-                        # Remove o download e o temporário da conversão: `save_cover` copia, e ficariam no %TEMP% para sempre.
-                        tmp_file_path.unlink(missing_ok=True)
-                        if converted is not None and converted != tmp_file_path:
-                            converted.unlink(missing_ok=True)
-            except SgdbAuthError as error:
-                raise error
-            except (HTTPError, SgdbError, RequestException) as error:
-                logging.warning(
-                    "%s while getting image for %s kwargs=%s",
-                    type(error).__name__,
-                    game.name,
-                    str(uri_kwargs),
-                )
-                continue
-            else:
-                return
+                return self._baixar_capa(game, self.get_image_uri(sgdb_id, animated=animada), animada)
+            except SgdbAuthError:
+                raise
+            except (SgdbError, RequestException) as error:
+                logging.warning("%s while getting image for %s (animated=%s)", type(error).__name__, game.name, animada)
+                if not isinstance(error, (SgdbGameNotFound, SgdbNoImageFound)):
+                    falha = error
 
+        if falha is not None:
+            raise falha
         logging.warning(
             'No matching image found for game "%s" (SGDB ID %s)',
             game.name,
             sgdb_id,
         )
         raise SgdbNoImageFound()
+
+    @staticmethod
+    def _baixar_capa(game: Jogo, uri: str, animada: bool) -> bool:
+        # Só duas capas animadas por vez: cada jogo busca numa thread própria e uma animada pode ter 200 MB (o dobro na RAM).
+        with _downloads_animados if animada else contextlib.nullcontext():
+            try:
+                # download_bytes limita o tamanho e levanta em erro HTTP: uma página de erro nunca vira capa.
+                content = download_bytes(
+                    uri,
+                    timeout=10,
+                    max_bytes=MAX_ANIMATED_IMAGE_BYTES if animada else MAX_IMAGE_BYTES,
+                    prazo_total=PRAZO_DA_ANIMADA if animada else None,
+                )
+            except RequestException as error:
+                _pausa.conferir(error.response)
+                raise
+            tmp_file_path = _temporario("")
+            converted = None
+            try:
+                tmp_file_path.write_bytes(content)
+                # `convert_cover` recebe um Path (lê `.suffix`) e devolve None para o que não é imagem.
+                converted = convert_cover(tmp_file_path)
+                if converted is None:
+                    raise SgdbBadRequest("unreadable image")
+                # Conferido de novo na hora de gravar: a pessoa pode ter escolhido outra durante o download.
+                return save_cover(game.game_id, converted, se=lambda: pode_trocar_a_capa(game))
+            finally:
+                # Remove o download e o temporário da conversão: `save_cover` copia, e ficariam no %TEMP% para sempre.
+                tmp_file_path.unlink(missing_ok=True)
+                if converted is not None and converted != tmp_file_path:
+                    converted.unlink(missing_ok=True)

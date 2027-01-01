@@ -21,31 +21,57 @@
 import logging
 import os
 import tempfile
+import threading
+import time
 from pathlib import Path
-from shutil import copyfile
-from typing import Optional
-from uuid import uuid4
+from shutil import copyfile, rmtree
+from typing import Callable, Optional
 
 from PIL import Image, UnidentifiedImageError
 from PySide6.QtGui import QImage, QImageReader
 
 from kyron import shared
-from kyron.jogo import ANIMATED_SUFFIXES  # reexportado: mora ao lado de get_cover_path
 from kyron.utils import copias_animadas, miniaturas
+from kyron.utils.constantes import ANIMATED_SUFFIXES, SUFIXOS_DE_CAPA
 from kyron.utils.enquadramento import escala_sobre_fundo
-from kyron.utils.na_tela import entregar_na_tela
+from kyron.utils.gravar_atomico import apagar_insistindo, copiar_atomico
+from kyron.utils.imagem import MAX_PIXELS, abrir_imagem
 from kyron.utils.thread_principal import na_thread_principal
 
 
 # Formato do Pillow -> sufixo com que a capa animada é guardada.
 _SUFIXO_ANIMADO = {"GIF": ".gif", "WEBP": ".webp", "PNG": ".apng"}
 
+# Uma trava por jogo: a busca automática confere se ainda pode gravar e grava num passo só em relação à escolha da pessoa.
+_travas: dict[str, threading.Lock] = {}
+
 
 def _temporario(sufixo: str) -> Path:
     """Um arquivo temporário novo e vazio, que quem chama apaga."""
-    descritor, caminho = tempfile.mkstemp(suffix=sufixo)
+    descritor, caminho = tempfile.mkstemp(prefix="cartridges_capa_", suffix=sufixo)
     os.close(descritor)
     return Path(caminho)
+
+
+# As capas (aqui e em `capa_video`), os seletores da edição e a lista de atalhos.
+_PROVISORIAS = ("cartridges_capa_", "cartridges_sgdb_", "cartridges_logo_", "cartridges_wallpaper_", "cartridges_lnks_")
+_IDADE_DA_SOBRA = 24 * 60 * 60  # outro canal do app pode estar aberto, usando as dele
+
+
+def limpar_provisorias() -> None:
+    """Apaga de %TEMP% o que um app que caiu, ou foi morto, deixou ali. Na abertura, fora da thread principal."""
+    limite = time.time() - _IDADE_DA_SOBRA
+    for prefixo in _PROVISORIAS:
+        for sobra in Path(tempfile.gettempdir()).glob(f"{prefixo}*"):
+            try:
+                if sobra.lstat().st_mtime > limite or sobra.is_symlink() or sobra.is_junction():
+                    continue
+                if sobra.is_dir():
+                    rmtree(sobra)
+                else:
+                    sobra.unlink()
+            except OSError as erro:
+                logging.info("Temporary file left behind %s: %s", sobra.name, erro)
 
 
 def convert_cover(cover_path: Optional[Path] = None, resize: bool = True) -> Optional[Path]:
@@ -61,8 +87,8 @@ def convert_cover(cover_path: Optional[Path] = None, resize: bool = True) -> Opt
 def _convert_readable_cover(cover_path: Path, resize: bool, via_qt: bool = False) -> Optional[Path]:
     tmp_path: Optional[Path] = None
     try:
-        with Image.open(cover_path) as image:
-            # O Pillow recusa contagens absurdas de pixels com DecompressionBombError (nem UnidentifiedImageError nem OSError):
+        with abrir_imagem(cover_path) as image:
+            # Contagens absurdas de pixels são recusadas com DecompressionBombError (nem UnidentifiedImageError nem OSError):
             # escapava e derrubava a thread do importador. Vale como "capa ilegível".
             animated = getattr(image, "is_animated", False)
             fmt = (image.format or "").upper()
@@ -114,6 +140,10 @@ def _convert_pelo_qt(cover_path: Path, resize: bool, motivo: Exception) -> Optio
     try:
         leitor = QImageReader(str(cover_path))
         leitor.setAutoTransform(True)
+        tamanho = leitor.size()  # do cabeçalho, antes de decodificar
+        if tamanho.width() * tamanho.height() > MAX_PIXELS:
+            logging.warning("Cover refused, image too large: %s", Path(cover_path).name)
+            return None
         imagem: QImage = leitor.read()
         if imagem.isNull() or not imagem.save(str(intermediaria), "TIFF"):
             logging.warning("Could not convert cover %s: %s", Path(cover_path).name, motivo)
@@ -141,7 +171,7 @@ def composite_cover(image_path: Path) -> Image.Image:
     if converted is None:
         raise UnreadableCoverError(image_path)
     try:
-        with Image.open(converted) as aberta:
+        with abrir_imagem(converted) as aberta:
             source = aberta.convert("RGBA")
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
         raise UnreadableCoverError(image_path) from error
@@ -163,18 +193,29 @@ def composite_cover(image_path: Path) -> Image.Image:
     return cover
 
 
-def save_cover(game_id: str, cover_path: Path) -> None:
-    shared.covers_dir.mkdir(parents=True, exist_ok=True)
+def save_cover(game_id: str, cover_path: Optional[Path], se: Callable[[], bool] = lambda: True) -> bool:
+    """Põe ``cover_path`` como a capa do jogo; ``None`` a remove. Levanta ``OSError`` se não deu certo.
 
+    ``se`` é conferido na hora de gravar, e ``False`` desiste (e é o que volta): a busca automática pergunta ali se a pessoa
+    não escolheu outra capa enquanto a dela baixava.
+    """
+    with _travas.setdefault(game_id, threading.Lock()):
+        if not se():
+            return False
+        _gravar_capa(game_id, cover_path)
+    return True
+
+
+def _gravar_capa(game_id: str, cover_path: Optional[Path]) -> None:
     # As cópias reduzidas só são apagadas com a capa nova no lugar: até lá a tela ainda mostra a velha.
 
     if not cover_path:
         # Remoção explícita: toda forma anterior cai.
-        for suffix in (*ANIMATED_SUFFIXES, ".tiff"):
-            (shared.covers_dir / f"{game_id}{suffix}").unlink(missing_ok=True)
+        for suffix in SUFIXOS_DE_CAPA:
+            apagar_insistindo(shared.covers_dir / f"{game_id}{suffix}")
         # Já: num jogo do PlayStation volta a valer a capa da PSN, mais velha que a miniatura da que saiu.
         miniaturas.apagar(game_id)
-        entregar_na_tela(_refazer_copias, game_id, None, None)
+        na_thread_principal(_refazer_copias, game_id, None, None)
         return
 
     # Capa animada mantém a extensão; o resto vira TIFF
@@ -183,22 +224,17 @@ def save_cover(game_id: str, cover_path: Path) -> None:
     else:
         dest = shared.covers_dir / f"{game_id}.tiff"
 
-    # Copia para um tmp no mesmo diretório e só então assume o nome final: apagar antes deixava a capa ausente ou
-    # truncada (num disco cheio), e uma truncada passa no `is_file()` do SGDB, que nunca mais re-busca. O `replace` é atômico.
-    tmp_dest = dest.with_name(f"{dest.name}.{uuid4().hex}.tmp")
-    try:
-        copyfile(cover_path, tmp_dest)
-        tmp_dest.replace(dest)
-    finally:
-        tmp_dest.unlink(missing_ok=True)
+    # Nunca apaga antes: num disco cheio a capa ficaria ausente ou truncada, e uma truncada passa no `is_file()` do SGDB, que
+    # nunca mais re-busca.
+    copiar_atomico(cover_path, dest)
 
     # As formas de outro sufixo só caem com a nova no lugar.
-    for suffix in (*ANIMATED_SUFFIXES, ".tiff"):
+    for suffix in SUFIXOS_DE_CAPA:
         if suffix != dest.suffix:
-            (shared.covers_dir / f"{game_id}{suffix}").unlink(missing_ok=True)
+            apagar_insistindo(shared.covers_dir / f"{game_id}{suffix}")
 
     # Apagar, adotar e preparar as cópias numa entrega só, na principal: só a tela larga a cópia velha (``soltar``).
-    entregar_na_tela(_refazer_copias, game_id, dest, cover_path)
+    na_thread_principal(_refazer_copias, game_id, dest, cover_path)
 
     # Pode rodar numa thread de trabalho, mas o `update()` do jogo é da principal. A URL com `?v=<mtime_ns>` da grade troca a capa.
     na_thread_principal(_atualizar_jogo, game_id)

@@ -31,11 +31,13 @@ import re
 import json
 import threading
 import time
+from concurrent.futures import Future
 from typing import Any, Optional, TypedDict
 
 import requests
 from requests.exceptions import RequestException
 
+from kyron import idioma
 from kyron.utils.download import MAX_RESPONSE_BYTES, read_capped
 from kyron.utils.name_cleaner import clean_for_search
 from kyron.utils.rate_limiter import RateLimiter
@@ -122,7 +124,7 @@ class HLTBRateLimiter(RateLimiter):
 
 
 def format_hltb_time(seconds: Optional[int]) -> str:
-    """Horas compactas ("16 h", "22,5 h"), com vírgula como :func:`format_playtime` e sem o ``,0``; travessão se não há dado, para a linha alinhar."""
+    """Horas compactas ("16 h", "22,5 h"), com o separador do idioma e sem o ``,0``; travessão se não há dado, para a linha alinhar."""
     if not seconds or seconds <= 0:
         return "—"
 
@@ -131,7 +133,7 @@ def format_hltb_time(seconds: Optional[int]) -> str:
         # Menos de seis minutos é artefato de arredondamento; "0 h" leria como "sem dados".
         return _("< 0,1 h")
 
-    text = str(int(hours)) if hours.is_integer() else str(hours).replace(".", ",")
+    text = str(int(hours)) if hours.is_integer() else idioma.decimal(hours)
     return _("{} h").format(text)
 
 
@@ -289,9 +291,10 @@ class HLTBHelper:
             return None
         return str(token)
 
-    def _credential_or_fetch(self, force: bool = False) -> Optional[str]:
+    def _credential_or_fetch(self, recusada: Optional[str] = None) -> Optional[str]:
+        """A credencial em uso, ou uma nova se não há ou se a em uso é a ``recusada`` (outra thread pode já tê-la trocado)."""
         with self._credential_lock:
-            if self._credential is not None and not force:
+            if self._credential is not None and self._credential != recusada:
                 return self._credential
             self._credential = self._fetch_credential()
             return self._credential
@@ -386,8 +389,8 @@ class HLTBHelper:
             if not stale:
                 raise HLTBUnavailableError("HowLongToBeat search failed")
 
-        # Sem credencial ou expirada: uma renovação forçada e uma repetição, como o front end do site; a segunda falha é queda real.
-        credential = self._credential_or_fetch(force=True)
+        # Sem credencial ou expirada: uma renovação e uma repetição, como o front end do site; a segunda falha é queda real.
+        credential = self._credential_or_fetch(recusada=credential)
         if credential is None:
             raise HLTBUnavailableError("could not obtain a HowLongToBeat credential")
 
@@ -526,9 +529,32 @@ class HLTBHelper:
         return times
 
 
+_em_voo: dict[tuple, Future] = {}
+_trava_do_voo = threading.Lock()
+
+
 def fetch_times(
     helper: HLTBHelper, name: str, hltb_id: Optional[int] = None
 ) -> HLTBTimes:
+    """`_fetch_times`, um pedido por vez para o mesmo jogo: quem chega durante ele espera e leva a mesma resposta (ou a mesma falha)."""
+    chave = (id(helper), name, hltb_id)
+    with _trava_do_voo:
+        futuro = _em_voo.get(chave)
+        dono = futuro is None
+        if dono:
+            futuro = _em_voo[chave] = Future()
+    if dono:
+        try:
+            futuro.set_result(_fetch_times(helper, name, hltb_id))
+        except BaseException as error:  # noqa: BLE001  (vai para quem espera e sai por `result` abaixo)
+            futuro.set_exception(error)
+        finally:
+            with _trava_do_voo:
+                del _em_voo[chave]
+    return futuro.result()
+
+
+def _fetch_times(helper: HLTBHelper, name: str, hltb_id: Optional[int]) -> HLTBTimes:
     """Os tempos de um jogo pela rota mais barata: um id conhecido vai direto à página pública (sem credencial e sem nova busca que poderia cair em outro jogo); a busca é o recurso, para jogos não identificados e ids que deixaram de resolver.
 
     Todo chamador passa por aqui, então nunca divergem sobre qual rota vence. Levanta ``HLTBGameNotFoundError`` ou ``HLTBUnavailableError``.

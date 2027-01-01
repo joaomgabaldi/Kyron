@@ -142,3 +142,67 @@ def _duracao(caminho: Path) -> int:
             imagem.load()
             total += imagem.info.get("duration", 0)
         return total
+
+
+class _FfmpegPreso:
+    """Um ffmpeg que só sai quando o matam."""
+
+    def __init__(self, *_args, **_kwargs):
+        import threading  # noqa: PLC0415
+
+        self.morto = threading.Event()
+        self.returncode = None
+        _FfmpegPreso.vivos.append(self)
+
+    def communicate(self, timeout=None):
+        assert self.morto.wait(5)
+        return b"", b""
+
+    def kill(self):
+        self.returncode = 1
+        self.morto.set()
+
+    def wait(self, timeout=None):
+        assert self.morto.wait(timeout)
+
+
+def test_encerrar_para_o_ffmpeg_e_apaga_os_temporarios(tmp_path, monkeypatch):
+    import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    _FfmpegPreso.vivos = []
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    monkeypatch.setattr(capa_video, "executavel", lambda: Path("ffmpeg.exe"))
+    monkeypatch.setattr(capa_video.subprocess, "Popen", _FfmpegPreso)
+    monkeypatch.setattr(capa_video, "_tamanho", lambda *_a: (60, 90))
+    falhas = []
+
+    def converter():
+        try:
+            capa_video.converter(tmp_path / "v.mp4", lambda capa: [(capa.with_suffix(".menor.webp"), (20, 30))])
+        except capa_video.VideoFalhou as erro:
+            falhas.append(str(erro))
+
+    thread = threading.Thread(target=converter)
+    thread.start()
+    fim = time.monotonic() + 5
+    while not _FfmpegPreso.vivos and time.monotonic() < fim:
+        time.sleep(0.01)
+    capa_video.encerrar()
+    assert list(temp.iterdir()) == []
+    thread.join(5)
+    assert falhas == [""]
+    assert not capa_video._processos and not capa_video._arquivos
+
+
+def test_conversao_de_antes_do_encerrar_nao_comeca_outro_ffmpeg(monkeypatch):
+    _FfmpegPreso.vivos = []
+    monkeypatch.setattr(capa_video, "executavel", lambda: Path("ffmpeg.exe"))
+    monkeypatch.setattr(capa_video.subprocess, "Popen", _FfmpegPreso)
+    geracao = capa_video._geracao
+    capa_video.encerrar()
+    with pytest.raises(capa_video.VideoFalhou):
+        capa_video._rodar(["-i", "x"], geracao)
+    assert _FfmpegPreso.vivos == []

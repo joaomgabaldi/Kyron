@@ -45,7 +45,7 @@ class PassadaAgendada:
         self._armacao += 1
         # A partida volta à thread principal, onde `run_async` tira o retrato da store.
         self._timer = threading.Timer(
-            segundos, na_thread_principal, (self._on_timer, self._armacao)
+            min(segundos, threading.TIMEOUT_MAX), na_thread_principal, (self._on_timer, self._armacao)
         )
         self._timer.daemon = True
         self._timer.start()
@@ -54,6 +54,9 @@ class PassadaAgendada:
         """Cancela a passada pendente e desliga a que está em andamento."""
         self._stopped = True
         self._generation += 1
+        self._desarmar()
+
+    def _desarmar(self) -> None:
         self._armacao += 1
         if self._timer is not None:
             self._timer.cancel()

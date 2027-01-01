@@ -171,6 +171,44 @@ def test_uma_fonte_caida_nao_esconde_a_outra(app_qt, feed, elamigos):
     assert resultados == [True]
 
 
+def test_fonte_que_cai_depois_mantem_os_posts_dela(app_qt, feed, elamigos):
+    feed.posts, elamigos.posts = [post(300)], [post(200)]
+    novidades, _ = _tela()
+    _buscar(novidades, feed)
+    refeitas = []
+    novidades.listaRefeita.connect(lambda: refeitas.append(1))
+
+    feed.erro = requests.ConnectionError("fora do ar")
+    _buscar(novidades, feed)
+    feed.erro, elamigos.posts = None, []  # a outra respondeu, mas sem nada legível
+    _buscar(novidades, feed)
+
+    assert [p.timestamp for p in novidades._checker.posts] == [300, 200]  # noqa: SLF001
+    assert refeitas == []
+
+
+def test_busca_que_falhou_na_abertura_volta_antes_do_intervalo(app_qt, feed, elamigos):
+    feed.erro = elamigos.erro = requests.ConnectionError("fora do ar")
+    shared.schema.set_int("news-check-interval", 6)
+    checker = NewsChecker()
+    checker.start()
+    try:
+        assert esperar(lambda: not checker.loading)
+        assert checker._de_novo.isActive()  # noqa: SLF001
+    finally:
+        checker.stop()
+    assert not checker._de_novo.isActive()  # noqa: SLF001
+
+
+def test_intervalo_zero_nao_busca_na_abertura(app_qt, feed):
+    shared.schema.set_int("news-check-interval", 0)
+    checker = NewsChecker()
+    checker.start()
+    esperar()
+    assert feed.buscas == 0 and not checker.loading
+    checker.stop()
+
+
 def test_defeito_de_leitura_numa_fonte_nao_derruba_a_outra(app_qt, feed, elamigos):
     feed.posts = [post(300)]
     elamigos.erro = TypeError("página quebrada")
@@ -663,7 +701,7 @@ def test_posts_que_chegam_com_a_pagina_aberta_nao_puxam_o_foco(janela):
     _abrir_a_pagina(janela)
     assert esperar(lambda: janela.achar("carregandoNovidades").property("visible") is True)
 
-    checker._apply([post(200, titulo="Alfa")])  # noqa: SLF001
+    checker._apply({"fitgirl": [post(200, titulo="Alfa")]})  # noqa: SLF001
 
     assert esperar(lambda: len(_posts_na_lista(janela)) == 1)
     esperar()
@@ -688,7 +726,7 @@ def test_reabrir_a_pagina_mantem_as_linhas_expandidas(janela, feed):
     assert _posts_na_lista(janela)[1].property("aberta") is False
 
     feed.posts = [post(300, titulo="Novo"), post(200, titulo="Alfa", resumo="Texto", url="https://x/1")]
-    janela.checker._apply(feed.posts)  # noqa: SLF001
+    janela.checker._apply({"fitgirl": feed.posts})  # noqa: SLF001
     assert esperar(lambda: all(p.property("aberta") is False for p in _posts_na_lista(janela)))
 
 

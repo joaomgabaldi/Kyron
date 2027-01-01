@@ -471,6 +471,37 @@ def test_aviso_do_fim_vai_pela_fila_do_app(avisos) -> None:
     ]
 
 
+def test_aviso_do_fim_diz_os_que_falharam(avisos) -> None:
+    MetadataRefresh._announce(5, 5, False, 2)
+    MetadataRefresh._announce(1, 1, False, 1)
+    assert avisos.textos == [
+        "Metadados atualizados: 3 jogos. Não foi possível obter todos os dados de 2 jogos",
+        "Não foi possível obter todos os dados de 1 jogo",
+    ]
+
+
+@pytest.mark.parametrize("marca", [False, True])
+def test_fonte_que_falhou_conta_como_falha_do_jogo(refresh, marca) -> None:
+    """O gerente ou informa o erro, ou o engole e deixa a marca; as duas formas contam, e uma vez só por jogo."""
+
+    class Falha(FakeManager):
+        def collect_errors(self):
+            return [] if marca else [OSError("sem rede")]
+
+        def process_game(self, game, additional_data, callback) -> None:
+            if marca:
+                additional_data["sem_resposta"] = True
+            super().process_game(game, additional_data, callback)
+
+    recebidos = []
+    refresh._announce = lambda *args: recebidos.append(args)
+    refresh._queue = [make_game(), make_game()]  # pylint: disable=protected-access
+    refresh.total = 2
+    refresh.running = True
+    drive(refresh, [Falha(), FakeManager(), Falha()])
+    assert recebidos == [(2, 2, False, 2)]
+
+
 def test_aviso_do_fim_sem_aplicativo_nao_levanta(monkeypatch) -> None:
     from kyron import shared  # noqa: PLC0415
 

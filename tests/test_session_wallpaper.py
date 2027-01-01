@@ -93,7 +93,7 @@ class TestMonitoresAlvo:
             lambda _funcao, _sessao, quadros: vestir.append(quadros),
         )
 
-        session_wallpaper.aplicar(SimpleNamespace(game_id="jogo"), 0)
+        session_wallpaper.aplicar(SimpleNamespace(game_id="jogo", get_cover_path=lambda: None), 0)
 
         assert pedidos == [(2560, 1920, "landscape")]
         [quadros] = vestir
@@ -129,7 +129,7 @@ class TestMonitoresAlvo:
 
         monkeypatch.setattr(session_wallpaper, "enquadrar", enquadrar)
 
-        session_wallpaper.aplicar(SimpleNamespace(game_id="jogo"), 0)
+        session_wallpaper.aplicar(SimpleNamespace(game_id="jogo", get_cover_path=lambda: None), 0)
 
         assert cortes == [(2560, 1440, 0.7), (1080, 1920, 0.2)]
 
@@ -232,6 +232,10 @@ class _AreaFalsa:
         return True
 
 
+def _arte_nossa() -> str:
+    return str(shared.wallpapers_dir / "cache" / "jogo-1x1-1.jpg")
+
+
 class TestRestauro:
     def test_restaurar_sem_sessao_nao_faz_nada(self, schema) -> None:
         schema["session-wallpaper-saved"] = ""
@@ -258,7 +262,7 @@ class TestRestauro:
     def test_monitor_so_com_a_cor_de_fundo_tambem_volta(self, schema, monkeypatch):
         """Original vazio quer dizer "sem imagem", e é a esse estado que ele volta."""
         schema["session-wallpaper-saved"] = json.dumps({"M1": "", "M2": "c:/b.jpg"})
-        area = _AreaFalsa({})
+        area = _AreaFalsa({"M1": _arte_nossa(), "M2": _arte_nossa()})
         monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
 
         session_wallpaper.restaurar()
@@ -276,7 +280,7 @@ class TestRestauro:
         schema["session-wallpaper-saved"] = json.dumps(
             {"M1": "c:/a.jpg", "M2": "c:/icloud.png"}
         )
-        area = _AreaFalsa({}, recusa={"M2"})
+        area = _AreaFalsa({"M1": _arte_nossa(), "M2": _arte_nossa()}, recusa={"M2"})
         monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
 
         session_wallpaper.restaurar()
@@ -301,16 +305,34 @@ class TestRestauro:
         assert schema.get_string("session-wallpaper-saved") == ""
         assert not quadro.exists()
 
+    @pytest.mark.parametrize("pasta", ["covers", "cache/playstation", "temp"])
+    def test_a_capa_entra_inteira_onde_quer_que_more(self, monkeypatch, tmp_path, pasta):
+        """A do PlayStation fica no cache e a que não coube em disco, em %TEMP%: cortadas como arte, perderiam o título."""
+        capa = tmp_path / pasta / "jogo.tiff"
+        capa.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (60, 90), "red").save(capa)
+        monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: _AreaComMonitores(
+            [session_wallpaper.Monitor("M1", 0, 0, 1920, 1080), session_wallpaper.Monitor("M2", 1920, 0, 640, 360)]))
+        monkeypatch.setattr(session_wallpaper, "_fonte", lambda *_a, **_k: (capa, session_wallpaper.Posicoes()))
+        monkeypatch.setattr(session_wallpaper, "na_thread_principal", lambda *_a: None)
+        compostas = []
+        real = session_wallpaper.da_capa
+        monkeypatch.setattr(session_wallpaper, "da_capa", lambda *a: compostas.append(a) or real(*a))
+        session_wallpaper.aplicar(SimpleNamespace(game_id="jogo", get_cover_path=lambda: capa), 0)
+        assert compostas == [(capa, 640, 360)]
+
     def test_originais_sao_gravados_sem_sobrescrever_os_de_antes(
         self, schema, monkeypatch, tmp_path
     ):
-        """Quem já consta na chave fica com o valor de lá; quem falta é lido.
+        """Quem ainda mostra a nossa arte fica com o valor da chave; quem falta é lido.
 
         M1 consta de uma devolução que falhou, e o que ele mostra agora é arte
         nossa. M3 não responde, e sem original não é vestido.
         """
         schema["session-wallpaper-saved"] = json.dumps({"M1": "c:/original.jpg"})
-        area = _AreaFalsa({"M1": "c:/arte-velha.jpg", "M2": "c:/m2.jpg", "M3": None})
+        m2 = tmp_path / "original-m2.jpg"
+        m2.write_bytes(b"x")
+        area = _AreaFalsa({"M1": _arte_nossa(), "M2": str(m2), "M3": None})
         monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
         quadros = [(m, tmp_path / f"{m}.jpg") for m in ("M1", "M2", "M3")]
 
@@ -318,9 +340,225 @@ class TestRestauro:
 
         assert json.loads(schema.get_string("session-wallpaper-saved")) == {
             "M1": "c:/original.jpg",
-            "M2": "c:/m2.jpg",
+            "M2": str(m2),
         }
         assert [monitor for monitor, _ in area.vestidos] == ["M1", "M2"]
+
+
+    def _sessao(self, monkeypatch, area, tmp_path):
+        monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
+        quadro = shared.wallpapers_dir / "cache" / "jogo-1x1-2.jpg"
+        quadro.parent.mkdir(parents=True, exist_ok=True)
+        quadro.write_bytes(b"arte")
+        session_wallpaper._vestir(session_wallpaper._sessao, [("M2", quadro)])
+        return str(quadro)
+
+    def test_original_apagado_do_disco_nao_e_trocado(self, schema, monkeypatch, tmp_path):
+        """O Windows ainda o mostra, mas recusaria a volta: a arte ficaria no monitor para sempre."""
+        area = _AreaFalsa({"M2": str(tmp_path / "apagada.jpg")})
+        arte = self._sessao(monkeypatch, area, tmp_path)
+        assert area.vestidos == []
+        assert schema.get_string("session-wallpaper-saved") == ""
+        from pathlib import Path  # noqa: PLC0415
+
+        assert not Path(arte).exists()
+
+    def test_parede_escolhida_depois_de_uma_devolucao_recusada_e_a_que_volta(self, schema, monkeypatch, tmp_path):
+        nova = tmp_path / "nova.jpg"
+        nova.write_bytes(b"x")
+        schema["session-wallpaper-saved"] = json.dumps({"M2": "c:/antiga.jpg"})
+        area = _AreaFalsa({"M2": str(nova)})
+        arte = self._sessao(monkeypatch, area, tmp_path)
+        assert area.papeis["M2"] == arte
+        session_wallpaper.restaurar()
+        assert area.papeis["M2"] == str(nova)
+        assert schema.get_string("session-wallpaper-saved") == ""
+
+    def test_parede_trocada_durante_a_sessao_nao_e_desfeita(self, schema, monkeypatch, tmp_path):
+        original = tmp_path / "original.jpg"
+        original.write_bytes(b"x")
+        area = _AreaFalsa({"M2": str(original)})
+        self._sessao(monkeypatch, area, tmp_path)
+        area.papeis["M2"] = "c:/escolhida-no-windows.jpg"
+        session_wallpaper.restaurar()
+        assert area.papeis["M2"] == "c:/escolhida-no-windows.jpg"
+        assert schema.get_string("session-wallpaper-saved") == ""
+
+    @pytest.mark.parametrize("forma", ["maiusculas", "barras", "prefixo", "volta", "curto"])
+    def test_a_arte_volta_mesmo_com_o_caminho_escrito_de_outra_forma(self, schema, monkeypatch, tmp_path, forma):
+        original = tmp_path / "original.jpg"
+        original.write_bytes(b"x")
+        area = _AreaFalsa({"M2": str(original)})
+        arte = self._sessao(monkeypatch, area, tmp_path)
+        if forma == "curto":
+            import ctypes  # noqa: PLC0415
+
+            curto = ctypes.create_unicode_buffer(600)
+            ctypes.windll.kernel32.GetShortPathNameW(arte, curto, 600)
+            outra = curto.value.rsplit("\\", 1)[0] + "\\jogo-1x1-2.jpg"
+        else:
+            outra = {
+                "maiusculas": arte.upper(),
+                "barras": arte.replace("\\", "/"),
+                "prefixo": "\\\\?\\" + arte,
+                "volta": arte.replace("\\cache\\", "\\cache\\..\\cache\\"),
+            }[forma]
+        area.papeis["M2"] = outra
+        session_wallpaper.restaurar()
+        assert area.papeis["M2"] == str(original)
+        assert schema.get_string("session-wallpaper-saved") == ""
+
+    @pytest.mark.parametrize("nome", ["TranscodedWallpaper", "Transcoded_001"])
+    def test_a_copia_interna_do_windows_e_trocada_pelo_original_e_nunca_vira_um(self, schema, monkeypatch, tmp_path, nome):
+        interna = tmp_path / nome
+        interna.write_bytes(b"x")
+        area = _AreaFalsa({"M2": str(interna)})
+        self._sessao(monkeypatch, area, tmp_path)
+        assert area.vestidos == [] and schema.get_string("session-wallpaper-saved") == ""  # sem volta, não é vestido
+
+        schema["session-wallpaper-saved"] = json.dumps({"M2": "c:/original.jpg"})
+        session_wallpaper.restaurar()
+        assert area.papeis["M2"] == "c:/original.jpg"
+
+    def test_monitor_desligado_na_volta_fica_para_a_proxima(self, schema, monkeypatch):
+        guardado = json.dumps({"M2": "c:/original.jpg"})
+        schema["session-wallpaper-saved"] = guardado
+        area = _AreaFalsa({"M2": None})
+        monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
+        session_wallpaper.restaurar()
+        assert area.vestidos == []
+        assert schema.get_string("session-wallpaper-saved") == guardado
+
+
+def _jpg(tmp_path, nome="baixada.jpg"):
+    arquivo = tmp_path / nome
+    _arte(64, 36).save(arquivo)
+    return arquivo
+
+
+class TestBuscaAutomatica:
+    """O que a busca grava, e o que ela nunca pode trocar."""
+
+    @pytest.fixture
+    def busca(self, monkeypatch, tmp_path):
+        estado = SimpleNamespace(buscas=0, achado={"path": "https://w/x.jpg"}, baixar=_jpg(tmp_path).read_bytes)
+
+        def melhor(*_a):
+            estado.buscas += 1
+            if isinstance(estado.achado, Exception):
+                raise estado.achado
+            return estado.achado
+
+        monkeypatch.setattr(session_wallpaper, "melhor_para", melhor)
+        monkeypatch.setattr(session_wallpaper, "download_bytes", lambda *_a, **_k: estado.baixar())
+        return estado
+
+    @staticmethod
+    def _fonte(jogo):
+        return session_wallpaper._fonte(jogo, 1920, 1080, "landscape")
+
+    def test_imagem_achada_fica_para_a_proxima_sessao(self, busca, jogo) -> None:
+        primeira = self._fonte(jogo)
+        assert primeira is not None and primeira == self._fonte(jogo)
+        assert busca.buscas == 1
+
+    def test_pagina_de_erro_nao_vira_papel_de_parede(self, busca, jogo) -> None:
+        busca.baixar = lambda: b"<html>login</html>"
+        assert self._fonte(jogo) is None
+        assert list(shared.wallpapers_dir.glob("jogo-teste*")) == []
+        self._fonte(jogo)
+        assert busca.buscas == 2
+
+    def test_escolha_feita_durante_o_download_fica(self, busca, jogo, tmp_path) -> None:
+        minha = _jpg(tmp_path, "minha.png")
+        boa = busca.baixar
+
+        def baixar():
+            session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, minha, session_wallpaper.Posicoes(0.1, 0.9))
+            return boa()
+
+        busca.baixar = baixar
+        arquivo, posicoes = self._fonte(jogo)
+        assert arquivo.read_bytes() == minha.read_bytes() and posicoes == (0.1, 0.9)
+        assert session_wallpaper.escolha(jogo) == "manual"
+
+    def test_nao_trocar_pedido_durante_o_download_fica(self, busca, jogo) -> None:
+        boa = busca.baixar
+        busca.baixar = lambda: session_wallpaper.nao_trocar(jogo.game_id, jogo.name) or boa()
+        assert self._fonte(jogo) is None
+        assert session_wallpaper.escolha(jogo) == "none"
+
+    def test_escolha_que_nao_pode_ser_lida_nao_e_substituida(self, busca, jogo, monkeypatch) -> None:
+        def presa(_caminho):
+            raise PermissionError(13, "preso")
+
+        monkeypatch.setattr(session_wallpaper, "ler_json", presa)
+        with pytest.raises(OSError):
+            self._fonte(jogo)
+        assert busca.buscas == 0
+
+    def test_nao_ha_vale_uma_semana_e_so_para_o_mesmo_nome(self, busca, jogo, monkeypatch) -> None:
+        busca.achado = None
+        self._fonte(jogo)
+        self._fonte(jogo)
+        assert busca.buscas == 1 and session_wallpaper.escolha(jogo) == "auto"
+        jogo.name = "Outro nome"
+        self._fonte(jogo)
+        assert busca.buscas == 2
+        agora = session_wallpaper.time.time()
+        monkeypatch.setattr(session_wallpaper, "time", SimpleNamespace(time=lambda: agora + 8 * 24 * 3600))
+        self._fonte(jogo)
+        assert busca.buscas == 3
+
+    def test_falha_de_rede_nao_vale_como_nao_ha(self, busca, jogo) -> None:
+        busca.achado = session_wallpaper_erro()
+        self._fonte(jogo)
+        self._fonte(jogo)
+        assert busca.buscas == 2
+
+    def test_na_primeira_falha_os_outros_degraus_nao_sao_pedidos(self, monkeypatch) -> None:
+        from kyron.utils import wallhaven  # noqa: PLC0415
+
+        pedidos = []
+
+        def cai(*_a, **_k):
+            pedidos.append(1)
+            raise wallhaven.WallhavenError("fora do ar")
+
+        monkeypatch.setattr(wallhaven, "buscar", cai)
+        with pytest.raises(wallhaven.WallhavenError):
+            wallhaven.melhor_para("Watch Dogs: Legion", 1920, 1080, "landscape")
+        assert len(pedidos) == 1
+
+
+def session_wallpaper_erro():
+    from kyron.utils.wallhaven import WallhavenError  # noqa: PLC0415
+
+    return WallhavenError("fora do ar")
+
+
+class TestGravacaoDaEscolha:
+    @pytest.mark.parametrize("falha", ["copiar_atomico", "gravar_atomico"])
+    def test_disco_cheio_nao_apaga_a_anterior(self, jogo, tmp_path, monkeypatch, falha) -> None:
+        session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, _jpg(tmp_path, "a.png"), session_wallpaper.Posicoes())
+
+        def cheio(*_a, **_k):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(session_wallpaper, falha, cheio)
+        nova = session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, _jpg(tmp_path, "b.jpg"), session_wallpaper.Posicoes())
+        assert nova is None
+        assert session_wallpaper.imagem_escolhida(jogo.game_id).suffix == ".png"
+
+    def test_arquivo_escolhido_que_sumiu_mantem_a_anterior(self, jogo, tmp_path) -> None:
+        session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, _jpg(tmp_path), session_wallpaper.Posicoes())
+        assert session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, tmp_path / "x.png", session_wallpaper.Posicoes()) is None
+        assert session_wallpaper.escolha(jogo) == "manual"
+
+    @pytest.mark.parametrize("valor, esperado", [(None, 0.5), ("x", 0.5), (float("nan"), 0.5), (True, 0.5), (7, 1.0), (-1, 0.0), (0.3, 0.3)])
+    def test_posicao_invalida_vale_o_meio(self, valor, esperado) -> None:
+        (shared.wallpapers_dir / "g.json").write_text(json.dumps({"position_portrait": valor}), encoding="utf-8")
+        assert session_wallpaper.posicoes_escolhidas("g") == (esperado, 0.5)
 
 
 class TestLimiteDoPapelDeParede:
@@ -334,7 +572,7 @@ class TestLimiteDoPapelDeParede:
 
         limites = []
 
-        def baixar(_url, timeout=10, max_bytes=MAX_IMAGE_BYTES, ao_progredir=None):
+        def baixar(_url, timeout=10, max_bytes=MAX_IMAGE_BYTES, ao_progredir=None, prazo_total=None):
             limites.append(max_bytes)
             raise requests.RequestException("x")
 
