@@ -102,6 +102,20 @@ def test_o_mouse_em_cima_para_o_tempo(app_qt):
     assert _esperar(lambda: not fila.visivel)
 
 
+def test_o_aviso_seguinte_tambem_espera_o_mouse_sair(app_qt):
+    """Fechado pelo X com outro na fila, o próximo entra debaixo do mouse, que não se mexeu: ninguém pausa de novo."""
+    fila = FilaDeAvisos()
+    fila.adicionar("um")
+    fila.adicionar("dois", segundos=0.1)
+    fila.pausar()
+    fila.fechar()
+    assert _esperar(lambda: fila.visivel and fila.texto == "dois")
+    _esperar(minimo=0.3)
+    assert fila.visivel is True
+    fila.retomar()
+    assert _esperar(lambda: not fila.visivel)
+
+
 def test_retomar_sem_pausar_nao_faz_nada(app_qt):
     fila = FilaDeAvisos()
     fila.retomar()

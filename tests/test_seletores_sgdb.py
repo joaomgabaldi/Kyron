@@ -26,6 +26,7 @@ from tests.apoio_seletores import (  # noqa: F401  (as fixtures vêm junto)
     Destino,
     SgdbFalso,
     baixar,
+    avisos,
     chave,
     criar as _criar,
     esperar as _esperar,
@@ -105,7 +106,7 @@ def test_escolher_nao_interrompe_as_miniaturas(baixar, temp, monkeypatch):
 
     liberar = threading.Event()
 
-    def download(url, timeout=10, max_bytes=0, ao_progredir=None):
+    def download(url, timeout=10, max_bytes=0, ao_progredir=None, prazo_total=None):
         if url.endswith("2-t.png"):
             assert liberar.wait(5)
         return baixar(url, timeout, max_bytes, ao_progredir)
@@ -261,7 +262,7 @@ def test_chave_invalida_mostra_erro(classe, baixar, temp):
     seletor.fechar()
 
 
-def test_download_que_falha_mostra_erro_e_nao_entrega(classe, baixar, temp):
+def test_download_que_falha_avisa_e_mantem_a_grade(classe, baixar, temp, avisos):
     import requests  # noqa: PLC0415
 
     seletor, destino = _criar(classe)
@@ -269,11 +270,11 @@ def test_download_que_falha_mostra_erro_e_nao_entrega(classe, baixar, temp):
     assert _esperar(lambda: _prontos(seletor, 3))
     baixar.falhar = requests.RequestException("x")
     seletor.escolher(0)
-    assert _esperar(lambda: seletor.erro)
-    esperado = "Não foi possível baixar a capa" if classe is seletores.SeletorDoSgdb else "Não foi possível baixar o logo"
-    assert seletor.tituloDoEstado == esperado
-    assert seletor.descricaoDoEstado == "Tente novamente."
+    assert _esperar(lambda: avisos)
+    o_que = "a capa" if classe is seletores.SeletorDoSgdb else "o logo"
+    assert avisos == [f"Não foi possível baixar {o_que}. Tente novamente."]
     assert seletor.baixando is False and seletor.aberto is True
+    assert seletor.vazio is False and seletor.rowCount() == 3, "a grade continua à mão"
     assert destino.capas == [] and destino.logos == []
     seletor.fechar()
     assert _vazio_de(temp) == []
@@ -442,14 +443,14 @@ def test_busca_com_resposta_inesperada_nao_deixa_carregando(classe, baixar, temp
     seletor.fechar()
 
 
-def test_download_que_estoura_nao_deixa_baixando(classe, baixar, temp):
+def test_download_que_estoura_nao_deixa_baixando(classe, baixar, temp, avisos):
     seletor, destino = _criar(classe)
     seletor.abrir("Jogo")
     assert _esperar(lambda: _prontos(seletor, 3))
     baixar.falhar = ValueError("inesperado")
     seletor.escolher(0)
-    assert _esperar(lambda: seletor.erro)
-    assert seletor.baixando is False and destino.capas == [] and destino.logos == []
+    assert _esperar(lambda: avisos)
+    assert seletor.baixando is False and seletor.vazio is False and destino.capas == [] and destino.logos == []
     seletor.fechar()
 
 
@@ -528,3 +529,28 @@ def test_primeiro_id_sem_ninguem_no_ranking_fica_com_o_primeiro():
 def test_primeiro_id_ignora_item_sem_id():
     achado, _ = _primeiro([{"name": "Halo"}, "lixo", {"id": 5, "name": "Halo"}], "Halo")
     assert achado == 5
+
+
+def test_a_animada_escolhida_vem_da_miniatura_ja_baixada(baixar, temp, schema, monkeypatch):
+    """A miniatura da animada é a própria imagem, de até 200 MB."""
+    monkeypatch.setattr(seletores.copias_animadas, "pedir", lambda *_a: None)
+    schema.set_boolean("sgdb-animated", True)
+    seletor, destino = _criar(seletores.SeletorDoSgdb)
+    seletor.abrir("Jogo")
+    assert _esperar(lambda: seletor.rowCount() > 0 and not seletor.buscando)
+    antes = len(baixar.urls)
+    seletor.escolher(0)
+    assert _esperar(lambda: destino.capas)
+    assert len(baixar.urls) == antes
+    assert destino.capas[0].read_bytes() == baixar.conteudo
+
+
+def test_pagina_de_erro_nao_vira_logo(baixar, temp, avisos):
+    seletor, destino = _criar(seletores.SeletorDeLogo)
+    seletor.abrir("Jogo")
+    assert _esperar(lambda: seletor.rowCount() > 0 and not seletor.buscando)
+    baixar.conteudo = b"<html>portal</html>"
+    seletor.escolher(0)
+    assert _esperar(lambda: avisos)
+    assert destino.logos == []
+    seletor.fechar()

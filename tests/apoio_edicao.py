@@ -10,7 +10,7 @@ outro arquivo roda a coleta de novo.
 
 import time
 
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
 
 
 def jogo(store, numero, **campos):
@@ -60,6 +60,17 @@ def stub_sgdb(store, erros=()):
     falso = StubSgdb(erros)
     store.managers[SgdbManager] = falso
     return falso
+
+
+def aplicar(form, jogo, appid_inicial=""):
+    """O Aplicar com as imagens já gravadas: elas vão pela fila das gravações."""
+    from kyron import edicao  # noqa: PLC0415
+    from kyron.store.managers import async_manager  # noqa: PLC0415
+
+    resultado = edicao.aplicar(form, jogo, appid_inicial)
+    async_manager.esperar_gravacoes()
+    QCoreApplication.processEvents()  # o fim do Aplicar volta à thread principal
+    return resultado
 
 
 def girar(limite=0.1):

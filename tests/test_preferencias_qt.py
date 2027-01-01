@@ -11,6 +11,7 @@ from kyron.modelos.preferencias import PAGINAS, Preferencias
 from kyron.utils import window_geometry
 from kyron.utils.window_geometry import Monitor
 from tests.apoio_capas import _ManagerDeCapas
+from tests.apoio_edicao import girar
 from tests.apoio_preferencias_qt import PRINCIPAL, SEGUNDO
 
 _CRIAR_PLACA_REAL = window_geometry._criar_placa  # antes da guarda `sem_placa_de_verdade`
@@ -58,19 +59,37 @@ def test_chave_do_sgdb_vazia_desliga_o_sgdb(p):
     assert not p.estado["sgdbAtivo"]
 
 
-def test_chave_do_sgdb_e_gravada_como_veio(p):
-    # A chave do SteamGridDB não é aparada (só a do wallhaven e a da Steam).
-    p.definirTexto("sgdb-key", "  abc ")
-    assert shared.schema.get_string("sgdb-key") == "  abc "
+def test_chave_do_sgdb_trocada_no_campo_mantem_o_uso_ligado(p):
+    p.definirTexto("sgdb-key", "velha")
+    p.definir("sgdb", True)
+    p.definirTexto("sgdb-key", "")
+    p.definirTexto("sgdb-key", " nova ")
+    assert shared.schema.get_string("sgdb-key") == "nova"
+    assert shared.schema.get_boolean("sgdb")
 
 
-def test_chave_do_sgdb_so_com_espacos_vale_como_preenchida(p):
-    # `bool("   ")` é verdadeiro, então o SteamGridDB não desliga.
+def test_chave_do_sgdb_trocada_nao_liga_o_que_estava_desligado(p):
+    p.definirTexto("sgdb-key", "velha")
+    p.definir("sgdb", False)
+    p.definirTexto("sgdb-key", "")
+    p.definirTexto("sgdb-key", "nova")
+    assert not shared.schema.get_boolean("sgdb")
+
+
+def test_chave_do_sgdb_so_com_espacos_e_vazia(p):
     p.definirTexto("sgdb-key", "abc")
     p.definir("sgdb", True)
     p.definirTexto("sgdb-key", "   ")
-    assert shared.schema.get_string("sgdb-key") == "   "
-    assert shared.schema.get_boolean("sgdb")
+    assert shared.schema.get_string("sgdb-key") == ""
+    assert not shared.schema.get_boolean("sgdb") and not p.estado["sgdbAtivo"]
+
+
+@pytest.mark.parametrize("ruim", ["\u201cabc\u201d", "abc\ndef", "abc def", "\u2022\u2022\u2022"])
+def test_chave_do_sgdb_que_nao_serve_nao_e_gravada(p, ruim):
+    p.definirTexto("sgdb-key", "boa")
+    p.definirTexto("sgdb-key", ruim)
+    assert shared.schema.get_string("sgdb-key") == "boa"
+    assert p.chaveDoSgdbValida(ruim) is False and p.chaveDoSgdbValida(" boa ") is True and p.chaveDoSgdbValida("") is True
 
 
 def test_chave_do_wallhaven_sem_espacos_nas_pontas(p):
@@ -229,6 +248,17 @@ class _FilaFalsa:
         self.dispensados.append(id_)
 
 
+@pytest.fixture
+def sem_tarefas_deixadas(app_qt):
+    """A lista de tarefas é do processo: um lote que o teste não termina apareceria nos outros."""
+    yield
+    from kyron.modelos import tarefas  # noqa: PLC0415
+
+    girar()
+    for tarefa in list(tarefas.lista._tarefas):  # noqa: SLF001
+        tarefas.lista.remover(tarefa)
+
+
 def _capas(store, make_game, n=2, **manager):
     from kyron.store.managers.sgdb_manager import SgdbManager  # noqa: PLC0415
 
@@ -245,6 +275,7 @@ def _modelo_de_atualizacoes(fila):
     return AtualizacoesDaBiblioteca(fila)
 
 
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
 def test_m8_lote_de_capas_nao_repinta_jogo_apagado(app_qt, store, make_game):
     jogos, gerente = _capas(store, make_game, n=1)
     _modelo_de_atualizacoes(_FilaFalsa()).atualizarCapas()
@@ -389,6 +420,7 @@ def test_buscar_metadados_comeca_pelos_jogos_certos(app_qt, store, make_game, mo
     assert chamadas == [([faltando], True), ([completo, faltando], False)]
 
 
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
 def test_baixando_capas_usa_o_tempo_padrao_do_aviso(app_qt, store, make_game):
     # O aviso comum sai sozinho; só o fim do lote o dispensa antes.
     _capas(store, make_game)
@@ -397,6 +429,7 @@ def test_baixando_capas_usa_o_tempo_padrao_do_aviso(app_qt, store, make_game):
     assert fila.chamadas == [{"texto": "Baixando capas…", "segundos": 5}]
 
 
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
 def test_capas_dispensam_o_baixando_e_avisam_o_fim(app_qt, store, make_game):
     jogos, gerente = _capas(store, make_game)
     fila = _FilaFalsa()
@@ -411,11 +444,13 @@ def test_capas_dispensam_o_baixando_e_avisam_o_fim(app_qt, store, make_game):
     assert modelo.baixandoCapas is True and not fila.dispensados
     gerente.callbacks[1](gerente)
     assert fila.dispensados == [1]
-    assert fila.textos == ["Baixando capas…", "Capas atualizadas"]
+    # O gerente falso não respondeu por nenhum jogo.
+    assert fila.textos == ["Baixando capas…", "Não foi possível buscar as capas de 2 jogos"]
     assert modelo.baixandoCapas is False
     assert [jogo.updates for jogo in jogos] == [1, 1]
 
 
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
 def test_erro_amigavel_das_capas_vira_dialogo_uma_vez(app_qt, store, make_game, monkeypatch):
     from kyron import shared  # noqa: PLC0415
     from kyron.errors.friendly_error import FriendlyError  # noqa: PLC0415
@@ -432,6 +467,85 @@ def test_erro_amigavel_das_capas_vira_dialogo_uma_vez(app_qt, store, make_game, 
         callback(gerente)
 
     assert [d[:3] for d in dialogos] == [("Título 1", "Corpo 1", [])]
+
+
+@pytest.mark.parametrize("respostas, texto", [
+    ({"j0": True, "j1": True}, "Capas atualizadas: 2 jogos"),
+    ({"j0": True}, "Capas atualizadas: 1 jogo. Não foi possível buscar a capa de 1 jogo"),
+    ({"j0": False, "j1": False}, "Nenhuma capa nova encontrada"),
+])  # fmt: skip
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
+def test_o_fim_das_capas_diz_o_que_aconteceu(app_qt, store, make_game, respostas, texto):
+    from kyron.modelos import tarefas  # noqa: PLC0415
+    from kyron.store.managers.sgdb_manager import RESPOSTAS, SgdbManager  # noqa: PLC0415
+
+    _capas(store, make_game)
+
+    class Responde(type(store.managers[SgdbManager])):
+        def process_game(self, game, data, callback):
+            if game.game_id in respostas:
+                data[RESPOSTAS][game.game_id] = respostas[game.game_id]
+            super().process_game(game, data, callback)
+
+    store.managers[SgdbManager] = gerente = Responde()
+    fila = _FilaFalsa()
+    modelo = _modelo_de_atualizacoes(fila)
+    modelo.atualizarCapas()
+    girar()
+    assert [t.nome for t in tarefas.lista._tarefas] == ["Capas"]  # noqa: SLF001
+    for callback in gerente.callbacks:
+        callback(gerente)
+    assert fila.textos[-1] == texto
+    girar()
+    assert tarefas.lista._tarefas == []  # noqa: SLF001
+
+
+def _confirmacoes(monkeypatch):
+    from kyron import shared  # noqa: PLC0415
+
+    pedidas = []
+    monkeypatch.setattr(
+        shared, "aplicativo", types.SimpleNamespace(pedir_confirmacao=lambda *a, **k: pedidas.append(a)), raising=False
+    )
+    return pedidas
+
+
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
+def test_priorizar_o_steamgriddb_pergunta_antes_de_trocar(app_qt, store, make_game, schema, monkeypatch):
+    pedidas = _confirmacoes(monkeypatch)
+    schema.set_boolean("sgdb-prefer", True)
+    jogos, gerente = _capas(store, make_game, n=3)
+    jogos[0].capa_manual = True
+    jogos[1].removed = True
+    store.add_game(make_game(game_id="j9"), {})
+    fila = _FilaFalsa()
+    modelo = _modelo_de_atualizacoes(fila)
+
+    modelo.atualizarCapas()
+
+    [(titulo, corpo, rotulo, responder)] = pedidas
+    assert (titulo, rotulo) == ("Atualizar capas", "Atualizar")
+    assert corpo == (
+        "Atualizar as capas de 2 jogos? As capas atuais serão substituídas, exceto as marcadas como escolhidas manualmente."
+    )
+    assert not gerente.callbacks and not fila.textos
+    responder(False)
+    assert not gerente.callbacks
+    responder(True)
+    assert len(gerente.callbacks) == 2
+
+
+@pytest.mark.usefixtures("sem_tarefas_deixadas")
+def test_sem_capa_que_possa_ser_trocada_nao_pergunta_nem_busca(app_qt, store, make_game, schema, monkeypatch):
+    pedidas = _confirmacoes(monkeypatch)
+    schema.set_boolean("sgdb-prefer", True)
+    jogos, gerente = _capas(store, make_game)
+    for jogo in jogos:
+        jogo.capa_manual = True
+    fila = _FilaFalsa()
+    _modelo_de_atualizacoes(fila).atualizarCapas()
+    assert not pedidas and not gerente.callbacks
+    assert fila.textos == ["Nenhuma capa a atualizar"]
 
 
 def test_capas_sem_jogos_nao_faz_nada(app_qt, store):

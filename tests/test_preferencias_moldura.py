@@ -302,9 +302,9 @@ def test_assistente_das_fitas_enter_nao_busca_e_o_segredo_tem_botao_de_mostrar(a
     # O segredo vai mascarado e o botão o mostra.
     segredo = app.achar("campoDoAccessSecret")
     assert _avaliar(segredo, "echoMode") == 2
-    _clique(app, "botaoMostrarOSegredo")
+    _clique(app, "campoDoAccessSecretMostrar")
     assert _esperar(lambda: _avaliar(segredo, "echoMode") == 0)
-    _clique(app, "botaoMostrarOSegredo")
+    _clique(app, "campoDoAccessSecretMostrar")
     assert _esperar(lambda: _avaliar(segredo, "echoMode") == 2)
 
 

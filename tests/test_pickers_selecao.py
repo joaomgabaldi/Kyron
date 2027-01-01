@@ -19,6 +19,7 @@ from kyron.utils.download import (
 from tests.apoio_seletores import (  # noqa: F401  (as fixtures vêm junto)
     DownloadFalso,
     SgdbFalso,
+    avisos,
     baixar,
     chave,
     criar,
@@ -42,25 +43,28 @@ def _miniatura(seletor, linha):
 def test_previa_atrasada_nao_tira_o_carregamento_da_escolha(classe, monkeypatch, temp):
     class DepoisDaPrimeira(DownloadFalso):
         def __call__(self, url, **kwargs):
-            if len(self.urls) == 1:  # a segunda miniatura fica presa: é a "atrasada"
-                self.soltar.clear()
+            if url.endswith("0-t.png"):  # as outras, baixadas ao mesmo tempo, ficam presas: são as "atrasadas"
+                self.urls.append(url)
+                return self.conteudo
             return super().__call__(url, **kwargs)
 
     baixar = DepoisDaPrimeira()
+    baixar.soltar.clear()
     monkeypatch.setattr(seletores, "download_bytes", baixar)
     seletor, destino = criar(classe)
     seletor.abrir("Jogo")
-    assert esperar(lambda: _miniatura(seletor, 0) != "")
+    assert esperar(lambda: _miniatura(seletor, 0))  # sem a linha, é None
     assert baixar.comecou.is_set()
 
     seletor.escolher(0)
     # Escolher não interrompe as miniaturas: o download da escolha corre ao lado delas.
-    assert esperar(lambda: len(baixar.urls) == 3)  # o download da escolha, preso como o resto
+    assert esperar(lambda: len(baixar.urls) == 4)  # o download da escolha, preso como o resto
     assert seletor.baixando is True and not baixar.cancelado.is_set()
     baixar.soltar.set()
     assert esperar(lambda: destino.capas or destino.logos)
     (entregue,) = destino.capas or destino.logos
-    assert vazio_de(temp) == [entregue.name]
+    # Uma miniatura que chegou na hora de fechar segura a pasta: o app tenta de novo 1 s depois.
+    assert esperar(lambda: vazio_de(temp) == [entregue.name])
 
 
 def test_previa_png_de_busca_animada_vira_apng_e_a_parada_segue_png(baixar, temp):
@@ -88,17 +92,18 @@ def test_previa_usa_o_limite_do_tipo(animadas, baixar, temp):
 
 
 @pytest.mark.parametrize("animadas", [True, False])
-def test_capa_escolhida_usa_o_limite_do_botao(animadas, baixar, temp):
+def test_capa_escolhida_usa_o_limite_do_botao(animadas, baixar, temp, avisos):
     seletor, _ = criar(seletores.SeletorDoSgdb)
     seletor.abrir("Jogo")
     assert esperar(lambda: prontos(seletor, 3))
     if animadas:
         seletor.animadas = True
         assert esperar(lambda: prontos(seletor, 3) and _miniatura(seletor, 0).endswith(".apng"))
+        seletor._linhas[0]["arquivo"].unlink()  # sem a miniatura em disco, a animada é baixada  # noqa: SLF001
     baixar.falhar = requests.RequestException("x")
     baixar.limites.clear()
     seletor.escolher(0)
-    assert esperar(lambda: seletor.erro)
+    assert esperar(lambda: avisos)
     assert baixar.limites == [MAX_ANIMATED_IMAGE_BYTES if animadas else MAX_IMAGE_BYTES]
     seletor.fechar()
 
@@ -116,14 +121,14 @@ def test_log_da_previa_traz_o_tipo_do_erro(baixar, temp, caplog):
     seletor.fechar()
 
 
-def test_log_da_capa_escolhida_traz_o_tipo_do_erro(baixar, temp, caplog):
+def test_log_da_capa_escolhida_traz_o_tipo_do_erro(baixar, temp, caplog, avisos):
     seletor, _ = criar(seletores.SeletorDoSgdb)
     seletor.abrir("Jogo")
     assert esperar(lambda: prontos(seletor, 3))
     baixar.falhar = ResponseTooLargeError("https://x/7.png")
     with caplog.at_level(logging.WARNING):
         seletor.escolher(0)
-        assert esperar(lambda: seletor.erro)
+        assert esperar(lambda: avisos)
     assert "ResponseTooLargeError" in caplog.text
     seletor.fechar()
 

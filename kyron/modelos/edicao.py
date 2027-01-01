@@ -16,7 +16,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
-from PIL import Image
 from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication
 
@@ -40,7 +39,8 @@ from kyron.utils import capa_video, game_logo, session_fita, session_wallpaper
 from kyron.utils.game_folder import game_folder, open_folder
 from kyron.utils.hltb import fetch_times, has_times
 from kyron.utils.name_cleaner import clean_for_search, clean_game_name
-from kyron.utils.steam import SteamGameNotFoundError, exibir_data_de_lancamento
+from kyron.utils.pausa_geral import aviso_do_limite, sem_esperar
+from kyron.utils.steam import SteamGameNotFoundError, SteamNotAGameError, exibir_data_de_lancamento
 from kyron.utils.thread_principal import na_thread_principal
 
 
@@ -49,10 +49,8 @@ def _filtro(nome: str, sufixos: list[str] | tuple[str, ...]) -> str:
 
 
 def filtro_de_capa() -> str:
-    """As imagens que o Pillow lê e os vídeos que o ffmpeg converte. Sem SVG: o Pillow não o rasteriza."""
-    # `.palm` e `.pdf` só o Pillow escreve.
-    imagens = set(Image.registered_extensions()) - {".palm", ".pdf", ".svg"}
-    return _filtro(_("Imagens e vídeos"), [*imagens, *capa_video.SUFIXOS])
+    """As imagens e os vídeos que o ffmpeg converte."""
+    return _filtro(_("Imagens e vídeos"), [*edicao.SUFIXOS_DE_IMAGEM, *capa_video.SUFIXOS])
 
 
 def _segundo_monitor() -> bool:
@@ -125,6 +123,7 @@ class ModeloDaEdicao(QObject):
         # Cada abertura é uma geração: o que uma thread entrega a uma anterior é descartado.
         self._geracao = 0
         self._pedido_da_capa = 0
+        self._pedido_do_logo = 0
         self._capas_em_voo = 0
         self._segundo_monitor = False
         self._seletor_de_capa = SeletorDoSgdb(self, self)
@@ -348,17 +347,20 @@ class ModeloDaEdicao(QObject):
 
     def _thread_dos_metadados(self, geracao: int, nome: str, appid: Any, helper: Any) -> None:
         try:
-            if appid:
-                dados = helper.get_api_data(str(appid))
-            else:
-                appid, dados = helper.resolve(clean_for_search(nome))
+            with sem_esperar():
+                if appid:
+                    dados = helper.get_api_data(str(appid))
+                else:
+                    appid, dados = helper.resolve(clean_for_search(nome))
         except SteamGameNotFoundError:
             # Nada em que o comparador confie: em vez de adotar o mais parecido (para "The Outer Worlds", a continuação), a pessoa diz qual é o jogo.
             na_thread_principal(self._metadados_escolher, geracao, nome)
             return
-        except Exception:  # noqa: BLE001  # a tela diz só "não encontrado"; sem isto a thread morreria com o Aplicar bloqueado
+        except Exception as erro:  # noqa: BLE001  # sem isto a thread morreria com o Aplicar bloqueado
             logging.warning("Steam lookup failed for %s", nome, exc_info=True)
-            na_thread_principal(self._metadados_chegaram, geracao, None, str(appid or ""))
+            # Não ter respondido não é "não há": só a resposta da Steam manda conferir o título.
+            falha = "" if isinstance(erro, SteamNotAGameError) else aviso_do_limite(erro) or _("Verifique a conexão e tente novamente.")
+            na_thread_principal(self._metadados_chegaram, geracao, None, str(appid or ""), falha)
             return
         na_thread_principal(self._metadados_chegaram, geracao, dados, str(appid))
 
@@ -381,15 +383,16 @@ class ModeloDaEdicao(QObject):
         self.iniciar_operacao()
         self._metadados_chegaram(self._geracao, dados, appid)
 
-    def _metadados_chegaram(self, geracao: int, dados: Optional[dict], appid: str) -> None:
+    def _metadados_chegaram(self, geracao: int, dados: Optional[dict], appid: str, falha: str = "") -> None:
+        """``falha``: o que dizer se a Steam não respondeu."""
         if geracao != self._geracao or not self._aberto:
             return  # o diálogo fechou (ou é de outro jogo)
         if not dados:
             self.terminar_operacao()
             self._definir_buscando_metadados(False)
             self._aplicativo.pedir_dialogo(
-                _("Jogo não encontrado na Steam"),
-                _("Confira o título e tente novamente."),
+                _("Não foi possível consultar a Steam") if falha else _("Jogo não encontrado na Steam"),
+                falha or _("Confira o título e tente novamente."),
                 [],
                 self.focoDevolvido.emit,
             )
@@ -412,7 +415,7 @@ class ModeloDaEdicao(QObject):
                 setattr(form, campo, exibir_data_de_lancamento(dados[chave]) if chave == "release_date" else dados[chave])
         if dados.get("controller_support") in ("full", "partial"):
             form.controle = dados["controller_support"]
-        for chave in ("metacritic", "gamepad_recommended"):
+        for chave in ("metacritic", "gamepad_recommended", "idiomas_steam"):
             if dados.get(chave) is not None:
                 buscado[chave] = dados[chave]
         for chave in ("steam_review", "description", "steam_idioma"):
@@ -597,8 +600,9 @@ class ModeloDaEdicao(QObject):
     filtroDoLogo = Property(  # noqa: N815
         str, lambda self: _filtro(_("Imagens de logo"), game_logo.IMAGE_SUFFIXES), constant=True
     )
-    # O papel de parede de um arquivo usa o filtro das capas, "Imagens e vídeos".
-    filtroDoPapel = Property(str, lambda self: filtro_de_capa(), constant=True)  # noqa: N815
+    filtroDoPapel = Property(  # noqa: N815
+        str, lambda self: _filtro(_("Imagens"), edicao.SUFIXOS_DE_IMAGEM), constant=True
+    )
 
     @Property(str, notify=capaChanged)
     def capa(self) -> str:
@@ -654,6 +658,8 @@ class ModeloDaEdicao(QObject):
             edicao.descartar_provisoria(antiga)
 
     def _trocar_escolha(self, atributo: str, nova: Optional[Escolha]) -> None:
+        if atributo == "logo":
+            self._pedido_do_logo += 1  # a conferência de um arquivo a caminho perde para o que foi pedido depois dela
         antiga = getattr(self._form, atributo)
         setattr(self._form, atributo, nova)
         if antiga is not None and antiga.temporario and antiga.arquivo:
@@ -745,9 +751,19 @@ class ModeloDaEdicao(QObject):
         else:
             self.capaChanged.emit()
         if ao_terminar is not None:
-            ao_terminar(nova is not None)
-        if erro:
+            ao_terminar(nova is not None)  # o seletor mostra a falha
+        elif erro:
             self._aplicativo.pedir_dialogo(_("Não foi possível usar o vídeo"), erro, [], self.focoDevolvido.emit)
+        elif nova is None:
+            self._avisar_imagem_ilegivel()
+
+    def _avisar_imagem_ilegivel(self) -> None:
+        self._aplicativo.pedir_dialogo(
+            _("Não foi possível abrir a imagem"),
+            _("O arquivo está danificado ou não é compatível. A imagem atual foi mantida."),
+            [],
+            self.focoDevolvido.emit,
+        )
 
     @Slot()
     def excluirCapa(self) -> None:  # noqa: N802
@@ -758,8 +774,32 @@ class ModeloDaEdicao(QObject):
 
     @Slot(QUrl)
     def escolherLogo(self, url: QUrl) -> None:  # noqa: N802
+        """Confere a imagem fora da thread principal; o Aplicar espera."""
         if self._aberto and (caminho := url.toLocalFile()):
-            self._trocar_escolha("logo", Escolha("manual", Path(caminho)))
+            self._pedido_do_logo += 1
+            self.iniciar_operacao()
+            threading.Thread(
+                target=self._conferir_logo, args=(Path(caminho), self._geracao, self._pedido_do_logo), daemon=True
+            ).start()
+
+    def _conferir_logo(self, arquivo: Path, geracao: int, pedido: int) -> None:
+        serve = False
+        try:
+            serve = edicao.conferir_logo(arquivo)
+        except Exception:  # noqa: BLE001  # só esta thread devolve o contador de ocupado
+            logging.exception("Could not check the chosen logo")
+        na_thread_principal(self._logo_conferido, arquivo, geracao, pedido, serve)
+
+    def _logo_conferido(self, arquivo: Path, geracao: int, pedido: int, serve: bool) -> None:
+        if geracao != self._geracao or not self._aberto:
+            return
+        self.terminar_operacao()
+        if pedido != self._pedido_do_logo:
+            return  # uma escolha mais nova vale
+        if serve:
+            self._trocar_escolha("logo", Escolha("manual", arquivo))
+        else:
+            self._avisar_imagem_ilegivel()
 
     def entregar_logo_baixado(self, arquivo: Path) -> None:
         """O logo que o seletor do SteamGridDB baixou: é da tela até o Aplicar, que o apaga depois de gravado."""
@@ -907,6 +947,7 @@ class ModeloDaEdicao(QObject):
             self._seletor_do_ludusavi,
         ):
             seletor.fechar()
+        capa_video.encerrar()  # uma conversão sem diálogo que a receba; no fim do app, o ffmpeg não pode ficar
         provisoria = self._provisoria()
         escolhas = [e for e in (self._form.logo, self._form.papel_de_parede) if e is not None]
         # Aplicar ou cancelar: as fitas voltam à cor do app (a do jogo só vale na sessão).

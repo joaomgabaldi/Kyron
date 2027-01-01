@@ -11,11 +11,13 @@ import io
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 from PySide6.QtCore import QEventLoop, QTimer
 
+from kyron import shared
 from kyron.modelos import seletores
 from kyron.utils.download import DownloadCancelado
 
@@ -80,7 +82,7 @@ class DownloadFalso:
         self.falhar: Exception | None = None
         self.conteudo = png_bytes()
 
-    def __call__(self, url, timeout=10, max_bytes=0, ao_progredir=None):
+    def __call__(self, url, timeout=10, max_bytes=0, ao_progredir=None, prazo_total=None):
         self.urls.append(url)
         self.limites.append(max_bytes)
         self.comecou.set()
@@ -147,6 +149,14 @@ def baixar(monkeypatch):
     falso = DownloadFalso()
     monkeypatch.setattr(seletores, "download_bytes", falso)
     return falso
+
+
+@pytest.fixture
+def avisos(monkeypatch):
+    """Os textos da fila de avisos do app."""
+    textos = []
+    monkeypatch.setattr(shared, "aplicativo", SimpleNamespace(avisos=SimpleNamespace(adicionar=textos.append)), raising=False)
+    return textos
 
 
 @pytest.fixture(autouse=True)

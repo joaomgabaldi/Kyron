@@ -1,4 +1,4 @@
-"""A preferência "Abrir o Big Picture ao usar um controle" e a do som, sobre o modelo das Preferências."""
+"""A preferência "Abrir o Big Picture ao conectar um controle" e a do som, sobre o modelo das Preferências."""
 
 import pytest
 

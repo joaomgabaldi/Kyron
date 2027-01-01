@@ -24,6 +24,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
+from kyron import shared
 from kyron.store.managers.manager import Manager
 from kyron.utils.thread_principal import na_thread_principal
 
@@ -83,15 +84,36 @@ def rodar_na_rede(funcao: Callable[..., Any], *args: Any) -> None:
     _rede.submit(funcao, *args)
 
 
+def rodar_na_gravacao(funcao: Callable[..., Any], *args: Any) -> None:
+    try:
+        _gravacao.submit(funcao, *args)
+    except RuntimeError:  # depois de encerrar(): uma gravação nunca se perde, e a fila acaba antes, senão a mais velha venceria
+        _gravacao.shutdown(wait=True)
+        funcao(*args)
+
+
+def esperar_gravacoes() -> None:
+    """Volta quando o que já estava na fila de gravação chegou ao disco. Para quem vai ler os registros dos jogos do disco."""
+    try:
+        espera = _gravacao.submit(lambda: None)
+    except RuntimeError:  # depois de encerrar(): a fila só termina o que já tinha
+        _gravacao.shutdown(wait=True)
+        return
+    espera.result()
+
+
 def encerrar() -> None:
     _rede.encerrar()
+    for manager in list(getattr(shared.store, "managers", {}).values()):
+        if isinstance(manager, AsyncManager):
+            manager.ao_encerrar()
     _gravacao.shutdown(wait=True)
 
 
 class AsyncManager(Manager):
 
     blocking = False
-    # "rede" (daemon, descartável na saída) ou "gravacao" (drenada na saída; nunca perde uma gravação).
+    # "rede" (daemon, descartável na saída) ou "gravacao" (drenada na saída; ver `FileManager`).
     executor: Literal["rede", "gravacao"] = "rede"
     cancellable: threading.Event
 
@@ -106,6 +128,9 @@ class AsyncManager(Manager):
         """Troca o cancellable; as tarefas já agendadas deixam de ser canceláveis."""
         self.cancellable = threading.Event()
 
+    def ao_encerrar(self) -> None:
+        """O app está fechando; o que for para a fila de gravação aqui ainda é esperado."""
+
     def process_game(
         self, game: "Jogo", additional_data: dict, callback: Callable[["Manager"], Any]
     ) -> None:
@@ -113,12 +138,9 @@ class AsyncManager(Manager):
         cancellable = self.cancellable
         args = (game, additional_data, callback, cancellable)
         try:
-            (_gravacao if self.executor == "gravacao" else _rede).submit(self._task_thread_func, *args)
+            _rede.submit(self._task_thread_func, *args)
         except RuntimeError:  # depois de encerrar(): o app está fechando
-            if self.executor == "gravacao":
-                self._task_thread_func(*args)  # uma gravação nunca se perde: roda aqui mesmo
-            else:
-                logging.debug("%s: tarefa descartada, app encerrando", self.name)
+            logging.debug("%s: tarefa descartada, app encerrando", self.name)
 
     def _task_thread_func(self, game, additional_data, callback, cancellable):
         # Cancelada, a tarefa não roda, mas a conclusão ainda é entregue; sem ela o pipeline nunca termina.
@@ -128,6 +150,6 @@ class AsyncManager(Manager):
         except Exception:  # pylint: disable=broad-exception-caught
             logging.exception("Erro inesperado em %s", self.name)
         finally:
-            # App fechando: nada de emitir para um Qt em desmontagem (só a rede; a gravação entrega sempre).
-            if self.executor == "gravacao" or not _rede.fechado:
+            # App fechando: nada de emitir para um Qt em desmontagem.
+            if not _rede.fechado:
                 na_thread_principal(callback, self)

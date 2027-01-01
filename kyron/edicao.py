@@ -7,13 +7,16 @@
 
 """A regra da edição de um jogo, sem tela: `Formulario`, `validar` e `aplicar`. Roda na thread principal."""
 
+import dataclasses
 import logging
 import re
 import threading
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
+from queue import Empty, SimpleQueue
 from time import time
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from PIL import Image, UnidentifiedImageError
 
@@ -23,10 +26,13 @@ from kyron.emuladores import aplicacao, idiomas, ini
 from kyron.emuladores import varredura as varredura_dos_inis
 from kyron.errors.friendly_error import FriendlyError
 from kyron.jogo import STATUS_LABELS, Jogo
+from kyron.store.managers.async_manager import esperar_gravacoes, rodar_na_gravacao
 from kyron.store.managers.sgdb_manager import SgdbManager
 from kyron.utils import capa_video, copias_animadas, game_logo, session_fita, session_wallpaper
+from kyron.utils.download import MAX_IMAGE_BYTES
+from kyron.utils.game_folder import CLIENTES_DE_LOJA, pasta_do_jogo
+from kyron.utils.imagem import ImagemInvalida, conferir
 from kyron.utils.ligacao_zerado import ligar_zerado
-from kyron.utils.process_monitor import install_dir_from_command
 from kyron.utils.run_executable import aumid_from_command
 from kyron.utils.save_cover import _temporario, composite_cover, convert_cover, save_cover  # noqa: PLC2701
 from kyron.utils.steam import STEAM_METADATA_VERSION, exibir_data_de_lancamento, format_release_date
@@ -36,6 +42,11 @@ from kyron.utils.thread_principal import na_thread_principal
 STATUS_VALUES = ("", *STATUS_LABELS)
 # Os do suporte a controle: None é "não informado".
 CONTROLLER_VALUES = (None, "full", "partial")
+# As imagens que o app abre, do seletor de arquivo à conferência: as que o Pillow lê, menos as que ele só identifica ou que
+# dependem de outro programa.
+_NAO_SAO_IMAGENS = {"BUFR", "EPS", "GRIB", "HDF5", "IPTC", "MPEG", "PALM", "PDF"}
+SUFIXOS_DE_IMAGEM = tuple(sorted(s for s, formato in Image.registered_extensions().items() if formato not in _NAO_SAO_IMAGENS))
+
 CONTROLLER_LABELS = {None: _("Não informada"), "full": _("Total"), "partial": _("Parcial")}
 
 
@@ -68,8 +79,6 @@ class Formulario:
     rastrear_processo: bool = False
     executavel_do_processo: str = ""
     notificar_atualizacoes: bool = False
-    # O valor mostrado ao abrir: a busca dos .ini pode ligar o aviso com o diálogo aberto, e só uma mudança do usuário vale sobre ela.
-    notificar_ao_abrir: bool = False
     # O "Adicionar" já vem com as conquistas ligadas.
     conquistas: bool = True
     appid: str = ""
@@ -90,12 +99,18 @@ class Formulario:
     fita_na_tela: Optional[session_fita.Cor] = None
     # "Voltar ao automático" pedido: só o Aplicar apaga a escolha gravada.
     fita_redefinir: bool = False
+    # O formulário como a tela o mostrou ao abrir: o que chega ao jogo com ela aberta (uma busca, a varredura) só perde para o que a
+    # pessoa mudou.
+    ao_abrir: Optional["Formulario"] = None
+
+    def mudou(self, *campos: str) -> bool:
+        return self.ao_abrir is None or any(getattr(self, campo) != getattr(self.ao_abrir, campo) for campo in campos)
 
     @classmethod
     def do_jogo(cls, jogo: Optional[Jogo]) -> "Formulario":
         if jogo is None:
             return cls()
-        return cls(
+        form = cls(
             nome=jogo.name,
             desenvolvedora=jogo.developer or "",
             publicadora=jogo.publisher or "",
@@ -110,13 +125,14 @@ class Formulario:
             rastrear_processo=jogo.track_process,
             executavel_do_processo=jogo.process_executable or exe_name_from_command(jogo.executable),
             notificar_atualizacoes=jogo.track_updates,
-            notificar_ao_abrir=jogo.track_updates,
             conquistas=jogo.conquistas,
             appid=str(jogo.steam_appid or ""),
             idioma_proprio=jogo.idioma_proprio,
             nome_proprio=jogo.nome_proprio,
             capa=jogo.get_cover_path(),
         )
+        form.ao_abrir = dataclasses.replace(form)
+        return form
 
 
 @dataclass
@@ -124,8 +140,6 @@ class Resultado:
     jogo: Optional[Jogo]
     fechar_sem_gravar: bool = False
     sair_dos_detalhes: bool = False
-    # A capa nova não foi gravada (arquivo preso): a provisória é a capa desta sessão e não pode ser apagada.
-    capa_presa: bool = False
 
 
 def exe_name_from_command(command: str) -> str:
@@ -141,9 +155,10 @@ def exe_name_from_command(command: str) -> str:
             for token in re.findall(r"\S+\.exe", command, re.IGNORECASE)
             if Path(token.strip('"')).name.casefold() not in ignored
         ]
-    if not candidates:
-        return ""
-    return Path(candidates[-1].strip('"')).name
+    nomes = [Path(candidate.strip('"')).name for candidate in candidates]
+    # O programa da loja segue aberto depois do jogo: não serve para contar o tempo.
+    nomes = [nome for nome in nomes if nome.casefold() not in CLIENTES_DE_LOJA]
+    return nomes[-1] if nomes else ""
 
 
 def empacotado(executavel: str) -> bool:
@@ -152,7 +167,7 @@ def empacotado(executavel: str) -> bool:
 
 def acompanha_sem_nome(executavel: str) -> bool:
     """O jogo já é acompanhado sem o nome do executável (pela identidade do pacote ou pela pasta de instalação)? Lê o disco."""
-    return empacotado(executavel) or bool(install_dir_from_command(executavel))
+    return empacotado(executavel) or bool(pasta_do_jogo(executavel))
 
 
 def appid_aceito(texto: str) -> bool:
@@ -170,9 +185,9 @@ def titulo_do_erro(adicionando: bool) -> str:
 
 def validar(form: Formulario, jogo: Optional[Jogo]) -> Optional[str]:
     """A primeira mensagem de erro, na ordem do Aplicar; None se o formulário vale."""
-    if form.nome == "":
+    if not form.nome.strip():
         return _("O título do jogo não pode ficar vazio.")
-    if form.executavel == "" and (jogo is None or not (jogo.removed or jogo.do_playstation)):
+    if not form.executavel.strip() and (jogo is None or not (jogo.removed or jogo.do_playstation)):
         return _("O executável não pode ficar vazio.")
     lancamento = form.lancamento.strip()
     if lancamento and not format_release_date(lancamento):
@@ -195,6 +210,19 @@ def descartar_provisoria(caminho: Path) -> None:
     # Abandona antes: uma provisória presa (antivírus) não pode deixar a geração das cópias dela na fila.
     copias_animadas.abandonar(caminho)
     _descartar(caminho)
+
+
+def conferir_logo(arquivo: Path) -> bool:
+    """O logo escolhido de um arquivo pode ser mostrado? Lê o arquivo inteiro: fora da thread principal."""
+    if arquivo.suffix.lower() not in game_logo.IMAGE_SUFFIXES:
+        return False
+    try:
+        if arquivo.stat().st_size > MAX_IMAGE_BYTES:
+            return False
+        return max(conferir(arquivo.read_bytes())) <= game_logo.MAX_SOURCE_DIMENSION
+    except (OSError, ImagemInvalida) as erro:
+        logging.warning("The chosen logo could not be read: %s", erro)
+        return False
 
 
 def preparar_capa(arquivo: Path) -> Optional[Path]:
@@ -293,32 +321,128 @@ def aplicar_fita(form: Formulario, jogo: Jogo) -> None:
         session_fita.salvar_brilho(jogo.game_id, jogo.name, na_tela.brilho)
 
 
-def _aplicar_logo(jogo: Jogo, escolha: Optional[Escolha]) -> None:
+def _aplicar_logo(game_id: str, nome: str, escolha: Escolha) -> None:
     """Grava a decisão do logo, presa ao nome final (o desta mesma gravação)."""
-    if escolha is None:
-        return
     if escolha.modo == "manual" and escolha.arquivo:
-        game_logo.save_manual_logo(jogo.game_id, jogo.name, escolha.arquivo)
+        if game_logo.save_manual_logo(game_id, nome, escolha.arquivo) is None:
+            raise OSError("o logo escolhido não foi guardado")
     elif escolha.modo == "title":
-        game_logo.use_title_instead(jogo.game_id, jogo.name)
+        game_logo.use_title_instead(game_id, nome)
     else:
-        game_logo.reset_logo(jogo.game_id)
-    if escolha.temporario and escolha.arquivo:
-        _descartar(escolha.arquivo)
+        game_logo.reset_logo(game_id)
 
 
-def _aplicar_papel_de_parede(jogo: Jogo, escolha: Optional[Escolha]) -> None:
+def _aplicar_papel_de_parede(game_id: str, nome: str, escolha: Escolha) -> None:
     """Como a do logo: a escolha automática é reaberta quando o jogo é renomeado."""
+    if escolha.modo == "manual" and escolha.arquivo:
+        if session_wallpaper.salvar_escolha(game_id, nome, escolha.arquivo, escolha.posicoes) is None:
+            raise OSError("o papel de parede escolhido não foi guardado")
+    elif escolha.modo == "none":
+        session_wallpaper.nao_trocar(game_id, nome)
+    else:
+        session_wallpaper.redefinir(game_id)
+
+
+def _avisar_que_nao_salvou(mensagem: str, nome: str) -> None:
+    if shared.aplicativo is not None:
+        shared.aplicativo.avisos.adicionar(mensagem.format(nome))
+
+
+def _aplicar_escolha(
+    gravar: Callable[[str, str, Escolha], None], game_id: str, nome: str, escolha: Optional[Escolha], mensagem: str
+) -> None:
+    """A imagem que não pôde ser trocada (arquivo preso, disco cheio) não interrompe o resto do Aplicar: a pessoa é avisada."""
     if escolha is None:
         return
-    if escolha.modo == "manual" and escolha.arquivo:
-        session_wallpaper.salvar_escolha(jogo.game_id, jogo.name, escolha.arquivo, escolha.posicoes)
-    elif escolha.modo == "none":
-        session_wallpaper.nao_trocar(jogo.game_id, jogo.name)
-    else:
-        session_wallpaper.redefinir(jogo.game_id)
+    try:
+        gravar(game_id, nome, escolha)
+    except OSError:
+        logging.warning("Could not apply the image choice for %s", game_id, exc_info=True)
+        na_thread_principal(_avisar_que_nao_salvou, mensagem, nome)
     if escolha.temporario and escolha.arquivo:
         _descartar(escolha.arquivo)
+
+
+# A última capa pedida de cada jogo que ainda não chegou ao disco, e se a que está lá foi escolhida à mão. Só na thread principal.
+_capas_a_gravar: dict[str, tuple[Formulario, bool]] = {}
+# O que as imagens gravadas deixam para a thread principal, na ordem. No fechamento o laço já não entrega nada: `encerrar` termina.
+_voltas: "SimpleQueue[Callable[[], None]]" = SimpleQueue()
+
+
+def _na_volta(funcao: Callable[..., None], *args: Any) -> None:
+    _voltas.put(partial(funcao, *args))
+    na_thread_principal(_proxima_volta)
+
+
+def _proxima_volta() -> None:
+    try:
+        volta = _voltas.get_nowait()
+    except Empty:
+        return  # `encerrar` já a fez
+    volta()
+
+
+def encerrar() -> None:
+    """O app está fechando: espera as imagens e termina cada Aplicar (a marca da capa que falhou, a ligação com o zerado)."""
+    esperar_gravacoes()
+    while not _voltas.empty():
+        _proxima_volta()
+
+
+def _gravar_imagens(form: Formulario, game_id: str, nome: str, ao_terminar: Callable[[], None]) -> None:
+    """A capa, o logo e o papel de parede do Aplicar: podem ter centenas de MB, e rodam na fila das gravações, que o fechamento
+    do app espera. Pelo id, e não pelo `Jogo`: um objeto do Qt não pode ter o último dono numa thread de trabalho.
+    """
+    try:
+        # Excluído enquanto esperava a vez: a imagem gravada depois ficaria sem dono.
+        existe = game_id in shared.store.games_by_id
+        if form.capa_mudou:
+            gravou = False
+            try:
+                if existe:
+                    save_cover(game_id, form.capa)
+                    gravou = True
+            except Exception as error:  # noqa: BLE001
+                # Uma capa animada antiga presa pelo Windows recusa o `replace` (WinError 5): o resto da edição é salvo; a provisória fica.
+                logging.warning("Could not save the cover: %s", error)
+            # Depois da recarga que o `save_cover` agenda (mesma fila): até lá a capa ainda é lida da provisória.
+            _na_volta(_capa_tentada, game_id, form, gravou)
+        if not existe:
+            for escolha in (form.logo, form.papel_de_parede):
+                if escolha is not None and escolha.temporario and escolha.arquivo:
+                    _descartar(escolha.arquivo)
+            return
+        _aplicar_escolha(_aplicar_logo, game_id, nome, form.logo, _("Não foi possível salvar o logo de {}."))
+        _aplicar_escolha(
+            _aplicar_papel_de_parede, game_id, nome, form.papel_de_parede, _("Não foi possível salvar o papel de parede de {}.")
+        )
+    except Exception:  # noqa: BLE001  # a fila guardaria a falha calada
+        logging.exception("Could not save the images of %s", game_id)
+    finally:
+        _na_volta(ao_terminar)
+
+
+def _capa_tentada(game_id: str, form: Formulario, gravou: bool) -> None:
+    ultima, manual_no_disco = _capas_a_gravar.pop(game_id)
+    if gravou:
+        manual_no_disco = form.capa is not None
+    jogo = shared.store.get(game_id)
+    if ultima is not form:
+        # A pessoa já aplicou outra, que está na fila: a marca e a capa da sessão são dela.
+        _capas_a_gravar[game_id] = (ultima, manual_no_disco)
+        if jogo is not None:
+            jogo.capa_da_sessao = ultima.capa  # o `save_cover` desta a limpou
+            jogo.update()
+    elif not gravou and jogo is not None and not jogo.excluido:
+        jogo.capa_da_sessao = form.capa
+        jogo.capa_manual = manual_no_disco
+        jogo.save()
+        _avisar_que_nao_salvou(_("Não foi possível salvar a capa de {}."), jogo.name)
+        return
+    elif jogo is not None:
+        jogo.capa_da_sessao = None
+    if form.capa is not None:
+        descartar_provisoria(form.capa)
 
 
 def _appid_era_a_fonte(jogo: Jogo) -> bool:
@@ -385,14 +509,22 @@ def aplicar(form: Formulario, jogo: Optional[Jogo], appid_inicial: str) -> Resul
             }
         )
 
-    jogo.name = form.nome
-    jogo.developer = form.desenvolvedora or None
-    jogo.publisher = form.publicadora or None
-    jogo.release_date = format_release_date(form.lancamento.strip())
-    jogo.genre = form.genero.strip() or None
-    jogo.controller_support = form.controle
-    jogo.definir_status(form.status)
-    jogo.rating = form.nota
+    if form.mudou("nome"):
+        jogo.name = form.nome.strip()
+    if form.mudou("desenvolvedora"):
+        jogo.developer = form.desenvolvedora or None
+    if form.mudou("publicadora"):
+        jogo.publisher = form.publicadora or None
+    if form.mudou("lancamento"):
+        jogo.release_date = format_release_date(form.lancamento.strip())
+    if form.mudou("genero"):
+        jogo.genre = form.genero.strip() or None
+    if form.mudou("controle"):
+        jogo.controller_support = form.controle
+    if form.mudou("status"):
+        jogo.definir_status(form.status)
+    if form.mudou("nota"):
+        jogo.rating = form.nota
     for chave in ("metacritic", "gamepad_recommended", "description", "steam_review", "steam_idioma"):
         if buscado.get(chave) is not None:
             setattr(jogo, chave, buscado[chave])
@@ -412,7 +544,9 @@ def aplicar(form: Formulario, jogo: Optional[Jogo], appid_inicial: str) -> Resul
             # O nome no Ludusavi veio do appID antigo: o próximo backup o procura de novo, e o aviso de local desconhecido pode reaparecer.
             jogo.ludusavi_nome = ""
             jogo.saves_local_desconhecido_avisado = False
-            jogo.idiomas_steam = buscado.get("idiomas_steam")  # os do AppID anterior não valem
+            jogo.idiomas_steam = None  # os do AppID anterior não valem
+        if appid_buscado == appid_final and buscado.get("idiomas_steam") is not None:
+            jogo.idiomas_steam = buscado["idiomas_steam"]
     # Depois do appID: o jogo escolhido à mão ganha do zeramento causado por ele.
     if form.ludusavi_escolhido is not None:
         jogo.ludusavi_nome = form.ludusavi_escolhido
@@ -420,84 +554,106 @@ def aplicar(form: Formulario, jogo: Optional[Jogo], appid_inicial: str) -> Resul
     if hltb := buscado.get("hltb"):
         # Só as chaves que a busca devolveu: um jogo só com a história principal mantém as outras duas estimativas.
         jogo.update_values(dict(hltb))
-    executavel_mudou = form.executavel != (jogo.executable or "")
-    jogo.executable = form.executavel
+    # No removido e no do PlayStation o campo fica escondido: o que chegar nele não foi escolha de ninguém.
+    executavel_mudou = (
+        form.mudou("executavel")
+        and form.executavel.strip() != (jogo.executable or "")
+        and not (jogo.removed or jogo.do_playstation)
+    )
     if executavel_mudou:
+        jogo.executable = form.executavel.strip()
         jogo.inis = None  # os da pasta antiga não valem: procurados de novo no fim
-    jogo.run_as_admin = form.admin
-    jogo.track_process = _rastrear(form)
-    jogo.process_executable = form.executavel_do_processo.strip()
+    if form.mudou("admin"):
+        jogo.run_as_admin = form.admin
+    if form.mudou("rastrear_processo", "executavel_do_processo", "executavel"):
+        jogo.track_process = _rastrear(form)
+        jogo.process_executable = form.executavel_do_processo.strip()
 
     # Desligar o aviso apaga o pendente (religado, começa limpo); acabar de ligar decide se o feed é lido agora.
-    notificar = form.notificar_atualizacoes if form.notificar_atualizacoes != form.notificar_ao_abrir else jogo.track_updates
+    notificar = form.notificar_atualizacoes if form.mudou("notificar_atualizacoes") else jogo.track_updates
     acabou_de_ligar = notificar and not jogo.track_updates
     if not notificar:
         jogo.update_available_ts = 0
         jogo.update_url = ""
     jogo.track_updates = notificar
     conquistas_antes = jogo.conquistas
-    jogo.conquistas = form.conquistas
+    if form.mudou("conquistas"):
+        jogo.conquistas = form.conquistas
     proprios_antes = (jogo.idioma_proprio, jogo.nome_proprio)
-    if form.idioma_proprio == "" or form.idioma_proprio in idiomas.IDIOMAS:
+    if form.mudou("idioma_proprio") and (form.idioma_proprio == "" or form.idioma_proprio in idiomas.IDIOMAS):
         jogo.idioma_proprio = form.idioma_proprio
     # Nome fora da regra não é gravado; o resto da edição segue.
-    if ini.nome_aceito(form.nome_proprio):
+    if form.mudou("nome_proprio") and ini.nome_aceito(form.nome_proprio):
         jogo.nome_proprio = form.nome_proprio.strip()
 
-    capa_presa = False
+    capa_manual_antes = jogo.capa_manual
     if form.capa_mudou:
-        # As cópias animadas que a tela segura abertas (grade e página de detalhes) travariam o `replace`.
-        copias_animadas.soltar(jogo.game_id)
-        try:
-            save_cover(jogo.game_id, form.capa)
-        except OSError as error:
-            # Uma capa animada antiga presa pelo Windows recusa o `replace` (WinError 5): o resto da edição é salvo; a provisória fica.
-            logging.warning("Could not save the cover: %s", error)
-            capa_presa = form.capa is not None
-            jogo.capa_da_sessao = form.capa
-        else:
-            # O `save_cover` também a limpa (na principal, para toda gravação); aqui já, para o `update` logo abaixo.
-            jogo.capa_da_sessao = None
-            if form.capa is not None:
-                # Depois da recarga que o `save_cover` agenda (mesma fila): até lá a capa ainda é lida da provisória.
-                na_thread_principal(descartar_provisoria, form.capa)
+        # Antes de a capa ir para o disco: uma busca automática que termine no meio já encontra a marca.
+        jogo.capa_manual = form.capa is not None
+        # A tela mostra a nova desde já, sem esperar o disco.
+        jogo.capa_da_sessao = form.capa
 
-    _aplicar_logo(jogo, form.logo)
-    _aplicar_papel_de_parede(jogo, form.papel_de_parede)
-    aplicar_fita(form, jogo)
-
+    # Antes das imagens: nada do que aconteça a elas desfaz o que foi digitado.
     shared.store.add_game(jogo, {}, run_pipeline=False)
     # À mão, durante uma importação: o "Desfazer" dela não pode levá-lo embora.
     shared.store.new_game_ids.discard(jogo.game_id)
     jogo.save()
-    jogo.update()
+
+    aplicar_fita(form, jogo)
 
     appid_mudou = str(jogo.steam_appid or "") != str(appid_anterior or "")
     if appid_anterior and appid_mudou and _appid_era_a_fonte(jogo):
         # O appID antigo estava errado: as conquistas guardadas eram de outro jogo.
         historico.apagar(jogo.game_id)
 
-    if jogo.steam_appid and str(jogo.steam_appid) != str(appid_anterior):
+    if acabou_de_ligar and shared.aplicativo is not None:
+        if (verificador := getattr(shared.aplicativo, "verificador_de_atualizacoes", None)) is not None:
+            verificador.check_async()
+
+    concluir = partial(
+        _concluir,
+        jogo.game_id,
+        appid_mudou=appid_mudou,
+        reler_conquistas=appid_mudou or executavel_mudou or not conquistas_antes,
+        reler_inis=proprios_antes != (jogo.idioma_proprio, jogo.nome_proprio),
+        capa_removida=form.capa_mudou and form.capa is None,
+    )
+
+    if form.capa_mudou or form.logo is not None or form.papel_de_parede is not None:
+        if form.capa_mudou:
+            # As cópias animadas que a tela segura abertas (grade e página de detalhes) travariam o `replace`.
+            copias_animadas.soltar(jogo.game_id)
+            _pendente, manual_no_disco = _capas_a_gravar.get(jogo.game_id, (None, capa_manual_antes))
+            _capas_a_gravar[jogo.game_id] = (form, manual_no_disco)
+        jogo.update()
+        rodar_na_gravacao(_gravar_imagens, form, jogo.game_id, jogo.name, concluir)
+    else:
+        concluir()
+
+    return Resultado(jogo, sair_dos_detalhes=era_zerado and jogo.removed and not jogo.zerado)
+
+
+def _concluir(game_id: str, appid_mudou: bool, reler_conquistas: bool, reler_inis: bool, capa_removida: bool) -> None:
+    """O fim do Aplicar, que depende de as imagens já estarem no lugar. Na thread principal."""
+    if (jogo := shared.store.get(game_id)) is None or jogo.excluido:
+        return  # excluído enquanto elas eram gravadas
+    jogo.update()
+
+    if jogo.steam_appid and appid_mudou:
         ligar_zerado(jogo)
 
     # O cartão de conquistas da página não segue o `update`: o interruptor e o histórico apagado pedem a refeita.
     if shared.conquistas is not None:
         shared.conquistas.mudou(jogo.game_id)
 
-    if jogo.conquistas and (appid_mudou or executavel_mudou or not conquistas_antes):
+    if jogo.conquistas and reler_conquistas:
         if (varredura := getattr(shared.aplicativo, "varredura_conquistas", None)) is not None:
             varredura.varrer_jogo(jogo)
 
-    if acabou_de_ligar and shared.aplicativo is not None:
-        if (verificador := getattr(shared.aplicativo, "verificador_de_atualizacoes", None)) is not None:
-            verificador.check_async()
-
-    if jogo.inis is None or proprios_antes != (jogo.idioma_proprio, jogo.nome_proprio):
+    if jogo.inis is None or reler_inis:
         _aplicar_inis_em_thread(jogo)
 
-    if form.capa is None and (sgdb := shared.store.managers.get(SgdbManager)) is not None:
+    if (capa_removida or jogo.get_cover_path() is None) and (sgdb := shared.store.managers.get(SgdbManager)) is not None:
         jogo.set_loading(1)
         sgdb.reset_cancellable()
         sgdb.process_game(jogo, {}, lambda manager: _capa_do_sgdb_chegou(jogo, manager))
-
-    return Resultado(jogo, sair_dos_detalhes=era_zerado and jogo.removed and not jogo.zerado, capa_presa=capa_presa)

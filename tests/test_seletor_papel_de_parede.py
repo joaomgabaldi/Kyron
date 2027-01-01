@@ -29,9 +29,11 @@ from tests.apoio_seletores import (  # noqa: F401  (as fixtures vêm junto)
     WallhavenFalso,
     lista_do_wallhaven,
     baixar,
+    avisos,
     chave,
     esperar as _esperar,
     temp,
+    urls,
     vazio_de as _vazio_de,
 )
 
@@ -275,19 +277,20 @@ def test_busca_vazia_e_sem_chave_do_wallhaven(app_qt, wallhaven, arte, temp, sch
     seletor.fechar()
 
 
-def test_imagem_ilegivel_mostra_o_erro(app_qt, wallhaven, baixar, temp):
+def test_imagem_ilegivel_avisa_e_mantem_a_grade(app_qt, wallhaven, baixar, temp, avisos):
     seletor, _ = criar()
     seletor.abrir("Jogo")
     assert _esperar(lambda: prontos(seletor, 3))
     baixar.conteudo = b"isto nao e uma imagem"
     seletor.escolher(0)
-    assert _esperar(lambda: seletor.erro)
-    assert seletor.tituloDoEstado == "Não foi possível abrir a imagem" and seletor.ajustando is False
+    assert _esperar(lambda: avisos)
+    assert avisos == ["Não foi possível abrir a imagem. Tente outra imagem."]
+    assert (seletor.ajustando, seletor.baixando, seletor.vazio, seletor.rowCount()) == (False, False, False, 3)
     seletor.fechar()
     assert _vazio_de(temp) == []
 
 
-def test_download_que_falha_mostra_o_erro(app_qt, wallhaven, baixar, temp):
+def test_download_que_falha_avisa_e_mantem_a_grade(app_qt, wallhaven, baixar, temp, avisos):
     import requests  # noqa: PLC0415
 
     seletor, _ = criar()
@@ -295,8 +298,9 @@ def test_download_que_falha_mostra_o_erro(app_qt, wallhaven, baixar, temp):
     assert _esperar(lambda: prontos(seletor, 3))
     baixar.falhar = requests.ConnectionError("fora")
     seletor.escolher(0)
-    assert _esperar(lambda: seletor.erro)
-    assert seletor.tituloDoEstado == "Não foi possível baixar a imagem"
+    assert _esperar(lambda: avisos)
+    assert avisos == ["Não foi possível baixar a imagem. Tente novamente."]
+    assert seletor.vazio is False and seletor.rowCount() == 3
     seletor.fechar()
 
 
@@ -431,13 +435,38 @@ def test_arquivo_do_disco_com_excecao_inesperada_mostra_o_erro(app_qt, tmp_path,
     assert _vazio_de(temp) == []
 
 
-def test_arquivo_grande_do_disco_nao_tem_limite(app_qt, tmp_path, temp, monkeypatch):
+@pytest.mark.parametrize("nome", ["parede.png", "parede.imagem"])  # o que vale é o conteúdo
+def test_arquivo_grande_do_disco_nao_tem_limite(app_qt, tmp_path, temp, monkeypatch, nome):
     monkeypatch.setattr(seletores, "MAX_WALLPAPER_BYTES", 10, raising=False)
     seletor, _ = criar()
-    arquivo = tmp_path / "parede.png"
+    arquivo = tmp_path / nome
     arquivo.write_bytes(arte_bytes())
     seletor.abrirArquivo(QUrl.fromLocalFile(str(arquivo)))
     assert _esperar(lambda: seletor.ajustando)
+    seletor.fechar()
+
+
+@pytest.mark.parametrize("nome", ["clipe.mp4", "falsa.png"])
+def test_arquivo_que_nao_e_imagem_nem_e_copiado(app_qt, tmp_path, temp, monkeypatch, nome):
+    copias = []
+    monkeypatch.setattr(seletores.shutil, "copyfile", lambda *a: copias.append(a))
+    arquivo = tmp_path / nome
+    arquivo.write_bytes(b"\0" * 1000)
+    seletor, _ = criar()
+    seletor.abrirArquivo(QUrl.fromLocalFile(str(arquivo)))
+    assert _esperar(lambda: seletor.erro)
+    assert seletor.tituloDoEstado == "Não foi possível abrir a imagem" and copias == []
+    seletor.fechar()
+
+
+@pytest.mark.parametrize(("do_monitor", "escala"), [(1.0, 1), (1.25, 2), (1.5, 2), (2.0, 2)])
+def test_miniaturas_nao_sao_ampliadas_em_escala_quebrada(app_qt, wallhaven, arte, temp, monkeypatch, do_monitor, escala):
+    monkeypatch.setattr(seletores.QGuiApplication, "primaryScreen", lambda: SimpleNamespace(devicePixelRatio=lambda: do_monitor))
+    seletor, _ = criar()
+    seletor.abrir("Jogo")
+    assert _esperar(lambda: prontos(seletor, 3))
+    with Image.open(QUrl(urls(seletor)[0]).toLocalFile()) as miniatura:
+        assert miniatura.size == (seletor.larguraDaCelula * escala, seletor.alturaDaCelula * escala)
     seletor.fechar()
 
 

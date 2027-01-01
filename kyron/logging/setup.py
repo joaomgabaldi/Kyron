@@ -17,6 +17,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import copy
 import faulthandler
 import logging
 import logging.config as logging_dot_config
@@ -136,13 +137,35 @@ def setup_logging() -> None:
             "handlers": ["app_console_handler", "file_handler"],
         },
     }
-    logging_dot_config.dictConfig(config)
+    _aplicar(config)
     _ligar_rastreio()
     registrar_excecoes_nao_tratadas()
     registrar_avisos_do_qt()
     for handler in logging.getLogger().handlers:
         if isinstance(handler, SessionFileHandler):
             registrar_quedas_nativas(handler.log_file)
+
+
+def _aplicar(config: dict) -> None:
+    """Entrega ``config`` ao `dictConfig`. Se o arquivo do log não abrir, tudo o mais fica igual (níveis, formato, limite) num arquivo
+    só desta sessão; se nem esse abrir, só no console.
+    """
+    try:
+        logging_dot_config.dictConfig(copy.deepcopy(config))
+        return
+    except ValueError as erro:
+        # O dictConfig embrulha a falha de um handler em ValueError (log preso por outro processo, rotação impossível).
+        falha = erro
+    reserva = copy.deepcopy(config)
+    reserva["handlers"]["file_handler"].update(filename=shared.log_dir / f"cartridges-{os.getpid()}.log", backup_count=0)
+    try:
+        logging_dot_config.dictConfig(copy.deepcopy(reserva))
+    except ValueError:
+        del reserva["handlers"]["file_handler"]
+        for logger in (reserva["root"], *reserva["loggers"].values()):
+            logger["handlers"].remove("file_handler")
+        logging_dot_config.dictConfig(reserva)
+    logging.error("Não foi possível configurar o log em arquivo", exc_info=falha)
 
 
 def _ligar_rastreio() -> None:

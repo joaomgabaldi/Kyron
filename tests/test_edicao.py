@@ -6,6 +6,7 @@
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,8 @@ import pytest
 from PIL import Image
 
 from kyron import shared
-from tests.apoio_edicao import girar, jogo, stub_sgdb
+from kyron.store.managers import async_manager
+from tests.apoio_edicao import aplicar, girar, jogo, stub_sgdb
 
 
 @pytest.fixture
@@ -59,7 +61,7 @@ def _aplicar(edicao, game, **mudancas):
     for nome, valor in mudancas.items():
         setattr(form, nome, valor)
     assert edicao.validar(form, game) is None
-    return edicao.aplicar(form, game, appid_inicial)
+    return aplicar(form, game, appid_inicial)
 
 
 def _buscar(form, appid, **dados):
@@ -133,7 +135,7 @@ def test_jogo_novo_so_nasce_depois_de_validar(edicao, store, sgdb, data, rastrea
 
     assert edicao.validar(form, None) == aviso
     with pytest.raises(ValueError, match=aviso):
-        edicao.aplicar(form, None, "")
+        aplicar(form, None, "")
     assert list(store) == []
     assert store.proximo_id_importado() == "imported_1"
 
@@ -147,7 +149,7 @@ def test_adicionar_cria_imported_com_proximo_id(edicao, store, sgdb):
     form.nome, form.executavel = "Jogo novo", "cmd /c exit"
     antes = int(time.time())
 
-    resultado = edicao.aplicar(form, None, "")
+    resultado = aplicar(form, None, "")
 
     novo = resultado.jogo
     assert (novo.game_id, novo.source, novo.base_source) == ("imported_2", "imported", "imported")
@@ -170,7 +172,7 @@ def test_zerado_que_saiu_da_store_nao_volta(edicao, store, sgdb, app_dirs):
     salvou = []
     zerado.salvar.connect(lambda: salvou.append(1))
 
-    resultado = edicao.aplicar(form, zerado, "")
+    resultado = aplicar(form, zerado, "")
 
     assert resultado.fechar_sem_gravar is True
     assert salvou == []
@@ -198,19 +200,19 @@ def test_appid_digitado_manda_sobre_o_buscado(edicao, store, sgdb):
     form = edicao.Formulario.do_jogo(game)
     _buscar(form, "620")
     form.appid = "10"  # de volta ao antigo depois da busca
-    edicao.aplicar(form, game, "10")
+    aplicar(form, game, "10")
     assert game.steam_appid == "10"
     assert game.steam_checked == 0
 
     form = edicao.Formulario.do_jogo(game)
     _buscar(form, "620")
     form.appid = ""  # apagado depois da busca
-    edicao.aplicar(form, game, "10")
+    aplicar(form, game, "10")
     assert game.steam_appid is None
 
     form = edicao.Formulario.do_jogo(game)
     _buscar(form, "620")  # sem mexer no campo: vale o da busca, carimbado
-    edicao.aplicar(form, game, "")
+    aplicar(form, game, "")
     assert game.steam_appid == "620"
     assert game.steam_checked == STEAM_METADATA_VERSION
 
@@ -238,7 +240,7 @@ def test_mudar_appid_zera_ludusavi_e_aviso(edicao, store, sgdb):
     form = edicao.Formulario.do_jogo(mesmo)
     _buscar(form, "10")  # a busca devolveu o mesmo appID: nada a zerar
     form.executavel = "y.exe"
-    edicao.aplicar(form, mesmo, "10")
+    aplicar(form, mesmo, "10")
     assert (mesmo.ludusavi_nome, mesmo.saves_local_desconhecido_avisado) == ("Jogo", True)
 
 
@@ -271,7 +273,7 @@ def test_hltb_parcial_preserva_as_outras_chaves(edicao, store, sgdb):
     game = jogo(store, 50, hltb_id=1, hltb_main=100, hltb_main_extra=200, hltb_completionist=300)
     form = edicao.Formulario.do_jogo(game)
     form.buscado = {"hltb": {"hltb_id": 2, "hltb_main": 150}}
-    edicao.aplicar(form, game, "")
+    aplicar(form, game, "")
     assert (game.hltb_id, game.hltb_main, game.hltb_main_extra, game.hltb_completionist) == (2, 150, 200, 300)
 
 
@@ -282,7 +284,7 @@ def test_buscados_so_entram_quando_chegaram(edicao, store, sgdb):
 
     form = edicao.Formulario.do_jogo(game)
     form.buscado = {"gamepad_recommended": False, "metacritic": 70}
-    edicao.aplicar(form, game, "")
+    aplicar(form, game, "")
     assert game.gamepad_recommended is False  # False é resposta, não ausência
     assert (game.metacritic, game.description) == (70, "d")
 
@@ -328,6 +330,7 @@ NOT_GAME_METADATA = {
     "idioma_proprio", "idiomas_steam", "inis", "appid_manual", "nome_proprio", "aviso_dos_inis_ligado",
     "last_played", "name", "playtime", "removed", "shortcut_mtime", "shortcut_path", "source", "track_process",
     "update_dismissed_ts", "version", "marcas", "antes_da_mescla",
+    "ausente", "removido_em", "zerado_removido", "excluido", "incorporado", "capa_manual", "preterido",
 }  # fmt: skip
 
 
@@ -385,6 +388,7 @@ def test_nome_do_processo_vem_do_comando(edicao, store):
     assert edicao.Formulario.do_jogo(game).executavel_do_processo == "hollow_knight.exe"
     assert edicao.exe_name_from_command("steam://rungameid/620") == ""
     assert edicao.exe_name_from_command('explorer.exe "C:\\a\\b.exe"') == "b.exe"
+    assert edicao.exe_name_from_command('"C:\\GOG Galaxy\\GalaxyClient.exe" /command=runGame') == ""
 
 
 # endregion
@@ -436,7 +440,7 @@ def test_rastrear_sem_nome_e_forcado_desligado(edicao, store, sgdb, tmp_path):
         form.nome, form.executavel = "Jogo com pasta", comando
         form.rastrear_processo, form.executavel_do_processo = True, ""
         assert edicao.validar(form, None) is None
-        novo = edicao.aplicar(form, None, "").jogo
+        novo = aplicar(form, None, "").jogo
         assert novo.track_process is False
 
     assert not edicao.acompanha_sem_nome("steam://rungameid/620")
@@ -541,7 +545,10 @@ def test_capa_aplicada_e_lida_ate_a_recarga(edicao, store, sgdb, app_dirs, tmp_p
     provisoria = tmp_path / "escolhida.tiff"
     Image.new("RGB", (60, 90), "red").save(provisoria)
 
-    _aplicar(edicao, game, capa=provisoria, capa_mudou=True)
+    form = edicao.Formulario.do_jogo(game)
+    form.capa, form.capa_mudou = provisoria, True
+    edicao.aplicar(form, game, "")
+    async_manager.esperar_gravacoes()
     assert provisoria.exists()
     assert (app_dirs.covers / f"{game.game_id}.tiff").is_file()
 
@@ -643,6 +650,225 @@ def test_edicao_sem_gi():
 # region Capa preparada e capa presa
 
 
+def test_a_copia_das_imagens_sai_da_thread_principal(edicao, store, sgdb, tmp_path, monkeypatch):
+    onde = []
+    for alvo, nome in ((edicao, "save_cover"), (edicao.game_logo, "save_manual_logo"), (edicao.session_wallpaper, "salvar_escolha")):
+        monkeypatch.setattr(alvo, nome, lambda *_a: onde.append(threading.current_thread()) or True)
+    arquivo = tmp_path / "a.png"
+    Image.new("RGB", (60, 90)).save(arquivo)
+    escolha = edicao.Escolha("manual", arquivo)
+    _aplicar(edicao, jogo(store, 140), capa=arquivo, capa_mudou=True, logo=escolha, papel_de_parede=escolha)
+    assert len(onde) == 3 and threading.main_thread() not in onde
+
+
+def _aplicar_duas_capas(edicao, game, tmp_path, monkeypatch, falham):
+    """A segunda é aplicada com a primeira ainda na fila; ``falham`` são as que não chegam ao disco."""
+    real = edicao.save_cover
+    capas = [tmp_path / "primeira.tiff", tmp_path / "segunda.tiff"]
+
+    def gravar(game_id, capa):
+        if capa in [capas[i] for i in falham]:
+            raise PermissionError(5, "preso")
+        real(game_id, capa)
+
+    monkeypatch.setattr(edicao, "save_cover", gravar)
+    vez = threading.Event()
+    async_manager.rodar_na_gravacao(vez.wait, 5)
+    for capa, cor in zip(capas, ("red", "blue"), strict=True):
+        Image.new("RGB", (60, 90), cor).save(capa)
+        form = edicao.Formulario.do_jogo(game)
+        form.capa, form.capa_mudou = capa, True
+        edicao.aplicar(form, game, "")
+    vez.set()
+    async_manager.esperar_gravacoes()
+    girar()
+    return capas
+
+
+def test_capa_que_falha_nao_desfaz_a_aplicada_depois(edicao, store, sgdb, aplicativo, app_dirs, tmp_path, monkeypatch):
+    game = jogo(store, 144)
+    primeira, segunda = _aplicar_duas_capas(edicao, game, tmp_path, monkeypatch, falham=[0])
+    assert game.capa_manual is True and game.capa_da_sessao is None
+    with Image.open(app_dirs.covers / f"{game.game_id}.tiff") as capa:
+        assert capa.convert("RGB").getpixel((5, 5)) == (0, 0, 255)
+    assert not primeira.exists() and not segunda.exists()
+    assert _textos(aplicativo) == [""], "a que falhou já não era a capa pedida"
+
+
+@pytest.mark.parametrize(("falham", "manual"), [([0, 1], False), ([1], True)])
+def test_segunda_capa_que_falha_volta_a_marca_da_que_esta_no_disco(
+    edicao, store, sgdb, aplicativo, tmp_path, monkeypatch, falham, manual
+):
+    game = jogo(store, 145)
+    primeira, segunda = _aplicar_duas_capas(edicao, game, tmp_path, monkeypatch, falham)
+    assert game.capa_manual is manual and game.get_cover_path() == segunda
+    assert segunda.exists() and not primeira.exists()
+    assert _textos(aplicativo) == ["Não foi possível salvar a capa de Jogo 145."]
+
+
+def test_fechar_o_app_espera_as_imagens(edicao, store, sgdb, app_dirs, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    monkeypatch.setattr(async_manager, "_rede", async_manager._PoolDaemon(1, "rede"))  # noqa: SLF001
+    monkeypatch.setattr(async_manager, "_gravacao", ThreadPoolExecutor(max_workers=1))
+    game = jogo(store, 146)
+    arquivos = [tmp_path / nome for nome in ("capa.tiff", "logo.png", "papel.png")]
+    for arquivo in arquivos:
+        Image.new("RGB", (60, 90)).save(arquivo)
+    form = edicao.Formulario.do_jogo(game)
+    form.capa, form.capa_mudou = arquivos[0], True
+    form.logo, form.papel_de_parede = edicao.Escolha("manual", arquivos[1]), edicao.Escolha("manual", arquivos[2])
+    async_manager.rodar_na_gravacao(time.sleep, 0.3)
+    edicao.aplicar(form, game, "")
+    async_manager.encerrar()
+    assert (app_dirs.covers / f"{game.game_id}.tiff").is_file()
+    assert (app_dirs.logos / f"{game.game_id}.png").is_file() and (app_dirs.wallpapers / f"{game.game_id}.png").is_file()
+
+
+def test_jogo_excluido_antes_da_vez_nao_ganha_imagem_sem_dono(edicao, store, sgdb, app_dirs, tmp_path):
+    game = jogo(store, 141)
+    capa = tmp_path / "c.tiff"
+    Image.new("RGB", (60, 90)).save(capa)
+    form = edicao.Formulario.do_jogo(game)
+    form.capa, form.capa_mudou = capa, True
+    vez = threading.Event()
+    async_manager.rodar_na_gravacao(vez.wait, 5)
+    edicao.aplicar(form, game, "")
+    del store.games_by_id[game.game_id]
+    vez.set()
+    async_manager.esperar_gravacoes()
+    girar()
+    assert list(app_dirs.covers.iterdir()) == [] and not capa.exists()
+
+
+def _aplicar_capa(edicao, game, capa, **mudancas):
+    """Aplica sem esperar a gravação."""
+    Image.new("RGB", (60, 90)).save(capa)
+    form = edicao.Formulario.do_jogo(game)
+    form.capa, form.capa_mudou = capa, True
+    for campo, valor in mudancas.items():
+        setattr(form, campo, valor)
+    edicao.aplicar(form, game, form.ao_abrir.appid)
+
+
+def test_a_capa_nova_e_o_nome_aparecem_antes_de_gravados(edicao, store, sgdb, app_dirs, tmp_path):
+    game = jogo(store, 147)
+    (app_dirs.covers / f"{game.game_id}.tiff").write_bytes(b"a de antes")
+    vistos = []
+    game.atualizado.connect(lambda: vistos.append((game.name, game.get_cover_path())))
+    vez, outra_vez = threading.Event(), threading.Event()
+    async_manager.rodar_na_gravacao(vez.wait, 5)
+    _aplicar_capa(edicao, game, tmp_path / "a.tiff", nome="Novo")
+    assert vistos[-1] == ("Novo", tmp_path / "a.tiff")
+    # Outra logo depois: a primeira, ao chegar ao disco, não volta à tela.
+    async_manager.rodar_na_gravacao(outra_vez.wait, 5)
+    _aplicar_capa(edicao, game, tmp_path / "b.tiff")
+    vez.set()
+    girar(0.3)
+    assert not (tmp_path / "a.tiff").exists() and vistos[-1][1] == game.get_cover_path() == tmp_path / "b.tiff"
+    outra_vez.set()
+    async_manager.esperar_gravacoes()
+    girar()
+    assert vistos[-1][1] == game.get_cover_path() == app_dirs.covers / f"{game.game_id}.tiff"
+    assert not (tmp_path / "b.tiff").exists() and game.capa_da_sessao is None
+
+
+def test_fechar_o_app_termina_o_aplicar(edicao, store, sgdb, tmp_path, monkeypatch):
+    def recusa(*_args):
+        raise PermissionError(5, "preso")
+
+    ligados, salvos = [], []
+    monkeypatch.setattr(edicao, "save_cover", recusa)
+    monkeypatch.setattr(edicao, "ligar_zerado", ligados.append)
+    game = jogo(store, 148)
+    game.salvar.connect(lambda: salvos.append(game.capa_manual))
+    _aplicar_capa(edicao, game, tmp_path / "a.tiff", appid="620")
+    edicao.encerrar()  # o laço de eventos já parou: nada mais é entregue
+    assert salvos == [True, False], "a marca da capa que não chegou ao disco"
+    assert ligados == [game]
+    girar()
+    assert ligados == [game], "uma vez só"
+
+
+def test_excluido_do_playstation_antes_da_vez_nao_ganha_capa_nem_aviso(edicao, store, sgdb, aplicativo, tmp_path):
+    game = jogo(store, 149)
+    vez = threading.Event()
+    async_manager.rodar_na_gravacao(vez.wait, 5)
+    papel = tmp_path / "papel.png"
+    papel.write_bytes(b"x")
+    _aplicar_capa(edicao, game, tmp_path / "a.tiff", papel_de_parede=edicao.Escolha("manual", papel, temporario=True))
+    del store.games_by_id[game.game_id]
+    vez.set()
+    async_manager.esperar_gravacoes()
+    game.removed = game.excluido = True  # o registro vazio fica
+    store.games_by_id[game.game_id] = game
+    girar()
+    assert _textos(aplicativo) == [""] and sgdb.pedidos == [] and game.capa_da_sessao is None
+    assert not (tmp_path / "a.tiff").exists() and not papel.exists()
+
+
+def test_juntar_jogos_espera_o_logo_recem_aplicado(edicao, store, sgdb, tmp_path):
+    from kyron.utils.ligacao_zerado import mover_escolhas  # noqa: PLC0415
+
+    sai, fica = jogo(store, 150), jogo(store, 151)
+    logo = tmp_path / "logo.png"
+    Image.new("RGB", (60, 20)).save(logo)
+    form = edicao.Formulario.do_jogo(sai)
+    form.logo = edicao.Escolha("manual", logo)
+    async_manager.rodar_na_gravacao(time.sleep, 0.3)
+    edicao.aplicar(form, sai, "")
+    mover_escolhas(sai, fica)
+    assert edicao.game_logo.logo_choice(fica) == "manual"
+
+
+def test_sufixos_de_imagem_sao_de_imagens(edicao):
+    sufixos = edicao.SUFIXOS_DE_IMAGEM
+    assert {".png", ".apng", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif", ".tiff", ".wmf", ".emf"} <= set(sufixos)
+    assert not {".svg", ".pdf", ".palm", ".eps", ".mpg", ".mpeg", ".mp4", ".h5"} & set(sufixos)
+
+
+@pytest.mark.parametrize(
+    ("nome", "tamanho", "serve"), [("a.png", (600, 200), True), ("a.png", (4097, 10), False), ("a.bmp", (600, 200), False)]
+)
+def test_conferir_logo(edicao, tmp_path, nome, tamanho, serve):
+    arquivo = tmp_path / nome
+    Image.new("RGB", tamanho).save(arquivo)
+    assert edicao.conferir_logo(arquivo) is serve
+
+
+def test_logo_cortado_ou_ausente_nao_serve(edicao, tmp_path):
+    arquivo = tmp_path / "a.png"
+    Image.effect_noise((200, 100), 50).save(arquivo)
+    arquivo.write_bytes(arquivo.read_bytes()[:2000])
+    assert edicao.conferir_logo(arquivo) is False
+    assert edicao.conferir_logo(tmp_path / "nao_existe.png") is False
+
+
+@pytest.mark.parametrize("nome", ["   ", "\t"])
+def test_titulo_ou_executavel_so_de_espacos_e_recusado(edicao, nome):
+    assert edicao.validar(edicao.Formulario(nome=nome, executavel="x.exe"), None) == "O título do jogo não pode ficar vazio."
+    assert edicao.validar(edicao.Formulario(nome="A", executavel=nome), None) == "O executável não pode ficar vazio."
+
+
+def test_espacos_nas_pontas_nao_sao_gravados(edicao, store, sgdb):
+    game = jogo(store, 142)
+    _aplicar(edicao, game, nome="  Portal ", executavel=" y.exe ")
+    assert (game.name, game.executable) == ("Portal", "y.exe")
+
+
+def test_idiomas_da_busca_so_valem_para_o_appid_dela(edicao, store, sgdb):
+    game = jogo(store, 143, steam_appid="620")
+    form = edicao.Formulario.do_jogo(game)
+    _buscar(form, "620", idiomas_steam=["french"])
+    aplicar(form, game, "620")
+    assert game.idiomas_steam == ["french"], "o mesmo appID também recebe os idiomas"
+    form = edicao.Formulario.do_jogo(game)
+    _buscar(form, "10", idiomas_steam=["german"])
+    form.appid = "400"  # corrigido à mão depois da busca
+    aplicar(form, game, "620")
+    assert game.steam_appid == "400" and game.idiomas_steam is None
+
+
 def test_preparar_capa_de_imagem_parada_deixa_so_um_tiff(edicao, tmp_path, monkeypatch):
     temp = tmp_path / "temp"
     temp.mkdir()
@@ -684,15 +910,15 @@ def test_capa_presa_fica_como_a_da_sessao_e_um_aplicar_bom_a_solta(edicao, store
         raise PermissionError(5, "Acesso negado")
 
     monkeypatch.setattr(edicao, "save_cover", recusa)
-    resultado = _aplicar(edicao, game, capa=provisoria, capa_mudou=True)
+    _aplicar(edicao, game, capa=provisoria, capa_mudou=True)
     girar()
-    assert resultado.capa_presa is True
+
     assert game.get_cover_path() == provisoria and provisoria.exists()
 
     monkeypatch.setattr(edicao, "save_cover", real)
     outra = tmp_path / "o.tiff"
     Image.new("RGB", (60, 90), "blue").save(outra)
-    assert _aplicar(edicao, game, capa=outra, capa_mudou=True).capa_presa is False
+    _aplicar(edicao, game, capa=outra, capa_mudou=True)
     girar()
     assert game.get_cover_path() == app_dirs.covers / f"{game.game_id}.tiff"
 
@@ -717,7 +943,7 @@ def test_jogo_adicionado_a_mao_durante_a_importacao_nao_entra_no_desfazer(edicao
     form = edicao.Formulario.do_jogo(None)
     form.nome, form.executavel = "Jogo novo", "cmd /c exit"
 
-    novo = edicao.aplicar(form, None, "").jogo
+    novo = aplicar(form, None, "").jogo
 
     assert novo.game_id not in store.new_game_ids
     importer.imported_game_ids = store.new_game_ids  # o que o fim da importação guarda para o "Desfazer"
@@ -746,7 +972,7 @@ def test_mudar_appid_descarta_idiomas_do_anterior(edicao, store, sgdb):
     assert game.idiomas_steam is None
     form = edicao.Formulario.do_jogo(game)
     _buscar(form, "10", idiomas_steam=["french"])
-    edicao.aplicar(form, game, "400")
+    aplicar(form, game, "400")
     assert game.idiomas_steam == ["french"]
 
 
@@ -788,9 +1014,127 @@ def test_a_busca_dos_ini_liga_o_aviso_com_a_edicao_aberta_e_o_aplicar_nao_deslig
     game = jogo(store, 61)
     form = edicao.Formulario.do_jogo(game)
     game.track_updates = True  # a busca terminou depois de o diálogo abrir
-    edicao.aplicar(form, game, "")
+    aplicar(form, game, "")
     assert game.track_updates is True
     form = edicao.Formulario.do_jogo(game)
     form.notificar_atualizacoes = False  # o usuário mexeu: vale a escolha dele
-    edicao.aplicar(form, game, "")
+    aplicar(form, game, "")
     assert game.track_updates is False
+# region O que chega com a janela aberta
+
+
+def _aplicar_depois_de(edicao, game, chegou, **mudancas):
+    form = edicao.Formulario.do_jogo(game)
+    chegou(game)
+    for nome, valor in mudancas.items():
+        setattr(form, nome, valor)
+    return aplicar(form, game, form.appid)
+
+
+def test_metadados_que_chegam_com_a_janela_aberta_ficam(edicao, store, sgdb):
+    chegada = {
+        "developer": "Valve", "publisher": "Valve", "genre": "RPG", "release_date": "2004-11-16", "controller_support": "full",
+        "playtime": 90, "status": "playing", "notes": "n", "conquistas": False, "run_as_admin": True, "track_process": True,
+        "process_executable": "hl2.exe", "idioma_proprio": "french", "nome_proprio": "Ana",
+    }  # fmt: skip
+    game = jogo(store, 120)
+    _aplicar_depois_de(edicao, game, lambda g: g.update_values(chegada), nota=5)
+    assert {campo: getattr(game, campo) for campo in chegada} == chegada
+    assert game.rating == 5
+
+
+def test_comando_atualizado_pela_varredura_fica(edicao, store, sgdb):
+    game = jogo(store, 121, executable='"C:\\velho\\a.exe"')
+    _aplicar_depois_de(edicao, game, lambda g: setattr(g, "executable", '"D:\\novo\\a.exe"'), nota=3)
+    assert game.executable == '"D:\\novo\\a.exe"'
+
+
+def test_o_que_a_pessoa_mudou_ganha_do_que_chegou(edicao, store, sgdb):
+    game = jogo(store, 122)
+    _aplicar_depois_de(edicao, game, lambda g: g.update_values({"developer": "Valve", "genre": "RPG"}), genero="Ação")
+    assert (game.developer, game.genre) == ("Valve", "Ação")
+
+
+def test_capa_que_chegou_com_a_janela_aberta_nao_e_buscada_de_novo(edicao, store, sgdb, app_dirs):
+    game = jogo(store, 123)
+    _aplicar_depois_de(
+        edicao, game, lambda g: Image.new("RGB", (60, 90)).save(app_dirs.covers / f"{g.game_id}.tiff"), nota=3
+    )
+    assert sgdb.pedidos == []
+
+
+def test_ligar_o_rastreio_grava_o_processo_mostrado(edicao, store, sgdb):
+    game = jogo(store, 124, executable='start "" "C:\\nao_existe\\hk.exe"')
+    form = edicao.Formulario.do_jogo(game)
+    if not edicao.acompanha_sem_nome(game.executable):
+        form.rastrear_processo = True
+        aplicar(form, game, "")
+        assert (game.track_process, game.process_executable) == (True, "hk.exe")
+
+
+@pytest.mark.parametrize(
+    "campos", [{"source": "playstation", "game_id": "playstation_A", "plataforma": "ps5"}, {"removed": True, "status": "beaten"}]
+)
+def test_executavel_escondido_nao_e_gravado(edicao, store, sgdb, campos):
+    game = jogo(store, 125, executable="", **campos)
+    _aplicar(edicao, game, executavel="abc", nota=2)
+    assert (game.executable, game.rating) == ("", 2)
+
+
+# endregion
+# region Imagem presa
+
+
+@pytest.fixture
+def imagens_presas(monkeypatch):
+    """Nada entra nas pastas de logos e de papéis de parede: nem a imagem, nem a escolha."""
+    real = Path.replace
+
+    def preso(self, alvo):
+        if self.parent in (shared.logos_dir, shared.wallpapers_dir):
+            raise PermissionError(13, "preso")
+        return real(self, alvo)
+
+    monkeypatch.setattr(Path, "replace", preso)
+    monkeypatch.setattr("kyron.utils.gravar_atomico._PAUSA", 0)
+
+
+def _textos(aplicativo):
+    fila = aplicativo.avisos
+    return [fila.texto, *(aviso.texto for aviso in fila._fila)]  # noqa: SLF001
+
+
+def test_logo_e_papel_presos_nao_param_o_aplicar(edicao, store, sgdb, aplicativo, app_dirs, imagens_presas):
+    game = jogo(store, 130)
+    (app_dirs.logos / f"{game.game_id}.png").write_bytes(b"x")
+    (app_dirs.wallpapers / f"{game.game_id}.jpg").write_bytes(b"x")
+    salvos, atualizados = [], []
+    game.salvar.connect(lambda: salvos.append(game.name))
+    game.atualizado.connect(lambda: atualizados.append(1))
+    _aplicar(edicao, game, nome="Nome novo", logo=edicao.Escolha("title"), papel_de_parede=edicao.Escolha("none"))
+    assert salvos and salvos[0] == "Nome novo" and atualizados
+    assert _textos(aplicativo) == [
+        "Não foi possível salvar o logo de Nome novo.", "Não foi possível salvar o papel de parede de Nome novo."
+    ]
+
+
+def test_jogo_novo_nasce_mesmo_com_as_imagens_recusadas(edicao, store, sgdb, aplicativo, tmp_path, monkeypatch):
+    def recusa(*_argumentos):
+        raise PermissionError(5, "preso")
+
+    monkeypatch.setattr(edicao, "save_cover", recusa)
+    capa = tmp_path / "c.tiff"
+    Image.new("RGB", (60, 90)).save(capa)
+    form = edicao.Formulario.do_jogo(None)
+    form.nome, form.executavel, form.capa, form.capa_mudou = "Novo", "x.exe", capa, True
+    form.logo = edicao.Escolha("manual", tmp_path / "sumiu.png")
+    form.papel_de_parede = edicao.Escolha("manual", tmp_path / "sumiu.jpg")
+    novo = aplicar(form, None, "").jogo
+    assert store.get(novo.game_id) is novo
+    assert _textos(aplicativo) == [
+        "Não foi possível salvar a capa de Novo.", "Não foi possível salvar o logo de Novo.",
+        "Não foi possível salvar o papel de parede de Novo.",
+    ]
+
+
+# endregion

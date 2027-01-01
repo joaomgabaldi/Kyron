@@ -12,7 +12,6 @@ a tela está aberta. Só na thread principal.
 import logging
 import math
 import threading
-import unicodedata
 import weakref
 from collections.abc import Callable
 from pathlib import Path
@@ -29,8 +28,11 @@ from kyron.errors.friendly_error import FriendlyError
 from kyron.fita_wizard import FitaWizard
 from kyron.modelos.backup_da_biblioteca import BackupDasPreferencias
 from kyron.modelos.contas import ContasDasLojas
-from kyron.store.managers.sgdb_manager import SgdbManager
+from kyron.modelos import tarefas
+from kyron.store.managers.sgdb_manager import RESPOSTAS, SgdbManager
 from kyron.utils import janela_por_cima, open_uri, session_fita, window_geometry
+from kyron.utils.steamgriddb import chave_aceita, pode_trocar_a_capa
+from kyron.utils.texto import sem_acento_nem_caixa
 from kyron.utils.thread_principal import na_thread_principal
 
 CHAVES_GRAVAVEIS = frozenset(
@@ -216,25 +218,55 @@ class AtualizacoesDaBiblioteca(QObject):
 
     @Slot()
     def atualizarCapas(self) -> None:  # noqa: N802
-        if self._baixando:
+        """Busca as capas que podem ser postas ou trocadas; se a busca for trocar as que já existem, pergunta antes."""
+        if self._baixando or not any(not jogo.removed for jogo in shared.store):
             return
-        jogos = [jogo for jogo in shared.store if not jogo.removed]
+        quantos = len(self._jogos_para_as_capas())
+        if not quantos:
+            self._avisar(_("Nenhuma capa a atualizar"))
+            return
+        if not shared.schema.get_boolean("sgdb-prefer"):
+            self._baixar_capas()
+            return
+        eu = weakref.ref(self)
+        shared.aplicativo.pedir_confirmacao(
+            _("Atualizar capas"),
+            ngettext(
+                "Atualizar a capa de {} jogo? A capa atual será substituída, exceto se marcada como escolhida manualmente.",
+                "Atualizar as capas de {} jogos? As capas atuais serão substituídas, exceto as marcadas como escolhidas manualmente.",
+                quantos,
+            ).format(quantos),
+            _("Atualizar"),
+            lambda confirmou: confirmou and (modelo := eu()) is not None and modelo._baixar_capas(),  # noqa: SLF001
+            destrutivo=True,
+        )
+
+    @staticmethod
+    def _jogos_para_as_capas() -> list[Any]:
+        return [jogo for jogo in shared.store if not jogo.removed and pode_trocar_a_capa(jogo)]
+
+    def _baixar_capas(self) -> None:
+        jogos = self._jogos_para_as_capas()
         total = len(jogos)
-        if not total:
+        if self._baixando or not total:
             return
         gerente = shared.store.managers[SgdbManager]
         gerente.reset_cancellable()
         self._baixando = True
         self.alterado.emit()
         aviso = self._avisar(_("Baixando capas…"))
+        tarefa = tarefas.comecar(_("Capas"), total)
         eu = weakref.ref(self)
         contador = 0
+        respostas: dict[str, bool] = {}
 
         def ao_terminar_um(manager: SgdbManager) -> None:
             nonlocal contador
             contador += 1
+            tarefa.atualizar(contador)
             if contador != total:
                 return
+            tarefa.terminar()
             for erro in manager.collect_errors():
                 if isinstance(erro, FriendlyError):
                     aplicativo = getattr(shared, "aplicativo", None)
@@ -250,12 +282,24 @@ class AtualizacoesDaBiblioteca(QObject):
                 return
             if aviso is not None and modelo._avisos is not None:  # noqa: SLF001
                 modelo._avisos.dispensar(aviso)  # noqa: SLF001
-            modelo._avisar(_("Capas atualizadas"))  # noqa: SLF001
+            modelo._avisar(_resultado_das_capas(sum(respostas.values()), total - len(respostas)))  # noqa: SLF001
             modelo._baixando = False  # noqa: SLF001
             modelo.alterado.emit()
 
         for jogo in jogos:
-            gerente.process_game(jogo, {}, ao_terminar_um)
+            gerente.process_game(jogo, {RESPOSTAS: respostas}, ao_terminar_um)
+
+
+def _resultado_das_capas(trocadas: int, falhas: int) -> str:
+    """O aviso do fim. ``falhas``: os jogos de que não se sabe se há capa; os demais sem troca simplesmente não têm uma nova."""
+    partes = []
+    if trocadas:
+        partes.append(ngettext("Capas atualizadas: {} jogo", "Capas atualizadas: {} jogos", trocadas).format(trocadas))
+    if falhas:
+        partes.append(
+            ngettext("Não foi possível buscar a capa de {} jogo", "Não foi possível buscar as capas de {} jogos", falhas).format(falhas)
+        )
+    return ". ".join(partes) or _("Nenhuma capa nova encontrada")
 
 
 class FitasDasPreferencias(QObject):
@@ -270,6 +314,7 @@ class FitasDasPreferencias(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._configuradas = 0
+        self._ilegivel = False
         self._aberta = False
         self._balao_do_pulso = False
         self._parar: threading.Event | None = None
@@ -281,6 +326,8 @@ class FitasDasPreferencias(QObject):
 
     @Property(str, notify=alterado)
     def subtitulo(self) -> str:
+        if self._ilegivel and not self._configuradas:
+            return _("Não foi possível ler os dispositivos configurados. Tente novamente.")
         if not self._configuradas:
             return _("Nenhum dispositivo configurado")
         return ngettext("{} dispositivo configurado", "{} dispositivos configurados", self._configuradas).format(
@@ -336,8 +383,15 @@ class FitasDasPreferencias(QObject):
     @Slot()
     def recontar(self) -> None:
         """Conta as fitas de novo, sem mexer nas prévias desta abertura (o assistente das fitas fechou)."""
-        self._configuradas = len(session_fita.fitas())
-        if not self._configuradas:
+        try:
+            self._configuradas = len(session_fita.ler_fitas())
+            self._ilegivel = False
+        except OSError as erro:
+            # Não ler agora não quer dizer que não haja nenhum: a iluminação fica como está.
+            _log.warning("Não foi possível contar os dispositivos de iluminação: %s", erro)
+            self._configuradas = len(session_fita.fitas())
+            self._ilegivel = True
+        if not self._configuradas and not self._ilegivel:
             # Desligada, e não só apagada: quando houver fita, quem religa é a pessoa.
             shared.schema["session-fita"] = False
         self.alterado.emit()
@@ -410,7 +464,7 @@ class FitasDasPreferencias(QObject):
 
     @Slot()
     def testar(self) -> None:
-        """Acende cada fita na cor do app e diz quem não respondeu; o segundo clique para."""
+        """Acende as fitas na cor do app e diz quem não respondeu; o segundo clique para."""
         if self._parar is not None:
             self._parar.set()
             return
@@ -418,18 +472,13 @@ class FitasDasPreferencias(QObject):
         self._parar = parar
         # Quem clica em "Testar" quer saber de novo, inclusive das fitas dadas como fora do ar.
         session_fita.retomar()
-        cor = session_fita.cor_do_app()
         eu = weakref.ref(self)
 
         def tarefa() -> None:
             mudas: list[str] = []
             interrompido = False
             try:
-                for fita in session_fita.fitas():
-                    if parar.is_set():
-                        break
-                    if not session_fita.aplicar(fita, True, session_fita.hsv_hex(session_fita.na_fita(cor, fita))):
-                        mudas.append(fita.nome)
+                mudas = session_fita.testar(parar)
             except Exception:  # noqa: BLE001
                 # Um resultado pela metade diria "concluído" ou listaria só parte das fitas: vale como interrompido.
                 _log.exception("Teste das fitas interrompido por erro")
@@ -447,10 +496,10 @@ class FitasDasPreferencias(QObject):
             if cancelado:
                 self._resultado = _("Teste interrompido")
             elif mudas:
-                # O endereço é o que o assistente achou: fita muda com a tomada ligada é IP que mudou.
+                # O vigia segue tentando e acha o endereço novo; só a chave trocada num módulo 3.3 pede o assistente.
                 self._resultado = _(
-                    "Sem resposta: {}. Se o dispositivo estiver ligado, o endereço dele na rede pode ter mudado; "
-                    "configure a iluminação inteligente novamente."
+                    "Sem resposta: {}. Verifique se o dispositivo está ligado; o aplicativo continuará tentando "
+                    "automaticamente. Se o problema persistir, configure a iluminação inteligente novamente."
                 ).format(", ".join(mudas))
             else:
                 self._resultado = _("Teste concluído")
@@ -476,6 +525,7 @@ class BrilhoPorDispositivo(QObject):
     """
 
     fechado = Signal()
+    naoGravou = Signal()  # noqa: N815
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -500,12 +550,10 @@ class BrilhoPorDispositivo(QObject):
 
     @Slot()
     def salvar(self) -> None:
-        session_fita.gravar_fitas(
-            [
-                fita._replace(brilho=self._brilhos[fita.id]) if fita.id in self._brilhos else fita
-                for fita in session_fita.fitas()
-            ]
-        )
+        """Grava e fecha; se não der para gravar, a janela segue aberta com os valores."""
+        if not session_fita.mudar_fitas({id_: {"brilho": brilho} for id_, brilho in self._brilhos.items()}):
+            self.naoGravou.emit()
+            return
         self.cancelar()
 
     @Slot()
@@ -526,6 +574,7 @@ class Preferencias(QObject):
         self._aberto = False
         self._pagina = "geral"
         self._valores: dict[str, Any] = {}
+        self._religar_sgdb = False  # a chave foi apagada com o SteamGridDB em uso
         self._estado: dict[str, Any] = {}
         self._ligacao: int | None = None
         self._monitores: list[window_geometry.Monitor] = []
@@ -563,7 +612,12 @@ class Preferencias(QObject):
             return
         self._brilho = BrilhoPorDispositivo(self)
         self._brilho.fechado.connect(self._brilho_fechou)
+        self._brilho.naoGravou.connect(self._iluminacao_nao_gravou)
         self.alterado.emit()
+
+    def _iluminacao_nao_gravou(self) -> None:
+        if self._avisos is not None:
+            self._avisos.adicionar(_("Não foi possível salvar os ajustes da iluminação inteligente. Tente novamente."))
 
     def _brilho_fechou(self) -> None:
         brilho, self._brilho = self._brilho, None
@@ -605,6 +659,7 @@ class Preferencias(QObject):
             return
         self._calibracao = AssistenteDeCalibracao(session_fita.fitas(), self)
         self._calibracao.fechado.connect(self._calibracao_fechou)
+        self._calibracao.naoGravou.connect(self._iluminacao_nao_gravou)
         self.alterado.emit()
 
     def _calibracao_fechou(self) -> None:
@@ -718,14 +773,19 @@ class Preferencias(QObject):
     def nomeDoJogadorValido(self, texto: str) -> bool:  # noqa: N802
         return ini.nome_aceito(texto)
 
+    @Slot(str, result=bool)
+    def chaveDoSgdbValida(self, texto: str) -> bool:  # noqa: N802
+        return chave_aceita(texto.strip())
+
     @Slot(str, str)
     def definirTexto(self, chave: str, texto: str) -> None:
         if chave not in CHAVES_DE_TEXTO:
             _log.warning("Texto de preferência fora da lista recusado: %r", chave)
             return
-        # A chave do SteamGridDB é gravada como veio; as outras duas são aparadas.
-        if chave != "sgdb-key":
-            texto = texto.strip()
+        texto = texto.strip()
+        # A chave que não serve não é gravada; a tela diz por quê.
+        if chave == "sgdb-key" and not chave_aceita(texto):
+            return
         # Nome fora da regra e idioma desconhecido não são gravados; vazio limpa o padrão.
         if chave == "nome-do-jogador" and not ini.nome_aceito(texto):
             return
@@ -736,8 +796,14 @@ class Preferencias(QObject):
         shared.schema[chave] = texto
         if chave == "idioma-do-app" and idioma.resolver(texto, list(QLocale.system().uiLanguages())) != idioma.atual():
             self.reinicioPedido.emit()
-        if chave == "sgdb-key" and not texto:
-            shared.schema["sgdb"] = False
+        if chave == "sgdb-key":
+            if not texto:
+                # Apagada para colar outra, o uso volta a ser o que era.
+                self._religar_sgdb = self._religar_sgdb or shared.schema.get_boolean("sgdb")
+                shared.schema["sgdb"] = False
+            elif self._religar_sgdb:
+                self._religar_sgdb = False
+                shared.schema["sgdb"] = True
 
     def _ler_monitores(self) -> None:
         """Os monitores ligados agora (o hardware é lido ao abrir) e o que as duas opções fazem com eles.
@@ -789,7 +855,7 @@ class Preferencias(QObject):
 
     @Slot(str, str, result=bool)
     def corresponde(self, texto: str, filtro: str) -> bool:
-        return _normalizar(filtro) in _normalizar(texto)
+        return sem_acento_nem_caixa(filtro.strip()) in sem_acento_nem_caixa(texto)
 
     def _reler(self) -> None:
         # O playtime sempre minimiza a principal (a janela da sessão assume): a chave fica ligada e travada.
@@ -837,7 +903,3 @@ class Preferencias(QObject):
         }
         self.alterado.emit()
         self._fitas.alterado.emit()
-
-
-def _normalizar(texto: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFD", texto.casefold()) if not unicodedata.combining(c))

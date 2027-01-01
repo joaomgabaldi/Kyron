@@ -17,7 +17,9 @@ def test_jogo_com_json_invalido_deixa_aviso(store, app_dirs, caplog):
     carregar_jogos_do_disco(store)
 
     aviso = next(r for r in caplog.records if "imported_9.json" in r.getMessage())
-    assert aviso.levelno == logging.WARNING
+    assert aviso.levelno == logging.ERROR
+    assert (app_dirs.games / "imported_9.json.corrompido").read_text(encoding="utf-8") == "{not json"
+    assert not (app_dirs.games / "imported_9.json").exists()
 
 
 def test_jogo_que_o_hltb_nao_conhece_nao_deixa_rastro_de_erro(

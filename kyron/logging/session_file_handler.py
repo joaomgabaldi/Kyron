@@ -17,7 +17,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import logging
 import lzma
+import threading
 from io import TextIOWrapper
 from logging import LogRecord, StreamHandler
 from lzma import FORMAT_XZ, PRESET_DEFAULT
@@ -27,6 +29,7 @@ from shutil import copyfileobj
 from typing import Optional
 
 from kyron import shared
+from kyron.utils.gravar_atomico import trocar_insistindo
 
 
 class SessionFileHandler(StreamHandler):
@@ -46,7 +49,7 @@ class SessionFileHandler(StreamHandler):
         self.filename.parent.mkdir(exist_ok=True, parents=True)
 
     def path_is_logfile(self, path: Path) -> bool:
-        return path.is_file() and path.name.startswith(self.filename.stem)
+        return path.is_file() and path.name.startswith(self.filename.stem) and path.suffix != ".tmp"
 
     def path_has_number(self, path: Path) -> bool:
         try:
@@ -82,20 +85,9 @@ class SessionFileHandler(StreamHandler):
         return logfiles
 
     def rotate_file(self, path: Path) -> None:
-        # A lista do `rotate()` é anterior aos renames: uma queda entre comprimir e apagar deixa `.log` e `.log.xz` no mesmo número, e sem este guard a inicialização seguinte rodava sem log.
+        # A lista do `rotate()` é anterior aos renames: sem este guard, um arquivo que já saiu deixava a inicialização sem log.
         if not path.exists():
             return
-
-        if not path.name.endswith(".xz"):
-            # Em blocos de tamanho fixo (modo binário): o log anterior pode ter centenas de MB, e um byte truncado de uma sessão morta não custa mais o log inteiro.
-            compressed_path = path.with_suffix(path.suffix + ".xz")
-            with open(path, "rb") as original_file:
-                with lzma.open(
-                    compressed_path, "wb", format=FORMAT_XZ, preset=PRESET_DEFAULT
-                ) as lzma_file:
-                    copyfileobj(original_file, lzma_file)
-            path.unlink()
-            path = compressed_path
 
         # `replace`, não `rename`: no Windows o rename recusa sobrescrever o par deixado por uma queda.
         new_number = self.get_path_number(path) + 1
@@ -110,6 +102,32 @@ class SessionFileHandler(StreamHandler):
         for path in self.get_logfiles():
             self.rotate_file(path)
 
+    def compress_old(self) -> None:
+        """Comprime os logs das sessões anteriores, numa thread: 32 MiB levam uns 20 s, e a abertura não espera por isso."""
+        # A compressão que o fim da sessão anterior interrompeu recomeça do zero.
+        for leftover in self.filename.parent.glob(f"{self.filename.stem}*.xz.tmp"):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+        for path in self.get_logfiles():
+            if path == self.filename or path.name.endswith(".xz"):
+                continue
+            compressed_path = path.with_name(path.name + ".xz")
+            temporary = path.with_name(path.name + ".xz.tmp")
+            try:
+                # Em blocos de tamanho fixo (modo binário): o log anterior pode ter centenas de MB, e um byte truncado de uma sessão morta não custa mais o log inteiro.
+                with open(path, "rb") as original_file:
+                    with lzma.open(
+                        temporary, "wb", format=FORMAT_XZ, preset=PRESET_DEFAULT
+                    ) as lzma_file:
+                        copyfileobj(original_file, lzma_file)
+                trocar_insistindo(temporary, compressed_path)
+                path.unlink()
+            except OSError as error:
+                logging.warning("Could not compress %s: %s", path.name, error)
+        shared.log_files = self.get_logfiles()
+
     def __init__(self, filename: PathLike, backup_count: int = 2, sem_limite: bool = False) -> None:
         self.sem_limite = sem_limite  # o log detalhado grava além de MAX_BYTES
         self.filename = Path(filename)
@@ -119,6 +137,8 @@ class SessionFileHandler(StreamHandler):
         self.log_file = open(self.filename, "w", encoding="utf-8")
         shared.log_files = self.get_logfiles()
         super().__init__(self.log_file)
+        self.compression = threading.Thread(target=self.compress_old, name="compressao-dos-logs", daemon=True)
+        self.compression.start()
 
     def emit(self, record: LogRecord) -> None:
         """Grava o registro e para de vez ao chegar a MAX_BYTES.

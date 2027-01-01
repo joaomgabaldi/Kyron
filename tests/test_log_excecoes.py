@@ -236,33 +236,51 @@ def test_logging_setup_sem_gi(tmp_path):
 
 
 @pytest.mark.parametrize("detalhado_ativo", [False, True])
-def test_setup_logging_que_falha_grava_num_arquivo_da_sessao(monkeypatch, caplog, tmp_path, detalhado_ativo):
-    """`dictConfig` embrulha a falha de um handler em `ValueError`: sem console no app instalado, o log vai a um arquivo
-    próprio da sessão, na pasta dos logs, que a rotação seguinte comprime e descarta como os outros. Com os guards do
-    log normal: o teto de 32 MiB, sem ele só com o log detalhado."""
-    from kyron import app as modulo_app  # noqa: PLC0415
+def test_log_preso_grava_num_arquivo_da_sessao_com_os_mesmos_filtros(tmp_path, monkeypatch, detalhado_ativo):
+    """Com o log do processo anterior ainda aberto, o de reserva não pode gravar o segredo da Tuya nem a chave da Steam, e os
+    ganchos, o formato e o limite são os do log normal."""
+    monkeypatch.setenv("KYRON_LOG_DETALHADO", "1" if detalhado_ativo else "0")
+    filho = _rodar(
+        """
+        import logging, os, sys
+        from kyron import app, shared
+        shared.log_dir.mkdir(parents=True, exist_ok=True)
+        preso = open(shared.log_dir / "cartridges.log", "w", encoding="utf-8")
+        app._configurar_log()
+        logging.getLogger("tinytuya.Cloud").debug("HEADERS=%s", {"secret": "SEGREDO-TUYA"})
+        logging.getLogger("urllib3.connectionpool").debug("GET /GetSchemaForGame/v2/?key=CHAVE-STEAM")
+        from kyron.logging.session_file_handler import SessionFileHandler
+        [arquivo] = [h for h in logging.getLogger().handlers if isinstance(h, SessionFileHandler)]
+        texto = (shared.log_dir / f"cartridges-{os.getpid()}.log").read_text(encoding="utf-8")
+        assert "SEGREDO-TUYA" not in texto
+        assert ("CHAVE-STEAM" in texto) is arquivo.sem_limite
+        assert "Não foi possível configurar o log em arquivo" in texto
+        assert sys.excepthook is not sys.__excepthook__
+        print("limite", not arquivo.sem_limite)
+        """,
+        tmp_path,
+    )
+    assert filho.returncode == 0, filho.stderr
+    assert filho.stdout.strip().splitlines()[-1] == f"limite {not detalhado_ativo}"
 
-    monkeypatch.setattr(modulo_app.detalhado, "ativo", lambda: detalhado_ativo)
-    monkeypatch.setattr(shared, "log_dir", tmp_path / "logs")
-    chamadas = []
 
-    def falha():
-        raise ValueError("rotação quebrada")
-
-    monkeypatch.setattr(modulo_app, "setup_logging", falha)
-    monkeypatch.setattr(modulo_app, "log_system_info", lambda: chamadas.append("info"))
-    monkeypatch.setattr(modulo_app.logging, "basicConfig", lambda **k: chamadas.append(("basicConfig", k)))
-    modulo_app._configurar_log()  # noqa: SLF001
-    arquivo = tmp_path / "logs" / f"cartridges-{os.getpid()}.log"
-    (nome, argumentos), info = chamadas
-    assert (nome, info, argumentos["level"]) == ("basicConfig", "info", logging.DEBUG)
-    [reserva] = argumentos["handlers"]
-    assert isinstance(reserva, SessionFileHandler)
-    assert reserva.sem_limite is detalhado_ativo
-    assert reserva.filename == arquivo and arquivo.is_file()
-    reserva.close()
-    registro = next(r for r in caplog.records if "Não foi possível configurar o log em arquivo" in r.getMessage())
-    assert registro.exc_info[1].args == ("rotação quebrada",)
+def test_sem_arquivo_nenhum_o_console_segue_com_os_mesmos_filtros(tmp_path):
+    filho = _rodar(
+        """
+        import logging
+        from kyron import app, shared
+        shared.log_dir.parent.mkdir(parents=True, exist_ok=True)
+        shared.log_dir.write_text("um arquivo no lugar da pasta")
+        app._configurar_log()
+        logging.getLogger("tinytuya.Cloud").debug("SEGREDO-TUYA")
+        logging.getLogger("urllib3.connectionpool").debug("CHAVE-STEAM")
+        print("ok")
+        """,
+        tmp_path / "dados",
+    )
+    assert filho.returncode == 0, filho.stderr
+    assert "SEGREDO-TUYA" not in filho.stderr and "CHAVE-STEAM" not in filho.stderr
+    assert "Não foi possível configurar o log em arquivo" in filho.stderr
 
 
 class _AplicativoQueAnota:
@@ -515,6 +533,7 @@ def test_rotation_keeps_the_previous_session(tmp_path):
     second = SessionFileHandler(filename=path, backup_count=2)
     second.close()
 
+    second.compression.join()
     archived = [item for item in tmp_path.iterdir() if item.name != "cartridges.log"]
     assert archived, "the previous session should have been rotated away"
 
@@ -551,7 +570,33 @@ def test_o_log_de_reserva_da_sessao_some_em_tres_rotacoes(tmp_path):
     (tmp_path / "cartridges-123.log").write_text("sessão sem rotação\n", encoding="utf-8")
 
     for _ in range(3):
-        SessionFileHandler(filename=tmp_path / "cartridges.log", backup_count=2).close()
+        handler = SessionFileHandler(filename=tmp_path / "cartridges.log", backup_count=2)
+        handler.compression.join()
+        handler.close()
         nomes = {item.name for item in tmp_path.iterdir()}
         assert "cartridges-123.log" not in nomes
     assert not any(nome.startswith("cartridges-123") for nome in nomes)
+
+
+def test_a_abertura_nao_espera_a_compressao_do_log_anterior(tmp_path, monkeypatch):
+    from kyron.logging import session_file_handler as modulo  # noqa: PLC0415
+
+    (tmp_path / "cartridges.log").write_text("sessão anterior", encoding="utf-8")
+    (tmp_path / "cartridges.log.1.xz.tmp").write_bytes(b"resto de uma compressao interrompida")
+    siga, original = threading.Event(), modulo.copyfileobj
+
+    def lento(origem, destino):
+        assert siga.wait(10)
+        original(origem, destino)
+
+    monkeypatch.setattr(modulo, "copyfileobj", lento)
+    handler = SessionFileHandler(filename=tmp_path / "cartridges.log", backup_count=2)
+    assert (tmp_path / "cartridges.log.1").read_text(encoding="utf-8") == "sessão anterior"
+    assert [arquivo.name for arquivo in shared.log_files] == ["cartridges.log.1", "cartridges.log"]
+    siga.set()
+    handler.compression.join()
+    handler.close()
+    assert sorted(item.name for item in tmp_path.glob("cartridges*")) == ["cartridges.log", "cartridges.log.1.xz"]
+    with modulo.lzma.open(tmp_path / "cartridges.log.1.xz", "rt", encoding="utf-8") as comprimido:
+        assert comprimido.read() == "sessão anterior"
+    assert [arquivo.name for arquivo in shared.log_files] == ["cartridges.log.1.xz", "cartridges.log"]

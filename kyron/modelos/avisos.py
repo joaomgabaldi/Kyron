@@ -48,6 +48,8 @@ class FilaDeAvisos(QObject):
         self._saida.timeout.connect(self._proximo)
         # Quanto faltava ao parar o relógio (mouse sobre o aviso); None = não está parado.
         self._restante: int | None = None
+        # O mouse pode continuar parado no lugar quando um aviso sai e o próximo entra: ninguém chama `pausar` de novo.
+        self._mouse_em_cima = False
 
     @Property(str, notify=mudou)
     def texto(self) -> str:
@@ -120,19 +122,22 @@ class FilaDeAvisos(QObject):
     @Slot()
     def pausar(self) -> None:
         """Mouse sobre o aviso: o tempo para. Sem tempo correndo (`segundos=0`), nada a parar."""
+        self._mouse_em_cima = True
         if self._atual is not None and self._relogio.isActive():
             self._restante = self._relogio.remainingTime()
             self._relogio.stop()
 
     @Slot()
     def retomar(self) -> None:
+        self._mouse_em_cima = False
         if self._restante is not None:
             self._relogio.start(self._restante)
             self._restante = None
 
     def _contar(self, ms: int) -> None:
         # Com o mouse em cima, o novo prazo só começa a correr quando ele sair.
-        if self._restante is not None:
+        if self._mouse_em_cima:
+            self._relogio.stop()
             self._restante = ms
         else:
             self._relogio.start(ms)

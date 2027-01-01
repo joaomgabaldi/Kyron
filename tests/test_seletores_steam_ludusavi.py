@@ -17,9 +17,10 @@ import pytest
 from kyron import shared
 from kyron.modelos import edicao as modulo_edicao
 from kyron.modelos.edicao import ModeloDaEdicao
+from kyron.utils.pausa_geral import LimiteAtingido, PausaGeral
 from kyron.utils.steam import SteamGameNotFoundError, SteamNotAGameError
 from tests.apoio_edicao import jogo
-from tests.apoio_seletores import DADOS, HltbFalso, SteamFalsa, esperar as _esperar
+from tests.apoio_seletores import DADOS, HltbFalso, SteamFalsa, avisos, esperar as _esperar  # noqa: F401  (`avisos` é fixture)
 
 MANIFESTO = 'Zelda:\n  files: {}\n"Alien: Isolation":\n  files: {}\nPortal:\n  files: {}\n'
 
@@ -80,7 +81,7 @@ def test_escolher_na_steam_preenche_o_appid(edicao, steam):
     assert edicao.desenvolvedora == "" and edicao._form.buscado == {}  # noqa: SLF001
 
 
-def test_steam_sem_resultado_e_item_que_nao_e_jogo(edicao, steam):
+def test_steam_sem_resultado_e_item_que_nao_e_jogo(edicao, steam, avisos):
     edicao.adicionar()
     seletor = edicao.seletorDaSteam
     steam.candidatos = []
@@ -92,8 +93,9 @@ def test_steam_sem_resultado_e_item_que_nao_e_jogo(edicao, steam):
     seletor.buscarAgora()
     assert _esperar(lambda: seletor.rowCount() == 1)
     seletor.escolher(0)
-    assert _esperar(lambda: seletor.vazio)
-    assert seletor.tituloDoEstado == "Este item não é um jogo" and seletor.erro is True
+    assert _esperar(lambda: avisos)
+    assert avisos == ["Este item não é um jogo. Escolha outro resultado."]
+    assert (seletor.buscando, seletor.vazio, seletor.rowCount()) == (False, False, 1), "a lista continua à mão"
     assert edicao.appid == ""
 
 
@@ -222,14 +224,25 @@ def test_b29_escolha_da_steam_volta_o_spinner(edicao, steam, hltb):
     assert edicao.appid == "620"
 
 
-def test_buscar_metadados_sem_resultado_mostra_erro(edicao, steam, dialogos):
+@pytest.mark.parametrize(
+    "erro, titulo, corpo",
+    [
+        (SteamNotAGameError(), "Jogo não encontrado na Steam", "Confira o título e tente novamente."),
+        (RuntimeError("fora do ar"), "Não foi possível consultar a Steam", "Verifique a conexão e tente novamente."),
+        (
+            LimiteAtingido(),
+            "Não foi possível consultar a Steam",
+            "O serviço limitou temporariamente as consultas. Tente novamente em alguns minutos.",
+        ),
+    ],
+)
+def test_buscar_metadados_sem_resultado_mostra_erro(edicao, steam, dialogos, erro, titulo, corpo):
     edicao.adicionar()
     edicao.nome = "Portal"
-    steam.erro_do_resolve = RuntimeError("fora do ar")
+    steam.erro_do_resolve = erro
     edicao.buscarMetadados()
     assert _esperar(lambda: dialogos)
-    titulo, corpo, itens, _ao_fechar = dialogos[0]
-    assert (titulo, corpo, itens) == ("Jogo não encontrado na Steam", "Confira o título e tente novamente.", [])
+    assert dialogos[0][:3] == (titulo, corpo, [])
     assert edicao.ocupado is False and edicao.buscandoMetadados is False
     assert edicao.desenvolvedora == "" and edicao._form.buscado == {}  # noqa: SLF001
 
@@ -314,6 +327,17 @@ def test_ludusavi_lista_os_nomes_e_filtra(edicao):
     assert _nomes(seletor) == ["Alien: Isolation"]
     seletor.busca = "zzz"
     assert _nomes(seletor) == [] and seletor.vazio is True
+    seletor.fechar()
+
+
+def test_ludusavi_acha_sem_acento(edicao, monkeypatch):
+    monkeypatch.setattr("kyron.modelos.seletores.ludusavi.nomes_do_manifesto", lambda _pasta: ["Pokémon", "Zelda"])
+    edicao.adicionar()
+    seletor = edicao.seletorDoLudusavi
+    seletor.abrir("")
+    assert _esperar(lambda: not seletor.carregando)
+    seletor.busca = "pokemon "
+    assert _nomes(seletor) == ["Pokémon"]
     seletor.fechar()
 
 
@@ -436,3 +460,15 @@ def test_buscar_outro_jogo_descarta_o_que_a_busca_anterior_trouxe(edicao, steam,
     assert _esperar(lambda: not edicao.ocupado)
     assert edicao.nome == "Portal 2"
     assert edicao._form.buscado == {"steam_appid": "620"}  # noqa: SLF001
+
+
+def test_busca_da_tela_nao_espera_a_pausa_da_steam(edicao, steam):
+    """A espera muda de até 5 minutos vira um erro que diz o motivo."""
+    pausa = PausaGeral()
+    pausa.conferir(SimpleNamespace(status_code=429, headers={"Retry-After": "120"}))
+    steam.find_candidates = lambda _nome: pausa.esperar()
+    edicao.adicionar()
+    seletor = edicao.seletorDaSteam
+    seletor.abrir("Portal")
+    assert _esperar(lambda: seletor.vazio)
+    assert seletor.descricaoDoEstado.startswith("O serviço limitou temporariamente")

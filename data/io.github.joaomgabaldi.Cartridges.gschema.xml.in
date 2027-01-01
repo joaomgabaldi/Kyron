@@ -282,5 +282,10 @@
     <key name="conquistas-ultima-conta-steam" type="s">
       <default>""</default>
     </key>
+    <!-- O aviso do que o fechamento não conseguiu gravar, mostrado (e apagado)
+         na abertura seguinte. Vazio = tudo foi gravado. -->
+    <key name="alteracoes-nao-salvas" type="s">
+      <default>""</default>
+    </key>
   </schema>
 </schemalist>

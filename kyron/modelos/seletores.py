@@ -16,6 +16,7 @@ quem o recebe.
 
 import io
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -24,7 +25,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -51,6 +52,7 @@ from kyron.saves import backup_de_saves, ludusavi
 from kyron.store.managers.steam_api_manager import SteamAPIManager
 from kyron.utils import copias_animadas, game_logo
 from kyron.utils.busca_do_seletor import BuscaDoSeletor, tamanho_baixado
+from kyron.utils.imagem import ImagemInvalida, abrir_imagem, conferir
 from kyron.utils.download import (
     MAX_ANIMATED_IMAGE_BYTES,
     MAX_IMAGE_BYTES,
@@ -58,12 +60,15 @@ from kyron.utils.download import (
     DownloadCancelado,
     download_bytes,
 )
+from kyron.utils.gravar_atomico import trocar_insistindo
 from kyron.utils.logo_arquivos import IMAGE_SUFFIXES
 from kyron.utils.name_cleaner import clean_for_search, clean_game_name
+from kyron.utils.pausa_geral import aviso_do_limite, sem_esperar
 from kyron.utils.title_match import rank_candidates
 from kyron.utils.steam import SteamAPIHelper, SteamGameNotFoundError, SteamNotAGameError, SteamRateLimiter
 from kyron.utils.session_wallpaper import Formatos, Monitor, Posicoes, corta, eixo_do_corte, enquadrar, formatos
-from kyron.utils.steamgriddb import SgdbAuthError, SgdbError, SgdbHelper
+from kyron.utils.steamgriddb import PRAZO_DA_ANIMADA, SgdbAuthError, SgdbError, SgdbHelper
+from kyron.utils.texto import sem_acento_nem_caixa
 from kyron.utils.thread_principal import na_thread_principal
 from kyron.utils.wallhaven import IMAGE_SUFFIXES as WALLHAVEN_SUFFIXES, WallhavenError, buscar
 
@@ -83,6 +88,11 @@ PORTRAIT_DIMENSIONS = "600x900,342x482,660x930"
 def _largar_arquivos_abertos() -> None:
     # O ``AnimatedImage`` só larga o arquivo quando destrói o filme, num ``deleteLater``.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def _avisar(titulo: str, descricao: str) -> None:
+    if shared.aplicativo is not None:
+        shared.aplicativo.avisos.adicionar(f"{titulo}. {descricao}")
 
 
 def _sufixo_da_url(url: str, aceitos: tuple[str, ...]) -> str:
@@ -109,6 +119,8 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
     _texto_de_falha = ""
     # O SteamGridDB não responde sem chave; o wallhaven (papel de parede) responde.
     _exige_chave = True
+    # A capa é conferida ao ser convertida; quem entrega o arquivo como veio confere aqui.
+    _confere_o_baixado = False
 
     def __init__(self, destino: Any, parent: Any = None) -> None:
         super().__init__(parent)
@@ -292,6 +304,18 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
         self.estadoChanged.emit()
         self.baixandoChanged.emit()
 
+    def _escolha_falhou(self, titulo: str, descricao: str, geracao: int) -> None:
+        """A grade continua à mão para outra escolha, e a falha vai num aviso; sem grade (um arquivo do disco), a tela a mostra."""
+        if geracao != self._generation or self._closed:
+            return
+        if not self._linhas:
+            self._show_empty(titulo, descricao, erro=True)
+            return
+        self._baixando = False
+        self.estadoChanged.emit()
+        self.baixandoChanged.emit()
+        _avisar(titulo, descricao)
+
     def _thread_da_busca(self, consulta: str, animada: bool, geracao: int, pasta: Optional[Path]) -> None:
         try:
             self._corpo_da_busca(consulta, animada, geracao, pasta)
@@ -311,7 +335,8 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
                 raise DownloadCancelado
 
         try:
-            itens = self._buscar(consulta, animada)
+            with sem_esperar():
+                itens = self._buscar(consulta, animada)
         except SgdbAuthError:
             na_thread_principal(
                 self._show_empty,
@@ -326,7 +351,7 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
             na_thread_principal(
                 self._show_empty,
                 _("Não foi possível concluir a busca"),
-                _("Verifique a conexão e tente novamente."),
+                aviso_do_limite(erro) or _("Verifique a conexão e tente novamente."),
                 geracao,
                 True,
             )
@@ -336,33 +361,48 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
             return
 
         na_thread_principal(self._receber, geracao, [(original, animada) for original, _previa in itens])
-        limite = MAX_ANIMATED_IMAGE_BYTES if animada else MAX_IMAGE_BYTES
-        for numero, (_original, previa) in enumerate(itens):
-            if self._closed or geracao != self._geracao_da_busca:
-                return
-            arquivo = None
-            try:
-                conteudo = download_bytes(previa, timeout=15, max_bytes=limite, ao_progredir=cancelar)
-            except DownloadCancelado:
-                return
-            except requests.RequestException as erro:
-                logging.warning("SGDB picker: preview download failed (%s: %s)", type(erro).__name__, erro)
-            else:
-                sufixo = self._sufixo(previa)
-                # O SteamGridDB serve APNG como .png; é a extensão que faz a prévia tocar.
-                if animada and sufixo == ".png":
-                    sufixo = ".apng"
-                # O nome nunca sai da resposta da API: um id "..\x" gravava fora da pasta.
-                destino = pasta / f"{uuid4().hex}{sufixo}" if pasta is not None else None
-                if destino is not None and not self._closed and geracao == self._geracao_da_busca:
-                    try:
-                        destino.write_bytes(conteudo)
-                        arquivo = destino
-                    except OSError:
-                        arquivo = None
-            na_thread_principal(self._previa_pronta, geracao, numero, arquivo)
+        # Uma animada é a imagem inteira, na memória: só duas por vez.
+        self._baixar_previas(geracao, itens, lambda item: self._previa(item[1], animada, pasta, cancelar), 2 if animada else 6)
+
+    def _baixar_previas(self, geracao: int, itens: list, baixar: Callable[[Any], Optional[Path]], ao_mesmo_tempo: int) -> None:
+        """Na thread da busca: entrega as miniaturas na ordem dos resultados; ``baixar`` devolve o arquivo, ou None quando não deu."""
+        # Uma por vez, com 15 s de limite cada, uma rede ruim seguraria a grade.
+        with ThreadPoolExecutor(max_workers=ao_mesmo_tempo) as executor:
+            for numero, arquivo in enumerate(executor.map(baixar, itens)):
+                if self._closed or geracao != self._geracao_da_busca:
+                    executor.shutdown(wait=False, cancel_futures=True)  # o que está na fila nem começa
+                    return
+                na_thread_principal(self._previa_pronta, geracao, numero, arquivo)
         # Depois de todas as miniaturas (a fila roda na ordem): sem isto, toda miniatura falhando deixava o seletor em "carregando" para sempre.
         na_thread_principal(self._fim_das_previas, geracao)
+
+    def _previa(self, url: str, animada: bool, pasta: Optional[Path], cancelar: Callable[..., None]) -> Optional[Path]:
+        """Na thread de miniaturas."""
+        try:
+            cancelar()  # fechado ou busca trocada: nem baixa
+            conteudo = download_bytes(
+                url,
+                timeout=15,
+                max_bytes=MAX_ANIMATED_IMAGE_BYTES if animada else MAX_IMAGE_BYTES,
+                ao_progredir=cancelar,
+                prazo_total=PRAZO_DA_ANIMADA if animada else None,
+            )
+            sufixo = self._sufixo(url)
+            # O SteamGridDB serve APNG como .png; é a extensão que faz a prévia tocar.
+            if animada and sufixo == ".png":
+                sufixo = ".apng"
+            cancelar()
+            if pasta is None:
+                return None
+            # O nome nunca sai da resposta da API: um id "..\x" gravava fora da pasta.
+            destino = pasta / f"{uuid4().hex}{sufixo}"
+            destino.write_bytes(conteudo)
+            return destino
+        except DownloadCancelado:
+            return None
+        except (requests.RequestException, OSError) as erro:
+            logging.warning("SGDB picker: preview download failed (%s: %s)", type(erro).__name__, erro)
+            return None
 
     def _limpar(self) -> None:
         for linha in self._linhas:
@@ -455,7 +495,8 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
         self.estadoChanged.emit()
         self.baixandoChanged.emit()
         self.progressoChanged.emit()
-        args = (linha["original"], linha["animada"], self._generation)
+        # A miniatura de uma animada é a própria imagem (até 200 MB): não baixa de novo.
+        args = (linha["original"], linha["animada"], self._generation, linha["arquivo"] if linha["animada"] else None)
         threading.Thread(target=self._thread_do_download, args=args, daemon=True).start()
 
     def _progredir(self, geracao: int, recebido: int, total: Optional[int]) -> None:
@@ -474,8 +515,10 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
             self._progresso_texto = tamanho_baixado(recebido, total)
             self.progressoChanged.emit()
 
-    def _thread_do_download(self, url: str, animada: bool, geracao: int) -> None:
+    def _thread_do_download(self, url: str, animada: bool, geracao: int, em_disco: Optional[Path] = None) -> None:
         try:
+            if em_disco is not None and self._guardar(url, geracao, lambda arquivo: shutil.copyfile(em_disco, arquivo)):
+                return
             self._corpo_do_download(url, animada, geracao)
         except Exception:  # noqa: BLE001  (idem: a tela "Baixando…" não pode ficar presa)
             logging.exception("SGDB picker download crashed")
@@ -489,29 +532,37 @@ class _SeletorDoSteamGridDB(BuscaDoSeletor, QAbstractListModel):
                 timeout=15,
                 max_bytes=limite,
                 ao_progredir=lambda recebido, total: self._progredir(geracao, recebido, total),
+                prazo_total=PRAZO_DA_ANIMADA if animada else None,
             )
+            if self._confere_o_baixado:
+                conferir(conteudo)
         except DownloadCancelado:
             return
-        except requests.RequestException as erro:
+        except (requests.RequestException, ImagemInvalida) as erro:
             logging.warning("Could not download the chosen image: %s: %s", type(erro).__name__, erro)
             self._falhou(geracao)
             return
+        if not self._guardar(url, geracao, lambda arquivo: arquivo.write_bytes(conteudo)):
+            self._falhou(geracao)
+
+    def _guardar(self, url: str, geracao: int, gravar: Callable[[Path], Any]) -> bool:
+        """Põe a escolhida num temporário e a entrega; ``False`` se não deu."""
         arquivo: Optional[Path] = None
         try:
             descritor, nome = tempfile.mkstemp(prefix=self._prefixo_da_pasta, suffix=self._sufixo(url))
             os.close(descritor)
             arquivo = Path(nome)
-            arquivo.write_bytes(conteudo)
+            gravar(arquivo)
         except OSError as erro:
             logging.warning("Could not store the chosen image: %s", erro)
             if arquivo is not None:
                 arquivo.unlink(missing_ok=True)
-            self._falhou(geracao)
-            return
+            return False
         na_thread_principal(self._baixado, geracao, arquivo)
+        return True
 
     def _falhou(self, geracao: int) -> None:
-        na_thread_principal(self._show_empty, self._texto_de_falha, _("Tente novamente."), geracao, True)
+        na_thread_principal(self._escolha_falhou, self._texto_de_falha, _("Tente novamente."), geracao)
 
     def _baixado(self, geracao: int, arquivo: Path) -> None:
         if geracao != self._generation or self._closed:
@@ -605,16 +656,15 @@ class SeletorDoSgdb(_SeletorDoSteamGridDB):
             return
         if convertida:
             self.fechar()
-            return
-        self._baixando = False
-        self.baixandoChanged.emit()
-        self.estadoChanged.emit()
+        else:
+            self._escolha_falhou(_("Não foi possível abrir a imagem"), _("Tente outra imagem."), geracao)
 
 
 class SeletorDeLogo(_SeletorDoSteamGridDB):
     """O logo: "Usar o título" é a escolha de não usar logo neste jogo."""
 
     _prefixo_da_pasta = "cartridges_logo_"
+    _confere_o_baixado = True
     _texto_de_nada = _("Nenhum logo encontrado")
     _texto_de_falha = _("Não foi possível baixar o logo")
 
@@ -780,7 +830,7 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
         self._so_arquivo = False
         self._formatos = formatos(self.monitores())
         tela = QGuiApplication.primaryScreen()
-        self._escala = max(1, int(tela.devicePixelRatio())) if tela is not None else 1
+        self._escala = math.ceil(tela.devicePixelRatio()) if tela is not None else 1  # em 125% e 150%, reduzir em vez de ampliar
         self._ajustando = False
         self.formatoChanged.emit()
         self.ajustandoChanged.emit()
@@ -810,12 +860,11 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
 
     def _thread_do_arquivo(self, caminho: Path, geracao: int, pasta: Optional[Path]) -> None:
         try:
-            conteudo = caminho.read_bytes()
             sufixo = caminho.suffix.lower()
-            self._preparar(conteudo, sufixo if sufixo in WALLHAVEN_SUFFIXES else ".jpg", geracao, pasta)
+            self._preparar(caminho, sufixo if sufixo in WALLHAVEN_SUFFIXES else ".jpg", geracao, pasta)
         except Exception:  # noqa: BLE001  (a tela "carregando" não pode ficar presa)
-            logging.exception("Wallpaper picker file open crashed")
-            na_thread_principal(self._show_empty, _("Não foi possível abrir a imagem"), _("Tente outra imagem."), geracao, True)
+            logging.warning("The chosen wallpaper file could not be opened", exc_info=True)
+            na_thread_principal(self._escolha_falhou, _("Não foi possível abrir a imagem"), _("Tente outra imagem."), geracao)
 
     def _corpo_da_busca(self, consulta: str, animada: bool, geracao: int, pasta: Optional[Path]) -> None:
         def cancelar(*_args: Any) -> None:
@@ -840,15 +889,7 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
         itens = achados[:MAX_PAPEIS]
         na_thread_principal(self._receber, geracao, [(str(item["path"]), False) for item in itens])
         pixels = tuple(lado * self._escala for lado in _celula(*alvo.grade))
-        # Seis de cada vez, na ordem da busca: uma por vez, com 15 s de limite cada, uma rede ruim seguraria a grade.
-        with ThreadPoolExecutor(max_workers=6) as executor:
-            arquivos = executor.map(lambda item: self._miniatura(str(item["thumb"]), pasta, pixels, cancelar), itens)
-            for numero, arquivo in enumerate(arquivos):
-                if self._closed or geracao != self._geracao_da_busca:
-                    executor.shutdown(wait=False, cancel_futures=True)  # o que está na fila nem começa
-                    return
-                na_thread_principal(self._previa_pronta, geracao, numero, arquivo)
-        na_thread_principal(self._fim_das_previas, geracao)
+        self._baixar_previas(geracao, itens, lambda item: self._miniatura(str(item["thumb"]), pasta, pixels, cancelar), 6)
 
     @staticmethod
     def _miniatura(url: str, pasta: Optional[Path], pixels: tuple[int, ...], cancelar: Any) -> Optional[Path]:
@@ -876,7 +917,7 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
         destino = pasta / f"{uuid4().hex}.png"
         cancelar()  # depois do `rmtree` do `fechar`, nada é gravado numa pasta que sobrou
         try:
-            with Image.open(io.BytesIO(conteudo)) as imagem:
+            with abrir_imagem(io.BytesIO(conteudo)) as imagem:
                 enquadrar(imagem.convert("RGB"), *pixels).save(destino, "png", compress_level=1)
         except (OSError, UnidentifiedImageError, ValueError, Image.DecompressionBombError):
             destino.unlink(missing_ok=True)
@@ -900,23 +941,27 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
             return
         self._preparar(conteudo, self._sufixo(url), geracao, pasta)
 
-    def _preparar(self, conteudo: bytes, sufixo: str, geracao: int, pasta: Optional[Path]) -> None:
+    def _preparar(self, origem: bytes | Path, sufixo: str, geracao: int, pasta: Optional[Path]) -> None:
         """Na thread: guarda a imagem na pasta do seletor e entrega a cópia reduzida à etapa de ajuste."""
         try:
             if pasta is None:
                 raise OSError("seletor fechado")
             arquivo = pasta / f"escolhida{sufixo}"
-            arquivo.write_bytes(conteudo)
-            with Image.open(arquivo) as imagem:
+            with abrir_imagem(io.BytesIO(origem) if isinstance(origem, bytes) else origem) as imagem:
                 imagem = imagem.convert("RGB")
                 escala = min(1.0, 2 * CAIXA_UNICA[1] * self._escala / max(1, imagem.height))
                 previa = imagem.resize(
                     (max(1, round(imagem.width * escala)), max(1, round(imagem.height * escala))), Image.LANCZOS
                 )
+            # Só depois de aberta: um arquivo enorme que não é imagem nem chega a ser copiado.
+            if isinstance(origem, bytes):
+                arquivo.write_bytes(origem)
+            else:
+                shutil.copyfile(origem, arquivo)
         # `DecompressionBombError` não herda de `OSError`: sem ela aqui a tela ficaria "Baixando…" para sempre.
         except (OSError, UnidentifiedImageError, ValueError, Image.DecompressionBombError) as erro:
             logging.warning("The chosen wallpaper could not be read: %s", erro)
-            na_thread_principal(self._show_empty, _("Não foi possível abrir a imagem"), _("Tente outra imagem."), geracao, True)
+            na_thread_principal(self._escolha_falhou, _("Não foi possível abrir a imagem"), _("Tente outra imagem."), geracao)
             return
         na_thread_principal(self._ajuste_pronto, geracao, arquivo, previa)
 
@@ -1011,13 +1056,13 @@ class SeletorDePapelDeParede(_SeletorDoSteamGridDB):
             descritor, nome = tempfile.mkstemp(prefix=self._prefixo_da_pasta, suffix=self._original.suffix)
             os.close(descritor)
             copia = Path(nome)
-            shutil.copyfile(self._original, copia)
+            trocar_insistindo(self._original, copia)  # no mesmo disco: não copia, e a imagem pode ter 50 MB
         except OSError as erro:
             logging.warning("Could not store the chosen wallpaper: %s", erro)
             if copia is not None:
                 copia.unlink(missing_ok=True)
             self._sair_do_ajuste()
-            self._show_empty(_("Não foi possível salvar a imagem"), _("Tente novamente."), erro=True)
+            self._escolha_falhou(_("Não foi possível salvar a imagem"), _("Tente novamente."), self._generation)
             return
         # A orientação que não existe neste arranjo nunca sai do meio.
         faixas = {linha["orientacao"]: linha["posicao"] / 100 for linha in self._cortes.linhas}
@@ -1206,16 +1251,17 @@ class SeletorDaSteam(BuscaDoSeletor, QAbstractListModel):
 
     def _thread_da_busca(self, consulta: str, geracao: int, helper: SteamAPIHelper) -> None:
         try:
-            candidatos = helper.find_candidates(clean_for_search(consulta))
+            with sem_esperar():
+                candidatos = helper.find_candidates(clean_for_search(consulta))
         except SteamGameNotFoundError:
             na_thread_principal(self._show_empty, _("Nenhum jogo encontrado"), _("Tente buscar por outro nome."), geracao)
             return
-        except Exception:  # noqa: BLE001  (a tela "carregando" não pode ficar presa por uma resposta inesperada)
+        except Exception as erro:  # noqa: BLE001  (a tela "carregando" não pode ficar presa por uma resposta inesperada)
             logging.warning("Steam picker search failed", exc_info=True)
             na_thread_principal(
                 self._show_empty,
                 _("Não foi possível concluir a busca"),
-                _("Verifique a conexão e tente novamente."),
+                aviso_do_limite(erro) or _("Verifique a conexão e tente novamente."),
                 geracao,
                 True,
             )
@@ -1260,21 +1306,28 @@ class SeletorDaSteam(BuscaDoSeletor, QAbstractListModel):
 
     def _thread_da_escolha(self, appid: str, geracao: int, helper: SteamAPIHelper) -> None:
         try:
-            dados = helper.get_api_data(appid)
+            with sem_esperar():
+                dados = helper.get_api_data(appid)
         except SteamNotAGameError:
-            na_thread_principal(self._show_empty, _("Este item não é um jogo"), _("Escolha outro resultado."), geracao, True)
+            na_thread_principal(self._escolha_falhou, _("Este item não é um jogo"), _("Escolha outro resultado."), geracao)
             return
-        except Exception:  # noqa: BLE001
+        except Exception as erro:  # noqa: BLE001
             logging.warning("Steam picker fetch failed", exc_info=True)
             na_thread_principal(
-                self._show_empty,
+                self._escolha_falhou,
                 _("Não foi possível obter os dados"),
-                _("Verifique a conexão e tente novamente."),
+                aviso_do_limite(erro) or _("Verifique a conexão e tente novamente."),
                 geracao,
-                True,
             )
             return
         na_thread_principal(self._escolhido, geracao, appid, dados)
+
+    def _escolha_falhou(self, titulo: str, descricao: str, geracao: int) -> None:
+        """A lista continua à mão para outra escolha; a falha vai num aviso."""
+        if geracao == self._generation and not self._closed:
+            self._buscando = False
+            self.estadoChanged.emit()
+            _avisar(titulo, descricao)
 
     def _escolhido(self, geracao: int, appid: str, dados: dict) -> None:
         if geracao != self._generation or self._closed:
@@ -1401,7 +1454,7 @@ class SeletorDoLudusavi(QAbstractListModel):
             logging.warning("Não foi possível ler a lista de jogos do Ludusavi: %s", erro)
             na_thread_principal(self._mostrar_erro, geracao)
             return
-        na_thread_principal(self._mostrar, geracao, nomes, [nome.casefold() for nome in nomes])
+        na_thread_principal(self._mostrar, geracao, nomes, [sem_acento_nem_caixa(nome) for nome in nomes])
 
     def _mostrar_erro(self, geracao: int) -> None:
         if geracao == self._geracao and self._aberto:
@@ -1416,7 +1469,7 @@ class SeletorDoLudusavi(QAbstractListModel):
         self._filtrar()
 
     def _filtrar(self) -> None:
-        termo = self._busca.strip().casefold()
+        termo = sem_acento_nem_caixa(self._busca.strip())
         self.beginResetModel()
         self._filtrados = [n for n, c in zip(self._todos, self._chaves, strict=True) if termo in c]
         self.endResetModel()
