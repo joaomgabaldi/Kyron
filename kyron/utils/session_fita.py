@@ -35,6 +35,7 @@ from kyron.utils import calibracao as calibracao_mod
 from kyron.utils import recuperacao_fitas
 from kyron.utils import tela_do_jogo
 from kyron.utils.cor_da_capa import dominante
+from kyron.utils.gravar_atomico import apagar_insistindo, gravar_atomico
 from kyron.utils.ler_json import ler_json
 
 if TYPE_CHECKING:
@@ -68,30 +69,45 @@ class Cor(NamedTuple):
     brilho: int
 
 
-def _gravar_json(caminho: Path, dados: dict[str, Any]) -> None:
-    """Grava um JSON num temporário e troca, para não perder o arquivo se a energia cair. Nunca levanta (thread de UI); a pasta entra no mesmo ``try`` porque falha pelos mesmos motivos."""
-    temporario = caminho.with_name(caminho.name + ".tmp")
+def _gravar_json(caminho: Path, dados: dict[str, Any]) -> bool:
+    """Grava um JSON e diz se deu certo. Nunca levanta (thread de UI)."""
     try:
-        caminho.parent.mkdir(parents=True, exist_ok=True)
-        temporario.write_text(json.dumps(dados), encoding="utf-8")
-        temporario.replace(caminho)
+        gravar_atomico(caminho, json.dumps(dados))
     except OSError as erro:
         logging.warning("Não foi possível gravar %s: %s", caminho.name, erro)
+        return False
+    return True
 
+
+# Ler o `fitas.json`, trocar um campo e gravar é um passo só: a recuperação e as telas gravam de threads diferentes, e a última apagaria a mudança da outra.
+_TRAVA_ARQUIVO = threading.RLock()
+# A última lista lida ou gravada e de que arquivo: é o que vale enquanto o arquivo está preso.
+_ultima_lista: tuple[Optional[Path], list[Fita]] = (None, [])
 
 
 def fitas() -> list[Fita]:
+    """As fitas configuradas. Nunca levanta: com o arquivo preso vale a última lista conhecida. Quem vai gravar, ou concluir que não há nenhuma, usa ``ler_fitas``."""
     try:
-        dados = json.loads(shared.fitas_arquivo.read_text(encoding="utf-8"))
+        return ler_fitas()
+    except OSError as erro:
+        logging.warning("Não foi possível ler %s agora: %s", shared.fitas_arquivo.name, erro)
+        caminho, lista = _ultima_lista
+        return list(lista) if caminho == shared.fitas_arquivo else []
+
+
+def ler_fitas() -> list[Fita]:
+    """As fitas do arquivo; levanta ``OSError`` se não foi possível lê-lo agora (o que não quer dizer que não haja nenhuma)."""
+    global _ultima_lista  # noqa: PLW0603
+    try:
+        dados = ler_json(shared.fitas_arquivo)
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as erro:
+        dados = None
+    except (ValueError, RecursionError) as erro:
         logging.warning("Lista de fitas ilegível (%s): %s", shared.fitas_arquivo.name, erro)
-        return []
-    if not isinstance(dados, dict):
-        return []
+        dados = None
+    itens = dados.get("fitas") if isinstance(dados, dict) else None
     achadas = []
-    for item in dados.get("fitas", []):
+    for item in itens if isinstance(itens, list) else []:
         try:
             achadas.append(
                 Fita(
@@ -106,6 +122,7 @@ def fitas() -> list[Fita]:
             )
         except (KeyError, TypeError):
             logging.warning("Fita ignorada por estar incompleta no arquivo")
+    _ultima_lista = (shared.fitas_arquivo, list(achadas))
     return achadas
 
 
@@ -113,13 +130,33 @@ def _teto(valor: Any) -> int:
     """O brilho por dispositivo lido do arquivo; valor mexido à mão vale 100 e não tira o dispositivo da lista."""
     try:
         return max(1, min(100, int(valor)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 100
 
 
-def gravar_fitas(lista: list[Fita]) -> None:
-    conteudo = {"fitas": [fita._asdict() for fita in lista]}
-    _gravar_json(shared.fitas_arquivo, conteudo)
+def gravar_fitas(lista: list[Fita]) -> bool:
+    """Troca a lista inteira e diz se gravou."""
+    global _ultima_lista  # noqa: PLW0603
+    with _TRAVA_ARQUIVO:
+        if not _gravar_json(shared.fitas_arquivo, {"fitas": [fita._asdict() for fita in lista]}):
+            return False
+        _ultima_lista = (shared.fitas_arquivo, list(lista))
+        return True
+
+
+def mudar_fitas(mudancas: dict[str, dict[str, Any]]) -> bool:
+    """Troca só estes campos destas fitas (id → campos); o resto do arquivo fica como está. ``False`` se nada foi gravado: arquivo preso, disco, ou nenhuma delas na lista."""
+    if not mudancas:
+        return True
+    with _TRAVA_ARQUIVO:
+        try:
+            todas = ler_fitas()
+        except OSError as erro:
+            logging.warning("Não foi possível ler %s; nada foi gravado: %s", shared.fitas_arquivo.name, erro)
+            return False
+        if not any(fita.id in mudancas for fita in todas):
+            return False
+        return gravar_fitas([fita._replace(**mudancas.get(fita.id, {})) for fita in todas])
 
 
 
@@ -132,7 +169,7 @@ def _ler_sidecar(game_id: str) -> Optional[dict[str, Any]]:
         dados = ler_json(_sidecar(game_id))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as erro:
+    except (OSError, ValueError, RecursionError) as erro:
         logging.warning("Cor da fita ilegível (%s): %s", _sidecar(game_id).name, erro)
         return None
     return dados if isinstance(dados, dict) else None
@@ -145,12 +182,19 @@ def escolhida(game_id: str) -> bool:
 
 def cor_escolhida(game_id: str) -> Optional[Cor]:
     """A cor manual gravada para ``game_id``, ou ``None`` se for automática (segue a capa). Usado pelo backup."""
-    dados = _ler_sidecar(game_id)
+    return _cor_manual(_ler_sidecar(game_id))
+
+
+def _cor_manual(dados: Optional[dict[str, Any]]) -> Optional[Cor]:
+    """A cor escolhida que está neste sidecar, trazida para dentro dos limites do módulo; ``None`` se não há ou é ilegível."""
     if not dados or not dados.get("locked"):
         return None
+    brilho = _brilho_de(dados)
+    if brilho is None:
+        return None
     try:
-        return Cor(int(dados["matiz"]), int(dados["saturacao"]), int(dados["brilho"]))
-    except (KeyError, TypeError, ValueError):
+        return Cor(int(dados["matiz"]) % 360, max(0, min(1000, int(dados["saturacao"]))), brilho)
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 
@@ -181,7 +225,7 @@ def redefinir(game_id: str) -> None:
 
 def _apagar_sidecar(game_id: str) -> None:
     try:
-        _sidecar(game_id).unlink(missing_ok=True)
+        apagar_insistindo(_sidecar(game_id))
     except OSError as erro:
         logging.warning("Não foi possível apagar a cor da fita: %s", erro)
 
@@ -190,7 +234,7 @@ def _brilho_de(dados: dict[str, Any]) -> Optional[int]:
     """O brilho gravado, ou ``None`` se não estiver lá ou for ilegível (sidecar mexido à mão)."""
     try:
         return max(BRILHO_MINIMO, min(BRILHO_CHEIO, int(dados["brilho"])))
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 
@@ -261,15 +305,10 @@ def cor_do_jogo(game: "Game") -> Cor:
     """A cor que este jogo veste: a escolhida, a da capa ou a do app."""
     dados = _ler_sidecar(game.game_id)
     if dados and dados.get("locked"):
-        # Sidecar mexido à mão (``"matiz": null``) não pode levantar aqui (thread de UI): vale o automático.
-        try:
-            return Cor(
-                int(dados.get("matiz", tom_do_app()[0])),
-                int(dados.get("saturacao", tom_do_app()[1])),
-                int(dados.get("brilho", brilho_padrao())),
-            )
-        except (TypeError, ValueError):
-            logging.warning("Cor da fita de %s ilegível; vale a automática", game.game_id)
+        cor = _cor_manual(dados)
+        if cor is not None:
+            return cor
+        logging.warning("Cor da fita de %s ilegível; vale a automática", game.game_id)
 
     brilho = _brilho_de(dados) if dados and not dados.get("locked") else None
     return cor_da_capa(game.get_cover_path(), brilho)
@@ -300,6 +339,8 @@ def rgb_para_cor(vermelho: float, verde: float, azul: float, brilho: int) -> Cor
 DP_LIGADA = "20"
 DP_MODO = "21"
 DP_COR = "24"
+# O que cada modo que não é o de cor guarda: o branco, o brilho (22) e a temperatura (23); a cena, o desenho dela (25).
+DPS_DO_MODO = {"white": ("22", "23"), "scene": ("25",)}
 
 # Folgado para uma resposta de milissegundos e curto para a thread não ficar pendurada quando a fita sumiu.
 ESPERA = 5
@@ -355,6 +396,8 @@ _suspensas: set[str] = set()
 _suspensa_em: dict[str, float] = {}
 _fora_do_ar: dict[str, float] = {}
 _fitas_da_sessao: set[str] = set()
+# As que ficaram por devolver de uma execução anterior e ainda não responderam nesta: nada foi pintado nelas, e tentá-las no fechamento custaria a espera inteira toda vez.
+_orfas_mudas: set[str] = set()
 _TRAVA_CONEXOES = threading.Lock()
 
 
@@ -471,6 +514,7 @@ def _conversar(fita: Fita, acao: Any) -> Optional[Any]:
         if not falhou:
             _falhas.pop(fita.id, None)
             _ultimo_erro.pop(fita.id, None)
+            _orfas_mudas.discard(fita.id)
             return resposta
         if not guardada:
             break
@@ -575,47 +619,81 @@ def fechar_conexoes() -> None:
         _fechar_conexao(modulo)
 
 
-def ler_estado(fita: Fita) -> Optional[dict[str, Any]]:
-    """Se a fita está acesa e em que cor; ``None`` se não responde. Espera a resposta da consulta pelo tipo, não a primeira mensagem: no arranque com órfãos,
-    a segunda cópia do último aviso ainda está a caminho, e um aviso só com a cor, lido como estado, faria a fita acesa passar por apagada."""
+def _consultar(modulo: Any) -> dict[str, Any]:
+    """Pergunta o estado e devolve ``{"dps": ...}`` ou ``{"Error": ...}``. Espera a resposta da consulta pelo tipo, não a primeira mensagem: no arranque com órfãos,
+    a segunda cópia do último aviso ainda está a caminho, e um aviso só com a cor, lido como estado, faria a fita acesa passar por apagada.
 
-    def consultar(modulo: Any) -> Any:
+    Resposta sem o liga/desliga não é estado (lida como apagada, o fechamento desligaria uma luz acesa). Pergunta-se de novo uma vez: há módulo ("device22") que recusa a primeira
+    consulta, e é nela que a tinytuya descobre que a pergunta tem de dizer quais pontos quer; a resposta dele vem como aviso.
+    """
+    for _vez in range(2):
         resposta = modulo.status(nowait=True)
         if isinstance(resposta, dict) and resposta.get("Error"):
             return resposta
-        dps = _esperar(modulo, lambda cmd, _dps: cmd in RESPOSTAS_DA_CONSULTA)
-        return {"Error": "a fita não respondeu à consulta"} if dps is None else {"dps": dps}
+        por_aviso = getattr(modulo, "dev_type", "") == "device22"
+        dps = _esperar(
+            modulo, lambda cmd, dps: cmd in RESPOSTAS_DA_CONSULTA or (por_aviso and DP_LIGADA in dps)
+        )
+        if dps is None:
+            return {"Error": "a fita não respondeu à consulta"}
+        if DP_LIGADA in dps:
+            return {"dps": dps}
+        modulo.add_dps_to_request([20, 21, 22, 23, 24, 25])
+    return {"Error": "a resposta da fita à consulta não se deixou ler"}
 
-    resposta = _conversar(fita, consultar)
-    dps = (resposta or {}).get("dps") if isinstance(resposta, dict) else None
-    if not isinstance(dps, dict):
+
+def ler_estado(fita: Fita) -> Optional[dict[str, Any]]:
+    """Se a fita está acesa e em que cor, branco ou cena; ``None`` se não responde ou a resposta não se deixa ler."""
+    resposta = _conversar(fita, _consultar)
+    if resposta is None:
         return None
+    dps = resposta["dps"]
     estado = {
-        "ligada": bool(dps.get(DP_LIGADA, False)),
+        "ligada": bool(dps[DP_LIGADA]),
         "cor": str(dps.get(DP_COR, "")),
     }
-    _mostrada[fita.id] = (estado["ligada"], estado["cor"])
+    modo = str(dps.get(DP_MODO) or "colour")
+    if modo != "colour":
+        estado["modo"] = modo
+        estado["dados"] = {ponto: dps[ponto] for ponto in DPS_DO_MODO.get(modo, ()) if ponto in dps}
+    # Em branco ou em cena a cor guardada não é a que aparece: sem ela, a próxima troca vai direto, em vez de deslizar a partir de uma cor de outro dia.
+    _mostrada[fita.id] = (estado["ligada"], estado["cor"] if modo == "colour" else "")
     return estado
 
 
-def aplicar(fita: Fita, ligada: bool, cor_hex: str) -> bool:
-    """Manda cor e estado para uma fita; nunca levanta e devolve se deu certo.
+def _valores_do_modo(estado: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """O comando que põe a fita de volta no branco ou na cena do estado guardado; ``None`` se ela estava em cor (ou se o estado é de antes de o modo ser guardado)."""
+    modo = estado.get("modo")
+    if not isinstance(modo, str) or modo in ("", "colour"):
+        return None
+    dados = estado.get("dados")
+    valores = {DP_MODO: modo, **(dados if isinstance(dados, dict) else {})}
+    if len(valores) == 1:
+        # O aviso da fita nunca traz o modo: sozinho, o comando não teria como ser confirmado.
+        valores[DP_LIGADA] = bool(estado.get("ligada"))
+    return valores
+
+
+def aplicar(
+    fita: Fita, ligada: bool, cor_hex: str, valores: Optional[dict[str, Any]] = None
+) -> bool:
+    """Manda cor e estado para uma fita; nunca levanta e devolve se deu certo. ``valores`` (``_valores_do_modo``) põe um branco ou uma cena no lugar da cor.
 
     Sem cor, só o liga/desliga vai (mandar ``24: ""`` faz o módulo recusar o comando todo). Apagar vai em dois passos, o desliga antes da cor (junto, a fita piscava no brilho de antes); a cor vai depois para ela não guardar o último degrau do fade, a 1%. Acender vai com a cor antes do liga (a fita guarda a última cor e, junto, acenderia no vermelho de ontem antes de obedecer).
     """
-    if not cor_hex:
+    if valores is None and cor_hex:
+        valores = {DP_MODO: "colour", DP_COR: cor_hex}
+    if not valores:
         feito = _mandar(fita, {DP_LIGADA: ligada})
     elif not ligada:
-        feito = _mandar(fita, {DP_LIGADA: False}) and _mandar(
-            fita, {DP_MODO: "colour", DP_COR: cor_hex}
-        )
+        feito = _mandar(fita, {DP_LIGADA: False}) and _mandar(fita, valores)
     else:
-        feito = _mandar(fita, {DP_MODO: "colour", DP_COR: cor_hex}) and _mandar(
-            fita, {DP_LIGADA: True}
-        )
+        feito = _mandar(fita, valores) and _mandar(fita, {DP_LIGADA: True})
 
     # Falha no meio: não se sabe o que a fita mostra, e o próximo fade vai direto.
-    if feito:
+    if feito and valores and valores[DP_MODO] != "colour":
+        _mostrada[fita.id] = (ligada, "")
+    elif feito:
         _mostrada[fita.id] = (ligada, cor_hex or _mostrada.get(fita.id, (False, ""))[1])
     else:
         _mostrada.pop(fita.id, None)
@@ -806,11 +884,15 @@ def _reservar(alvos: list[Fita]) -> dict[str, int]:
 
 
 def _transitar(
-    fita: Fita, ligada: bool, cor_hex: str, geracao: Optional[int] = None
+    fita: Fita,
+    ligada: bool,
+    cor_hex: str,
+    geracao: Optional[int] = None,
+    valores: Optional[dict[str, Any]] = None,
 ) -> bool:
     """Leva a fita ao estado pedido deslizando e confirma o fim. Síncrona: segura a fita do primeiro degrau ao comando final, para duas trocas não se misturarem.
 
-    Falso se o fim falhou ou se outra troca tomou o lugar. ``geracao`` é o número de ``_reservar``; sem ele, tira agora.
+    Falso se o fim falhou ou se outra troca tomou o lugar. ``geracao`` é o número de ``_reservar``; sem ele, tira agora. Com ``valores`` (branco ou cena, ``aplicar``) acende direto, sem fade.
     """
     if geracao is None:
         geracao = _reservar([fita])[fita.id]
@@ -851,7 +933,7 @@ def _transitar(
 
         if not _vigente(fita, geracao):
             return False
-        return aplicar(fita, ligada, cor_hex)
+        return aplicar(fita, ligada, cor_hex, valores)
 
 
 
@@ -871,13 +953,17 @@ def ips_da_varredura(achados: dict[str, Any]) -> dict[str, str]:
     return mapa
 
 
+# As versões do protocolo que a tinytuya fala. O anúncio é texto que qualquer aparelho da rede pode mandar: outra coisa não é aceita.
+VERSOES_CONHECIDAS = ("3.1", "3.2", "3.3", "3.4", "3.5")
+
+
 def versoes_da_varredura(achados: dict[str, Any]) -> dict[str, str]:
     """A versão do protocolo de cada módulo achado, por id: o assistente grava a fita com ela (um módulo 3.4 ou 3.5 falado como 3.3 nunca responde)."""
     mapa = {}
     for dados in (achados or {}).values():
         identificador = (dados or {}).get("gwId")
         versao = (dados or {}).get("version")
-        if identificador and versao:
+        if identificador and str(versao) in VERSOES_CONHECIDAS:
             mapa[str(identificador)] = str(versao)
     return mapa
 
@@ -903,17 +989,6 @@ def enderecos_na_rede(esperar: bool = True) -> Optional[tuple[dict[str, str], di
         _TRAVA_VARREDURA.release()
 
 
-def atualizar_fita(id_da_fita: str, **campos: str) -> Optional[Fita]:
-    """Troca só estes campos da fita no arquivo e devolve a fita nova (``None`` se ela saiu da lista). Relê o arquivo: brilho e calibração gravados no meio-tempo ficam."""
-    todas = fitas()
-    for indice, fita in enumerate(todas):
-        if fita.id == id_da_fita:
-            todas[indice] = fita._replace(**campos)
-            gravar_fitas(todas)
-            return todas[indice]
-    return None
-
-
 # Com o assistente aberto a recuperação não varre: os dois brigariam pelo soquete de broadcast, e o assistente grava as fitas por conta própria.
 _assistente_aberto = False
 
@@ -928,8 +1003,30 @@ def assistente_fechou() -> None:
     _assistente_aberto = False
 
 
+def _responde(fita: Fita) -> bool:
+    """Se a fita fala neste endereço, com esta versão e esta chave. Numa conexão à parte, sem contar falha: é a prova antes de gravar o que a rede anunciou."""
+    modulo = None
+    with _trava_da(fita):
+        try:
+            modulo = _dispositivo(fita)
+            resposta = _consultar(modulo)
+        except Exception as erro:  # a tinytuya levanta de tudo
+            resposta = {"Error": str(erro)}
+        finally:
+            if modulo is not None:
+                _fechar_conexao(modulo)
+    if not resposta.get("Error"):
+        return True
+    codigo = resposta.get("Err")
+    _ultimo_erro[fita.id] = None if codigo is None else str(codigo)
+    return False
+
+
 def _recuperar() -> None:
-    """Uma rodada de recuperação das fitas suspensas: acha o que mudou (IP, versão, chave), grava e deixa a retentativa reconectar. Não retoma a fita."""
+    """Uma rodada de recuperação das fitas suspensas: acha o que mudou (IP, versão, chave), grava e deixa a retentativa reconectar. Não retoma a fita.
+
+    O IP e a versão vêm de um anúncio que qualquer aparelho da rede pode mandar: só são gravados depois de a fita responder neles.
+    """
     if _assistente_aberto or not _suspensas_configuradas():
         return
     achado = enderecos_na_rede(esperar=False)
@@ -938,22 +1035,31 @@ def _recuperar() -> None:
     ips, versoes = achado
     for fita in fitas():
         # Reconferido a cada fita: a varredura e a nuvem levam segundos, e o assistente pode ter aberto nesse meio-tempo.
-        if _assistente_aberto:
+        if _assistente_aberto or _fechando:
             return
         if fita.id not in _suspensas:
             continue
         mudanca = recuperacao_fitas.diagnosticar(fita, _ultimo_erro.get(fita.id), ips, versoes)
+        anunciados = {}
+        if mudanca.ip:
+            anunciados["ip"] = mudanca.ip
+        if mudanca.versao:
+            anunciados["versao"] = mudanca.versao
+        candidata = fita._replace(**anunciados)
         novos: dict[str, str] = {}
-        if mudanca.ip and mudanca.ip != fita.ip:
-            novos["ip"] = mudanca.ip
-        if mudanca.versao and mudanca.versao != fita.versao:
-            novos["versao"] = mudanca.versao
-        if mudanca.buscar_chave:
-            chave = recuperacao_fitas.chave_da_nuvem(fita)
-            if chave and not _assistente_aberto:
+        if anunciados and _responde(candidata):
+            novos = anunciados
+        # No endereço e na versão anunciados, a recusa que sobra é a da chave.
+        elif recuperacao_fitas.diagnosticar(
+            candidata, _ultimo_erro.get(fita.id), ips, versoes
+        ).buscar_chave:
+            chave = recuperacao_fitas.chave_da_nuvem(candidata)
+            if chave:
                 novos["key"] = chave
+                if anunciados and _responde(candidata._replace(key=chave)):
+                    novos.update(anunciados)
         # O log vem depois da gravação: a rodada que o assistente interrompe, ou a da fita removida, não gravou nada.
-        if not novos or _assistente_aberto or atualizar_fita(fita.id, **novos) is None:
+        if not novos or _assistente_aberto or not mudar_fitas({fita.id: novos}):
             continue
         if "ip" in novos:
             logging.info("Fita %s: IP %s → %s", fita.nome, fita.ip, novos["ip"])
@@ -1037,7 +1143,7 @@ def _pintar_fita(
 # A cor que a prévia ainda deve mostrar em cada fita e as fitas com thread servindo. Arrastar o brilho gera dezenas de valores por segundo, cada um uma conversa de rede: guarda-se só o último e a thread pega o mais recente ao terminar o anterior. Uma thread por fita (uma muda leva segundos para desistir).
 # A fita vai junto do pedido, não a da thread, que pintaria com a calibração de antes do Concluir do assistente.
 _previa_alvos: dict[
-    str, tuple[Fita, Cor, Optional[dict[str, int]], Optional[dict[str, Any]]]
+    str, tuple[Fita, Cor, Optional[dict[str, int]], Optional[dict[str, Any]], Optional[int]]
 ] = {}
 _previa_vivas: set[str] = set()
 _PREVIA = threading.Lock()
@@ -1071,11 +1177,16 @@ def _previa_em(
 ) -> None:
     if not ligada():
         return
+    alvos = [fita for fita in fitas() if fita.id in cores]
+    with _TRAVA_PULSO:
+        # Depois desta marca a devolução do fechamento é a última a falar com as fitas.
+        if _fechando:
+            return
+        # A vez de agora, sem tirar outra: a prévia não interrompe o fade em curso (que pode ser o que acende a fita), mas perde para a troca pedida depois dela.
+        vezes = {fita.id: _geracoes.get(fita.id) for fita in alvos}
     with _PREVIA:
-        for fita in fitas():
-            if fita.id not in cores:
-                continue
-            _previa_alvos[fita.id] = (fita, cores[fita.id], tetos, calibracoes)
+        for fita in alvos:
+            _previa_alvos[fita.id] = (fita, cores[fita.id], tetos, calibracoes, vezes[fita.id])
             if fita.id not in _previa_vivas:
                 _previa_vivas.add(fita.id)
                 _em_thread(lambda fita=fita: _servir_previa(fita))
@@ -1088,7 +1199,41 @@ def _servir_previa(fita: Fita) -> None:
             if alvo is None:
                 _previa_vivas.discard(fita.id)
                 return
-        _pintar_fita(*alvo)
+        *pedido, vez = alvo
+        if not _sabe_devolver(fita):
+            continue
+        with _trava_da(fita):
+            if _geracoes.get(fita.id) == vez:
+                _pintar_fita(*pedido)
+
+
+def _sabe_devolver(fita: Fita) -> bool:
+    """O app só pinta a fita que o fechamento sabe devolver: a que ainda não tem estado de antes o tem lido agora (rede: fora da thread de UI)."""
+    return _aprender_estado([fita]) and fita.id in _estados_guardados()
+
+
+def testar(parar: threading.Event) -> list[str]:
+    """O "Testar" das Preferências: acende as fitas na cor do app, todas ao mesmo tempo, até ``parar``. Devolve os nomes das que não responderam, que ficam com o vigia. Síncrono (rede)."""
+    cor = cor_do_app()
+    alvos = fitas()
+    with _TRAVA_PULSO:
+        if _fechando:
+            return []
+        geracoes = _reservar(alvos)
+
+    def respondeu(fita: Fita) -> bool:
+        sabe = _sabe_devolver(fita)
+        with _trava_da(fita):
+            # A vez é conferida com a trava da fita: a devolução do fechamento (ou a sessão que começou) vence o teste.
+            if parar.is_set() or _fechando or not _vigente(fita, geracoes[fita.id]):
+                return True
+            if sabe and aplicar(fita, True, hsv_hex(na_fita(cor, fita))):
+                return True
+        _suspender(fita)
+        return False
+
+    responderam = _em_paralelo(alvos, respondeu)
+    return [fita.nome for fita, feito in zip(alvos, responderam) if not feito]
 
 
 def tom_do_app() -> tuple[int, int]:
@@ -1128,7 +1273,7 @@ def _estado_de(alvos: list[Fita]) -> dict[str, dict[str, Any]]:
 
 
 def _guardar_e_vestir() -> None:
-    """Guarda o estado das fitas que ainda não têm um e acende na cor do app as que têm (com a ``_TRAVA_ARRANQUE``).
+    """Guarda o estado das fitas que ainda não têm um e acende na cor do momento as que têm (com a ``_TRAVA_ARRANQUE``).
 
     Só se lê a fita que falta na chave: relê-la gravaria por cima a cor que o app pintou, e o fechamento devolveria as fitas à cor do app para sempre. Só se pinta a fita que está na chave (uma que não respondeu à leitura ficaria na cor do app sem estado para voltar). Nenhuma lida, nada é gravado: a chave nunca vira ``"{}"``.
     """
@@ -1137,12 +1282,37 @@ def _guardar_e_vestir() -> None:
 
     configuradas = fitas()
     _guardar_estado(configuradas)
-    _vestir(cor_do_app(), _guardadas())
+    _vestir_o_momento(_guardadas())
     # Uma falha na abertura já suspende: esperar três deixaria a fita que mudou de IP fora do ar até a terceira troca de cor.
     for fita in configuradas:
         # A já suspensa também: a que voltou à suspensão sem falhas (rodada sem cor) ficaria sem vigia depois de desligar e religar.
         if _falhas.get(fita.id) or fita.id in _suspensas:
             _suspender(fita)
+
+
+def _vestir_o_momento(alvos: list[Fita]) -> None:
+    """Acende as fitas na cor do jogo, se há sessão, ou na do app. O jogo pode ter aberto enquanto os estados eram lidos: a sessão não pintou estas fitas, que ainda não tinham estado guardado."""
+    global _cor_ambiente, _teto_da_sessao  # noqa: PLW0603
+    while True:
+        with _TRAVA_PULSO:
+            sessao, jogo, cor = _acompanhamento, _jogo_da_sessao, _cor_ambiente
+        if cor is None:
+            # Fora da trava: a cor do jogo sai da capa, e calculá-la abre uma imagem.
+            cor = cor_do_app() if jogo is None else cor_do_jogo(jogo)
+        with _TRAVA_PULSO:
+            if _fechando:
+                return
+            # A sessão começou ou acabou no meio da conta: a cor é outra.
+            if _acompanhamento is not sessao:
+                continue
+            if jogo is not None:
+                if _cor_ambiente is None:
+                    _cor_ambiente, _teto_da_sessao = cor, cor.brilho
+                cor = _cor_ambiente
+                _fitas_da_sessao.update(fita.id for fita in alvos)
+            geracoes = _reservar(alvos)
+        break
+    _vestir(cor, alvos, geracoes)
 
 
 def _guardar_estado(alvos: list[Fita]) -> None:
@@ -1153,12 +1323,31 @@ def _guardar_estado(alvos: list[Fita]) -> None:
         _juntar_estados(novos)
 
 
+def _aprender_estado(alvos: list[Fita]) -> bool:
+    """O ``_guardar_estado`` de quem não tem a ``_TRAVA_ARRANQUE``. ``False`` se o app está fechando.
+
+    Lido fora da trava: a fita muda segura a leitura pela espera inteira, e o fechamento espera a trava para devolver.
+    """
+    lidos = _estado_de([fita for fita in alvos if fita.id not in _estados_guardados()])
+    if lidos:
+        with _TRAVA_ARRANQUE:
+            # Sob a trava: a devolução do fechamento a toma depois de marcar ``_fechando``, então o que é gravado aqui ainda é devolvido.
+            if _fechando:
+                return False
+            _juntar_estados(lidos)
+    return True
+
+
 def _juntar_estados(novos: dict[str, Any]) -> None:
     """Junta à chave os estados lidos sem trocar um já guardado (chamar com a ``_TRAVA_ARRANQUE``): o guardado é o de antes do app, e o lido agora pode já ser a cor do app."""
     estados = _estados_guardados()
     for identificador, estado in novos.items():
         estados.setdefault(identificador, estado)
-    shared.schema.set_string(CHAVE_ESTADO, json.dumps(estados))
+    _gravar_estados(estados)
+
+
+def _gravar_estados(estados: dict[str, Any]) -> None:
+    shared.schema.set_string(CHAVE_ESTADO, json.dumps(estados) if estados else "")
 
 
 def _estados_guardados() -> dict[str, Any]:
@@ -1175,11 +1364,13 @@ def _guardadas() -> list[Fita]:
     return [fita for fita in fitas() if fita.id in estados]
 
 
-def _repor(fita: Fita, estado: Any) -> None:
-    """Devolve uma fita ao estado guardado, deslizando. Estado que não é dicionário é chave mexida à mão e não pode virar ``AttributeError``."""
+def _repor(fita: Fita, estado: Any) -> bool:
+    """Devolve uma fita ao estado guardado, deslizando, e diz se não há mais o que tentar. Estado que não é dicionário é chave mexida à mão e não pode virar ``AttributeError``."""
     if not isinstance(estado, dict):
-        return
-    _transitar(fita, bool(estado.get("ligada")), str(estado.get("cor", "")))
+        return True
+    valores = _valores_do_modo(estado)
+    cor_hex = "" if valores else str(estado.get("cor", ""))
+    return _transitar(fita, bool(estado.get("ligada")), cor_hex, None, valores)
 
 
 def devolver_removidas(removidas: list[Fita]) -> None:
@@ -1188,33 +1379,41 @@ def devolver_removidas(removidas: list[Fita]) -> None:
     Com a ``_TRAVA_ARRANQUE``: o reacender disparado ao fechar o assistente também lê e grava a chave, e a última gravação apagaria a outra.
     """
     with _TRAVA_ARRANQUE:
+        # A suspensa também é tentada: depois daqui o app não a conhece mais.
+        retomar({fita.id for fita in removidas})
         estados = _estados_guardados()
-        if not estados:
-            return
-
         saindo = [(fita, estados.pop(fita.id, None)) for fita in removidas]
-        _em_paralelo(
-            [par for par in saindo if par[1] is not None],
-            lambda par: _repor(par[0], par[1]),
-        )
+        devolver = [par for par in saindo if par[1] is not None]
+        _em_paralelo(devolver, lambda par: _repor(par[0], par[1]))
+        if devolver:
+            _gravar_estados(estados)
 
-        shared.schema.set_string(CHAVE_ESTADO, json.dumps(estados) if estados else "")
+    for fita in removidas:
+        # O módulo aceita uma conexão por vez, e o batimento manteria esta aberta sem uso.
+        with _trava_da(fita):
+            guardada = _conexoes.get(fita.id)
+            if guardada is not None:
+                _descartar(fita, guardada[1])
 
 
 def _devolver() -> None:
     if not shared.schema.get_string(CHAVE_ESTADO):
         return
 
-    por_id = {fita.id: fita for fita in fitas()}
+    try:
+        por_id = {fita.id: fita for fita in ler_fitas()}
+    except OSError as erro:
+        logging.warning("Lista de fitas presa; a devolução fica para o próximo arranque: %s", erro)
+        return
     devolver = [
         (por_id[identificador], estado)
         for identificador, estado in _estados_guardados().items()
         if identificador in por_id
     ]
-    _em_paralelo(devolver, lambda par: _repor(par[0], par[1]))
+    voltaram = _em_paralelo(devolver, lambda par: par[0].id not in _orfas_mudas and _repor(par[0], par[1]))
 
-    # Limpa mesmo se alguma fita não respondeu: insistir numa fita fora da tomada deixaria o app tentando desfazer em todo arranque.
-    shared.schema.set_string(CHAVE_ESTADO, "")
+    # Quem não voltou fica na chave: sem ela, a cor do app que a fita ainda mostra seria lida no próximo arranque como o estado de antes, e o de verdade se perderia.
+    _gravar_estados({fita.id: estado for (fita, estado), voltou in zip(devolver, voltaram) if not voltou})
 
 
 def restaurar_orfaos() -> None:
@@ -1222,6 +1421,7 @@ def restaurar_orfaos() -> None:
     if shared.schema.get_string(CHAVE_ESTADO):
         logging.info("Fitas de uma sessão anterior encontradas; desfazendo")
         _devolver()
+        _orfas_mudas.update(set(_estados_guardados()) & set(_falhas))
 
 
 def _arrancar() -> None:
@@ -1629,14 +1829,8 @@ def _retentar_suspensas() -> bool:
     # O relógio é lido antes: o tempo da tentativa que falhar também foi fora do ar.
     inicio = _agora()
     retomar({fita.id for fita in candidatas})
-    # Lido fora da trava: a fita muda segura a leitura pela espera inteira, e o fechamento espera a trava para devolver.
-    lidos = _estado_de([fita for fita in candidatas if fita.id not in _estados_guardados()])
-    if lidos:
-        with _TRAVA_ARRANQUE:
-            # Sob a trava: a devolução do fechamento a toma depois de marcar ``_fechando``, então o que é gravado aqui ainda é devolvido.
-            if _fechando:
-                return False
-            _juntar_estados(lidos)
+    if not _aprender_estado(candidatas):
+        return False
     estados = _estados_guardados()
     do_app = cor_do_app()
     with _TRAVA_PULSO:
@@ -1977,7 +2171,7 @@ def testar_pulso() -> None:
 
 def _devolver_no_fechamento() -> None:
     """A devolução do fechamento, na vez dela: espera um arranque ou reacender em curso (junto, o vestir dele e a devolução disputariam cada fita, e se o vestir vencesse a fita ficaria na cor do app com a chave já limpa).
-    A espera cabe no prazo do fechamento; estourado, a chave fica para o próximo arranque. As fitas suspensas também são tentadas: é a última chance de devolvê-las antes de a chave ser limpa.
+    A espera cabe no prazo do fechamento; estourado, a chave fica para o próximo arranque. As fitas suspensas também são tentadas, pois podem ter voltado agora; menos as ``_orfas_mudas``, que ficam na chave.
     """
     if not _TRAVA_ARRANQUE.acquire(timeout=PRAZO_FECHAMENTO):
         return

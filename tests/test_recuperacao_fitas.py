@@ -1,10 +1,16 @@
+import json
 import logging
+from types import SimpleNamespace
 
 import pytest
+import requests
 
 from kyron.utils import recuperacao_fitas, tuya_conta
 from kyron.utils.recuperacao_fitas import Mudanca, chave_da_nuvem, diagnosticar
 from kyron.utils.session_fita import Fita
+
+# O conftest troca a fábrica por uma que levanta; os testes dela usam a de verdade, com o `requests` falso.
+_nuvem_de_verdade = recuperacao_fitas.nuvem
 
 F34 = Fita("Sala", "eb1", "10.0.0.5", "k", "3.4")
 F33 = Fita("Sala", "eb1", "10.0.0.5", "k", "3.3")
@@ -120,3 +126,33 @@ def test_erro_da_nuvem_mascara_credenciais(nuvem_falsa, caplog):
 def test_resposta_de_erro_nao_levanta(nuvem_falsa):
     nuvem_falsa["resposta"] = {"Error": "x"}
     assert chave_da_nuvem(F34) is None
+
+
+def _requests_falso(monkeypatch, lista):
+    """A rede da nuvem trocada: o token sempre vale e a lista responde ``lista``. Devolve o tempo limite de cada pedido."""
+    prazos = []
+
+    def get(url, **kwargs):
+        prazos.append(kwargs.get("timeout"))
+        corpo = {"success": True, "t": 1, "result": {"access_token": "t"}} if "token?" in url else lista
+        texto = json.dumps(corpo)
+        return SimpleNamespace(text=texto, content=texto.encode(), status_code=200)
+
+    monkeypatch.setattr(requests, "get", get)
+    return prazos
+
+
+def test_todo_pedido_a_nuvem_tem_tempo_limite(monkeypatch):
+    prazos = _requests_falso(monkeypatch, {"success": True, "result": {"devices": [], "has_more": False}})
+    da_nuvem = _nuvem_de_verdade("us", "ID", "SEGREDO")
+    assert da_nuvem.getdevices() == []
+    assert len(prazos) == 2 and None not in prazos
+    assert recuperacao_fitas.recusa_da_lista(da_nuvem) is None
+
+
+def test_assinatura_vencida_vai_ao_log_com_o_codigo(nuvem_falsa, monkeypatch, caplog):
+    _requests_falso(monkeypatch, {"success": False, "code": 28841002, "msg": "Your subscription has expired."})
+    monkeypatch.setattr(recuperacao_fitas, "nuvem", _nuvem_de_verdade)
+    assert chave_da_nuvem(F34) is None
+    assert "28841002" in caplog.text and "subscription" in caplog.text
+    assert "não trouxe chave nova" not in caplog.text

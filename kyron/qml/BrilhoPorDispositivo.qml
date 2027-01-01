@@ -48,6 +48,7 @@ MolduraDoDialogo {
         contentHeight: grupos.implicitHeight + 48
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
+        RolagemAoFoco { alvo: rolagem }
         clip: true
         ScrollBar.vertical: BarraDeRolagem {}
 

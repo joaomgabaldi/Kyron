@@ -108,7 +108,7 @@ def test_busca_vazia_fica_nas_credenciais_e_nao_apaga_a_configuracao(
     assistente._mostrar([])
 
     assert assistente.pagina == "credenciais"
-    assert assistente.semResultado
+    assert assistente.aviso
     assert session_fita.fitas() == configuradas
 
 
@@ -118,7 +118,7 @@ def test_busca_com_resultado_vai_para_a_lista_e_tira_o_aviso(pastas, monkeypatch
     assistente._mostrar([Fita("Centro", "eb0", "1.2.3.4", "k")])
 
     assert assistente.pagina == "dispositivos"
-    assert not assistente.semResultado
+    assert not assistente.aviso
 
 
 def test_fita_desmarcada_volta_ao_estado_guardado_e_sai_da_chave(
@@ -138,7 +138,7 @@ def test_fita_desmarcada_volta_ao_estado_guardado_e_sai_da_chave(
     monkeypatch.setattr(
         session_fita,
         "aplicar",
-        lambda fita, ligada, cor: bool(enviados.append((fita.id, ligada, cor))) or True,
+        lambda fita, ligada, cor, _valores: bool(enviados.append((fita.id, ligada, cor))) or True,
     )
 
     assistente = _assistente(monkeypatch)
@@ -221,7 +221,7 @@ def test_busca_sem_sucesso_nao_salva_a_conta(pastas, monkeypatch, flush_idle):
 
     assert tuya_conta.carregar() is None
     assert assistente.pagina == "credenciais"
-    assert assistente.semResultado
+    assert assistente.aviso == "Nenhum dispositivo encontrado. Confira as credenciais e a região."
 
 
 # endregion
@@ -311,3 +311,81 @@ def test_rodar_o_assistente_de_novo_mantem_a_calibracao(monkeypatch, tmp_path):
     )
 
     assert (antiga.calibracao, nova.calibracao) == (calibracao, None)
+
+
+def _prender(monkeypatch):
+    def preso(_caminho):
+        raise PermissionError(13, "em uso")
+
+    monkeypatch.setattr(session_fita, "ler_json", preso)
+
+
+def _buscar(monkeypatch, flush_idle):
+    assistente = _assistente(monkeypatch)
+    assistente.chave, assistente.segredo = "ID", "SEGREDO"
+    assistente.buscar()
+    flush_idle()
+    return assistente
+
+
+def test_assinatura_vencida_tem_aviso_proprio(pastas, monkeypatch, flush_idle, caplog):
+    import kyron.fita_wizard as wizard_module  # noqa: PLC0415
+
+    recusada = SimpleNamespace(
+        getdevices=list,
+        token="t",
+        error=None,
+        getdevices_raw={"success": False, "code": 28841002, "msg": "Your subscription has expired."},
+    )
+    monkeypatch.setattr(wizard_module, "_nuvem", lambda *_a: recusada)
+    assistente = _buscar(monkeypatch, flush_idle)
+    assert assistente.pagina == "credenciais"
+    assert assistente.aviso.startswith("As credenciais foram aceitas")
+    assert "28841002" in caplog.text
+
+
+def test_busca_sem_dispositivos_nao_varre_a_rede(pastas, monkeypatch, flush_idle):
+    _nuvem_falsa(monkeypatch, [])
+    varridas = []
+    monkeypatch.setattr(session_fita, "enderecos_na_rede", lambda: varridas.append(1) or ({}, {}))
+    assert _buscar(monkeypatch, flush_idle).aviso
+    assert varridas == []
+
+
+def test_configurada_que_a_busca_nao_trouxe_aparece_e_so_sai_desmarcada(pastas, monkeypatch, schema):
+    centro = Fita("Centro", "eb0", "1.2.3.4", "k")
+    sala = Fita("Sala", "eb1", "1.2.3.5", "k", "3.3", 40, {"a": 1})
+    session_fita.gravar_fitas([centro, sala])
+    assistente = _assistente(monkeypatch)
+    assistente._mostrar([centro])
+    linha = assistente.dispositivos[1]
+    assert (linha["id"], linha["subtitulo"], linha["ativo"], linha["marcado"]) == (
+        "eb1", "Não encontrado na conta", True, True
+    )  # fmt: skip
+    assistente.salvar()
+    assert assistente.salvou and session_fita.fitas() == [centro, sala]
+
+    assistente = _assistente(monkeypatch)
+    assistente._mostrar([centro])
+    assistente.marcar("eb1", False)
+    assistente.salvar()
+    assert session_fita.fitas() == [centro]
+
+
+def test_lista_presa_na_busca_ou_ao_aplicar_nao_apaga_nada(pastas, monkeypatch, flush_idle):
+    centro = Fita("Centro", "eb0", "1.2.3.4", "k", "3.3", 40)
+    session_fita.gravar_fitas([centro])
+    antes = shared.fitas_arquivo.read_bytes()
+    _nuvem_falsa(monkeypatch, [{"name": "Centro", "id": "eb0", "key": "k", "ip": "1.2.3.4"}])
+    _sem_enderecos(monkeypatch)
+    aberto = _assistente(monkeypatch)
+    aberto._mostrar([centro])
+    _prender(monkeypatch)
+
+    aberto.salvar()
+    assert (aberto.pagina, aberto.salvou) == ("dispositivos", False)
+    assert aberto.aviso == "Não foi possível ler os dispositivos configurados. Tente novamente."
+
+    buscado = _buscar(monkeypatch, flush_idle)
+    assert (buscado.pagina, buscado.aviso) == ("credenciais", aberto.aviso)
+    assert shared.fitas_arquivo.read_bytes() == antes

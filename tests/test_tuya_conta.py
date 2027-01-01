@@ -28,3 +28,17 @@ def test_arquivo_corrompido_devolve_none():
     shared.tuya_conta_arquivo.parent.mkdir(parents=True, exist_ok=True)
     shared.tuya_conta_arquivo.write_bytes(b"nao e um blob dpapi")
     assert tuya_conta.carregar() is None
+
+
+def test_gravacao_que_falha_no_meio_mantem_a_conta_anterior(monkeypatch):
+    from kyron.utils import gravar_atomico  # noqa: PLC0415
+
+    anterior = Conta("chave-123", "segredo-xyz", "us")
+    tuya_conta.salvar(anterior)
+
+    def sem_disco(_arquivo):
+        raise OSError(28, "sem espaço")
+
+    monkeypatch.setattr(gravar_atomico, "_levar_ao_disco", sem_disco)
+    tuya_conta.salvar(Conta("outra", "outro", "eu"))
+    assert tuya_conta.carregar() == anterior

@@ -24,11 +24,11 @@ from kyron.utils import session_fita
 from tests.apoio_fita import falsas, pastas, sem_fade, sem_vigia  # noqa: F401
 from tests.apoio_qml_biblioteca import _App, _esperar, _jogos
 from tests.apoio_qml_preferencias import _avaliar
-from tests.apoio_preferencias_fitas_qt import _com_fitas, previas  # noqa: F401  (as fixtures vêm junto)
+from tests.apoio_preferencias_fitas_qt import _com_estado, _com_fitas, previas  # noqa: F401  (as fixtures vêm junto)
 
 SEM_RESPOSTA = (
-    "Sem resposta: {}. Se o dispositivo estiver ligado, o endereço dele na rede pode ter mudado; configure a "
-    "iluminação inteligente novamente."
+    "Sem resposta: {}. Verifique se o dispositivo está ligado; o aplicativo continuará tentando automaticamente. "
+    "Se o problema persistir, configure a iluminação inteligente novamente."
 )
 
 
@@ -226,6 +226,7 @@ def test_fechar_depois_de_uma_previa_nao_mexe_nas_fitas(app_qt, previas):  # noq
 def test_o_teste_nao_escreve_em_tela_ja_fechada(app_qt, monkeypatch, teste_preso):  # noqa: ARG001
     """O resultado do "Testar" volta por `na_thread_principal`, e a tela pode ter fechado nesse meio-tempo."""
     _com_fitas()
+    _com_estado()
     monkeypatch.setattr(session_fita, "aplicar", lambda *_a: True)
     modelo = Preferencias(None, lambda: True)
     modelo.abrir()
@@ -251,6 +252,7 @@ def test_o_teste_nao_escreve_em_tela_ja_fechada(app_qt, monkeypatch, teste_preso
 def test_resultado_do_teste_sobrevive_ao_fechar_do_assistente_das_fitas(app_qt, monkeypatch, teste_preso):  # noqa: ARG001
     """O resultado fica até as Preferências fecharem, mesmo depois do assistente (`recontar`)."""
     _com_fitas()
+    _com_estado()
     monkeypatch.setattr(session_fita, "aplicar", lambda *_a: True)
     modelo = Preferencias(None, lambda: True)
     modelo.abrir()
@@ -281,12 +283,11 @@ def test_resultado_do_teste_depois_de_fechar_nao_levanta(app_qt, monkeypatch, te
 
 
 def test_segundo_clique_para_o_teste(p, monkeypatch, flush_idle):
-    _com_fitas("Centro", "Direita")
+    _com_fitas("Centro")
+    _com_estado()
     entrou, solta = threading.Event(), threading.Event()
-    tentadas = []
 
-    def aplicar(fita, *_a):
-        tentadas.append(fita.nome)
+    def aplicar(*_a):
         entrou.set()
         solta.wait(5)
         return True
@@ -302,11 +303,11 @@ def test_segundo_clique_para_o_teste(p, monkeypatch, flush_idle):
             break
     assert p.fitas.testando is False
     assert p.fitas.resultadoDoTeste == "Teste interrompido"
-    assert tentadas == ["Centro"]
 
 
 def test_teste_lista_quem_nao_respondeu(p, monkeypatch, teste_preso):
     _com_fitas("Centro", "Sala", "Quarto")
+    _com_estado()
     retomadas = []
     monkeypatch.setattr(session_fita, "retomar", lambda *a: retomadas.append(a))
     pedidas = []
@@ -321,7 +322,9 @@ def test_teste_lista_quem_nao_respondeu(p, monkeypatch, teste_preso):
     teste_preso.rodar()
     assert p.fitas.resultadoDoTeste == SEM_RESPOSTA.format("Sala, Quarto")
     cor = session_fita.cor_do_app()
-    assert pedidas[0] == ("Centro", True, session_fita.hsv_hex(session_fita.na_fita(cor, session_fita.fitas()[0])))
+    assert ("Centro", True, session_fita.hsv_hex(session_fita.na_fita(cor, session_fita.fitas()[0]))) in pedidas
+    # As mudas ficam com o vigia, que segue tentando como o texto promete.
+    assert session_fita._suspensas == {"eb1", "eb2"}
 
 
 # endregion
@@ -479,12 +482,10 @@ def test_nome_da_fita_em_texto_puro(app):
 def test_erro_no_meio_do_teste_vale_como_interrompido(p, monkeypatch, teste_preso):
     _com_fitas("Centro", "Sala")
 
-    def aplicar(fita, *_a):
-        if fita.nome == "Sala":
-            raise OSError("quebrou no meio")
-        return False
+    def testar(_parar):
+        raise OSError("quebrou no meio")
 
-    monkeypatch.setattr(session_fita, "aplicar", aplicar)
+    monkeypatch.setattr(session_fita, "testar", testar)
     p.fitas.testar()
     teste_preso.rodar()
     assert p.fitas.resultadoDoTeste == "Teste interrompido"
@@ -681,7 +682,7 @@ def test_segredo_nunca_vai_ao_log(p, monkeypatch, caplog, flush_idle):
         flush_idle()
     assert "SEGREDO-DA-CONTA" not in caplog.text
     assert any("Busca na nuvem da Tuya falhou" in r.getMessage() for r in caplog.records)
-    assert assistente.semResultado is True
+    assert assistente.aviso
 
 
 def test_fechar_as_preferencias_fecha_o_assistente(p, monkeypatch):
@@ -790,3 +791,54 @@ def test_calibracao_foco_tab_e_esc(app, previas, previas_da_calibracao, flush_id
 
 # endregion
 
+
+# region Arquivo dos dispositivos preso
+
+
+@pytest.fixture
+def prender(monkeypatch):
+    def preso(_caminho):
+        raise PermissionError(13, "em uso")
+
+    return lambda: monkeypatch.setattr(session_fita, "ler_json", preso)
+
+
+def test_abrir_com_o_arquivo_preso_nao_desliga_a_iluminacao(app_qt, prender, schema):  # noqa: ARG001
+    _com_fitas("Centro")
+    schema.set_boolean("session-fita", True)
+    prender()
+    modelo = Preferencias(None, lambda: True)
+    modelo.abrir()
+    assert modelo.fitas.configuradas == 1
+    modelo.fechar()
+    # Sem nenhuma leitura anterior, a tela diz que não leu; não diz que não há dispositivo.
+    session_fita._ultima_lista = (None, [])
+    modelo.abrir()
+    assert modelo.fitas.subtitulo == "Não foi possível ler os dispositivos configurados. Tente novamente."
+    modelo.fechar()
+    assert schema.get_boolean("session-fita") is True
+
+
+@pytest.mark.parametrize("janela", ["brilho", "calibracao"])
+def test_salvar_com_o_arquivo_preso_avisa_e_fica_aberta(app_qt, monkeypatch, prender, previas, janela):  # noqa: ARG001
+    monkeypatch.setattr(session_fita, "previa_calibracao", lambda *_a: None)
+    _com_fitas("Centro", "Sala")
+    antes = shared.fitas_arquivo.read_bytes()
+    avisos = []
+    modelo = Preferencias(SimpleNamespace(adicionar=lambda texto, **_k: avisos.append(texto)), lambda: True)
+    modelo.abrir()
+    if janela == "brilho":
+        modelo.abrirBrilhoPorDispositivo()
+        aberta, salvar = modelo.brilhoPorDispositivo, modelo.brilhoPorDispositivo.salvar
+    else:
+        modelo.abrirCalibracao()
+        aberta, salvar = modelo.calibracao, modelo.calibracao.concluir
+    prender()
+    salvar()
+    assert avisos == ["Não foi possível salvar os ajustes da iluminação inteligente. Tente novamente."]
+    assert aberta in (modelo.brilhoPorDispositivo, modelo.calibracao)
+    assert shared.fitas_arquivo.read_bytes() == antes
+    modelo.fechar()
+
+
+# endregion

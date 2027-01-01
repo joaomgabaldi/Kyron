@@ -23,6 +23,7 @@ Cruza o erro da última tentativa com o que a varredura da rede anunciou e diz o
 """
 
 import logging
+import sys
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
@@ -35,6 +36,9 @@ ERRO_DE_CHAVE = "914"
 VERSAO_MINIMA_DA_CHAVE = 3.4
 # Segundos entre duas idas à nuvem pela mesma fita: a chave só muda quando a fita é pareada de novo.
 INTERVALO_DA_NUVEM = 600
+
+# Segundos para a nuvem aceitar a conexão e para responder cada pedido.
+ESPERA_DA_NUVEM = (10, 20)
 
 _ultima_busca: dict[str, float] = {}
 _sem_conta_avisada: set[str] = set()
@@ -73,11 +77,36 @@ def diagnosticar(
     return Mudanca(ip, versao, busca)
 
 
+class _RequestsComPrazo:
+    """O ``requests`` que a nuvem da tinytuya usa, com tempo limite: ela chama ``requests.get`` sem nenhum, e uma conexão que abre e não responde prenderia a thread para sempre."""
+
+    def __getattr__(self, nome: str) -> Any:
+        import requests  # noqa: PLC0415
+
+        return getattr(requests, nome)
+
+    def get(self, url: str, **kwargs: Any) -> Any:
+        import requests  # noqa: PLC0415
+
+        return requests.get(url, **{"timeout": ESPERA_DA_NUVEM, **kwargs})
+
+
 def nuvem(regiao: str, chave: str, segredo: str) -> Any:
     """A fábrica da nuvem da Tuya: o único ponto que fala com ela (os testes trocam este)."""
     import tinytuya  # noqa: PLC0415
 
+    # Pelo `sys.modules`: no pacote, o nome `Cloud` é a classe, não o módulo.
+    sys.modules[tinytuya.Cloud.__module__].requests = _RequestsComPrazo()
     return tinytuya.Cloud(apiRegion=regiao, apiKey=chave, apiSecret=segredo)
+
+
+def recusa_da_lista(da_nuvem: Any) -> Optional[str]:
+    """O código e a mensagem com que a Tuya recusou a lista depois de aceitar os dois códigos (assinatura do plano vencida, projeto sem permissão), ou ``None``. O ``getdevices`` devolve só uma lista vazia."""
+    bruto = getattr(da_nuvem, "getdevices_raw", None)
+    if not isinstance(bruto, dict) or bruto.get("success") is not False:
+        return None
+    # `%r`: a mensagem é texto de fora e vai ao log.
+    return "%r: %r" % (bruto.get("code"), bruto.get("msg"))
 
 
 def chave_da_nuvem(fita: "Fita") -> Optional[str]:
@@ -96,11 +125,17 @@ def chave_da_nuvem(fita: "Fita") -> Optional[str]:
     _ultima_busca[fita.id] = agora
 
     try:
-        resposta = nuvem(conta.regiao, conta.chave, conta.segredo).getdevices()
+        da_nuvem = nuvem(conta.regiao, conta.chave, conta.segredo)
+        resposta = da_nuvem.getdevices()
     except Exception as erro:  # a tinytuya levanta de tudo
         # O texto do erro pode trazer a requisição inteira: os dois códigos nunca vão ao log.
         texto = str(erro).replace(conta.segredo, "***").replace(conta.chave, "***")
         logging.warning("Fita %s: a busca da chave na nuvem falhou: %s", fita.nome, texto)
+        return None
+
+    recusa = recusa_da_lista(da_nuvem)
+    if recusa is not None:
+        logging.warning("Fita %s: a nuvem da Tuya recusou a lista de dispositivos (%s)", fita.nome, recusa)
         return None
 
     nova = None

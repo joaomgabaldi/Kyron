@@ -11,7 +11,6 @@ MolduraDoDialogo {
     property var assistente: preferencias.configuracaoDasFitas
     readonly property string pagina: assistente ? assistente.pagina : ""
     property string paginaAnterior: ""
-    property bool segredoVisivel: false
 
     aberto: !!assistente
     largura: 480
@@ -29,7 +28,17 @@ MolduraDoDialogo {
         paginaAnterior = pagina
     }
     onPaginaChanged: Qt.callLater(focarPagina)
-    onAbertoChanged: if (aberto) { paginaAnterior = ""; segredoVisivel = false }
+    onAbertoChanged: if (aberto) { paginaAnterior = ""; campoDoSegredo.revelado = false }
+
+    component Aviso: Text {
+        visible: text !== ""
+        text: dialogo.assistente ? dialogo.assistente.aviso : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        color: Tema.erro
+        font { family: Tema.fonte; pixelSize: Tema.corpo }
+    }
 
     CabecalhoDoDialogo {
         titulo: qsTr("Configurar a iluminação inteligente")
@@ -46,6 +55,7 @@ MolduraDoDialogo {
         contentHeight: paginas.implicitHeight + 48
         boundsBehavior: Flickable.StopAtBounds
         RolagemDaRoda { alvo: rolagem }
+        RolagemAoFoco { alvo: rolagem }
         clip: true
         ScrollBar.vertical: BarraDeRolagem {}
 
@@ -94,19 +104,12 @@ MolduraDoDialogo {
                         text: dialogo.assistente ? dialogo.assistente.chave : ""
                         onEditado: dialogo.assistente.chave = text
                     }
-                    LinhaDeTexto {
+                    LinhaDeSegredo {
+                        id: campoDoSegredo
                         objectName: "campoDoAccessSecret"
                         titulo: qsTr("Access Secret (Client Secret)")
-                        echoMode: dialogo.segredoVisivel ? TextInput.Normal : TextInput.Password
                         text: dialogo.assistente ? dialogo.assistente.segredo : ""
                         onEditado: dialogo.assistente.segredo = text
-                        Botao {
-                            objectName: "botaoMostrarOSegredo"
-                            estilo: "plano"
-                            icone: dialogo.segredoVisivel ? "view-conceal" : "view-reveal"
-                            dica: dialogo.segredoVisivel ? qsTr("Ocultar o texto") : qsTr("Mostrar o texto")
-                            onClicked: dialogo.segredoVisivel = !dialogo.segredoVisivel
-                        }
                     }
                     LinhaDeEscolha {
                         objectName: "regiaoDasFitas"
@@ -121,16 +124,9 @@ MolduraDoDialogo {
                     width: parent.width
                     spacing: 12
 
-                    Text {
+                    Aviso {
                         objectName: "avisoSemResultado"
                         Layout.fillWidth: true
-                        visible: dialogo.assistente ? dialogo.assistente.semResultado : false
-                        text: qsTr("Nenhum dispositivo encontrado. Confira as credenciais e a região.")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        color: Tema.erro
-                        font { family: Tema.fonte; pixelSize: Tema.corpo }
                     }
                     Botao {
                         id: botaoBuscar
@@ -172,6 +168,10 @@ MolduraDoDialogo {
                             onAlternado: dialogo.assistente.marcar(dispositivo.id, checked)
                         }
                     }
+                }
+                Aviso {
+                    objectName: "avisoAoAplicar"
+                    width: parent.width
                 }
                 Botao {
                     id: botaoAplicar

@@ -18,6 +18,11 @@ def _com_fitas(*nomes):
     )
 
 
+def _com_estado():
+    """Todas as fitas configuradas com o estado de antes guardado: as únicas que o "Testar" acende sem consultar."""
+    session_fita._gravar_estados({fita.id: {"ligada": False, "cor": ""} for fita in session_fita.fitas()})
+
+
 @pytest.fixture
 def previas(monkeypatch):
     """Cada `previa(cor, tetos)` pedida, sem acender nada."""

@@ -32,6 +32,7 @@ def _esquecer_conexoes():
     session_fita._falhas.clear()
     session_fita._suspensas.clear()
     session_fita._ultimo_erro.clear()
+    session_fita._orfas_mudas.clear()
     # O fechamento também: marcado, o vigia dos testes seguintes não faria nada.
     session_fita._fechando = False
     session_fita._mostrada.clear()
@@ -144,6 +145,9 @@ class FitaFalsa:
 
     def _decode_payload(self, payload):
         return payload
+
+    def add_dps_to_request(self, pontos):
+        self.pontos_pedidos = pontos
 
     def set_multiple_values(self, valores, nowait=False):
         self.simultaneos += 1

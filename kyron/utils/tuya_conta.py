@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 
 from kyron import shared
 from kyron.utils import dpapi
+from kyron.utils.gravar_atomico import gravar_atomico, insistir
 
 
 class Conta(NamedTuple):
@@ -39,21 +40,14 @@ class Conta(NamedTuple):
 
 
 def salvar(conta: Conta) -> None:
-    """Grava as credenciais, criptografadas. Nunca levanta.
-
-    Por temporário e troca: uma queda no meio não pode deixar um arquivo truncado que apague a conta salva.
-    """
+    """Grava as credenciais, criptografadas. Nunca levanta."""
     protegido = dpapi.proteger(json.dumps(conta._asdict()).encode("utf-8"))
     if protegido is None:
         logging.warning("Não foi possível criptografar as credenciais da Tuya")
         return
 
-    caminho = shared.tuya_conta_arquivo
-    temporario = caminho.with_name(caminho.name + ".tmp")
     try:
-        caminho.parent.mkdir(parents=True, exist_ok=True)
-        temporario.write_bytes(protegido)
-        temporario.replace(caminho)
+        gravar_atomico(shared.tuya_conta_arquivo, protegido)
     except OSError as erro:
         logging.warning("Não foi possível gravar as credenciais da Tuya: %s", erro)
 
@@ -61,7 +55,7 @@ def salvar(conta: Conta) -> None:
 def carregar() -> Optional[Conta]:
     """As credenciais salvas, ou ``None`` (sem arquivo, outra conta ou PC, arquivo corrompido)."""
     try:
-        protegido = shared.tuya_conta_arquivo.read_bytes()
+        protegido = insistir(shared.tuya_conta_arquivo.read_bytes)
     except FileNotFoundError:
         return None
     except OSError as erro:

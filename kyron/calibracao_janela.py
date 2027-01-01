@@ -62,6 +62,7 @@ class AssistenteDeCalibracao(QObject):
 
     alterado = Signal()
     fechado = Signal()
+    naoGravou = Signal()  # noqa: N815
 
     def __init__(self, configuradas: list[Fita], parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -360,21 +361,18 @@ class AssistenteDeCalibracao(QObject):
 
     @Slot()
     def concluir(self) -> None:
-        """Grava a calibração de cada dispositivo (a neutra não é gravada)."""
+        """Grava a calibração de cada dispositivo (a neutra não é gravada). Se não der, o assistente segue aberto com os ajustes."""
         if self._encerrado:
             return
-        session_fita.gravar_fitas(
-            [
-                fita._replace(
-                    calibracao=calibracao.para_json(self.calibracoes[fita.id])
-                    if self.calibracoes[fita.id] != NEUTRA
-                    else None
-                )
-                if fita.id in self.calibracoes
-                else fita
-                for fita in session_fita.fitas()
-            ]
+        gravou = session_fita.mudar_fitas(
+            {
+                id_: {"calibracao": calibracao.para_json(ajuste) if ajuste != NEUTRA else None}
+                for id_, ajuste in self.calibracoes.items()
+            }
         )
+        if not gravou:
+            self.naoGravou.emit()
+            return
         self._encerrar()
 
     @Slot()

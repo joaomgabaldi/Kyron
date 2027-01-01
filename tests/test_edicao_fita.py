@@ -4,6 +4,7 @@
 
 """A linha "Iluminação inteligente" do editor, sobre o `ModeloDaEdicao`; nenhuma fita de verdade (`session_fita.previa` é espionada e `_dispositivo` levanta)."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from kyron import edicao as regra
 from kyron.modelos.edicao import ModeloDaEdicao
 from kyron.utils import session_fita
 from tests.apoio_edicao import jogo
-from tests.apoio_fita import pastas  # noqa: F401  # a pasta descartável das fitas (autouse)
+from tests.apoio_fita import FitaFalsa, pastas, sem_fade, sem_vigia  # noqa: F401  # as autouse vêm junto
 
 
 @pytest.fixture
@@ -401,3 +402,30 @@ def test_voltar_ao_automatico_so_acende_se_a_cor_muda(editor, store, app_dirs, p
 
     editor.redefinirFita()  # a cor já é a da capa
     assert len(previas) == 2
+
+
+def test_sair_com_o_editor_aberto_devolve_a_fita(store, schema, aplicativo, monkeypatch):
+    """A ordem de verdade do `_fechar`: o editor fecha, e a prévia dele volta à cor do app, antes de as fitas serem devolvidas."""
+    from kyron import app  # noqa: PLC0415
+
+    schema.set_boolean("session-fita", True)
+    _com_fita()
+    modulo = FitaFalsa({"20": True, "21": "colour", "24": "006403e80064"})
+    monkeypatch.setattr(session_fita, "_dispositivo", lambda _fita: modulo)
+    session_fita._arrancar()
+    editor = ModeloDaEdicao(aplicativo)
+    editor.adicionar()
+    editor.escolherCorDaFita(QColor("red"))
+    for alvo in ("async_manager", "copias_animadas", "icones", "login", "ea_conta", "playstation_conta"):
+        nada = SimpleNamespace(encerrar=lambda: None, cancelar_pendente=lambda: None, gravar_pendente=lambda: None)
+        monkeypatch.setattr(app, alvo, nada)
+    monkeypatch.setattr(app, "_parar_varredura_de_conquistas", lambda: None)
+
+    app._fechar(app._Abertura(sessao=SimpleNamespace(devolver=session_fita.fechar), edicao=editor))
+
+    limite = time.monotonic() + 3
+    while session_fita._previa_vivas and time.monotonic() < limite:
+        time.sleep(0.01)
+    assert not editor.aberto
+    assert modulo.dps["24"] == "006403e80064"
+    assert schema.get_string(session_fita.CHAVE_ESTADO) == ""

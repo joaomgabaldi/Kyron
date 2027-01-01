@@ -32,7 +32,7 @@ import shiboken6
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from kyron.utils import open_uri, recuperacao_fitas, session_fita, tuya_conta
-from kyron.utils.session_fita import Fita, devolver_removidas, fitas, gravar_fitas
+from kyron.utils.session_fita import Fita, devolver_removidas, gravar_fitas, ler_fitas
 from kyron.utils.thread_principal import na_thread_principal
 
 PAINEL_DA_TUYA = "https://auth.tuya.com/?from=https%3A%2F%2Fdeveloper.tuya.com%3Fredirect%3Dhttps%3A%2F%2Fplatform.tuya.com"
@@ -92,8 +92,9 @@ def com_enderecos(
     """Põe em cada fita o endereço na rede local e a versão do protocolo anunciados na varredura por broadcast.
 
     A nuvem não sabe o IP local. A fita não achada mantém o que tinha; um módulo 3.4 ou 3.5 falado como 3.3 nunca responde.
+    Levanta ``OSError`` se as configuradas não puderem ser lidas: sem elas, aplicar apagaria o brilho e a calibração de cada uma.
     """
-    configuradas = {fita.id: fita for fita in fitas()}
+    configuradas = {fita.id: fita for fita in ler_fitas()}
     versoes = versoes or {}
     return [
         fita._replace(
@@ -114,8 +115,13 @@ def _nuvem(regiao: str, chave: str, segredo: str) -> Any:
     return recuperacao_fitas.nuvem(regiao, chave, segredo)
 
 
+def _aviso_de_leitura() -> str:
+    return _("Não foi possível ler os dispositivos configurados. Tente novamente.")
+
+
 def _buscar(eu: "weakref.ref[FitaWizard]", busca: int, chave: str, segredo: str, regiao: str) -> None:
     """A busca, numa thread: não toca no assistente, só devolve o resultado à principal por referência fraca."""
+    aviso = ""
     try:
         # Dentro do try: sem a biblioteca instalada, um ImportError aqui deixaria a tela presa no "Buscando…".
         nuvem = _nuvem(regiao, chave, segredo)
@@ -123,18 +129,32 @@ def _buscar(eu: "weakref.ref[FitaWizard]", busca: int, chave: str, segredo: str,
         if credencial_valida(nuvem, resposta):
             tuya_conta.salvar(tuya_conta.Conta(chave, segredo, regiao))
         encontrados = fitas_da_nuvem(resposta)
+        recusa = recuperacao_fitas.recusa_da_lista(nuvem)
+        if recusa is not None:
+            logging.warning("A nuvem da Tuya recusou a lista de dispositivos (%s)", recusa)
+            aviso = _(
+                "As credenciais foram aceitas, mas a Tuya não forneceu a lista de dispositivos. Verifique no painel "
+                "da Tuya se a assinatura do serviço está ativa e se o projeto tem permissão de acesso."
+            )
     except Exception as erro:  # a tinytuya levanta de tudo aqui também
         # O texto do erro pode trazer a requisição inteira: os dois códigos nunca vão ao log.
         texto = str(erro).replace(segredo, "***").replace(chave, "***")
         logging.warning("Busca na nuvem da Tuya falhou: %s", texto)
         encontrados = []
-    na_thread_principal(_entregar, eu, busca, com_enderecos(encontrados, *session_fita.enderecos_na_rede()))
+    # Sem dispositivo a localizar, a varredura só atrasaria o aviso.
+    if encontrados:
+        try:
+            encontrados = com_enderecos(encontrados, *session_fita.enderecos_na_rede())
+        except OSError as erro:
+            logging.warning("Lista de fitas presa durante a busca: %s", erro)
+            encontrados, aviso = [], _aviso_de_leitura()
+    na_thread_principal(_entregar, eu, busca, encontrados, aviso)
 
 
-def _entregar(eu: "weakref.ref[FitaWizard]", busca: int, encontrados: list[Fita]) -> None:
+def _entregar(eu: "weakref.ref[FitaWizard]", busca: int, encontrados: list[Fita], aviso: str) -> None:
     assistente = eu()
     if assistente is not None and shiboken6.isValid(assistente) and assistente._busca == busca:  # noqa: SLF001
-        assistente._mostrar(encontrados)  # noqa: SLF001
+        assistente._mostrar(encontrados, aviso)  # noqa: SLF001
 
 
 class FitaWizard(QObject):
@@ -152,9 +172,13 @@ class FitaWizard(QObject):
         self._chave = ""
         self._segredo = ""
         self._regiao = 0
-        self._sem_resultado = False
+        self._aviso = ""
         self._encontradas: list[Fita] = []
         self._marcadas: set[str] = set()
+        # As configuradas que a busca não trouxe.
+        self._ausentes: set[str] = set()
+        # Se "Aplicar" gravou: fechar sem aplicar não muda nada.
+        self.salvou = False
         self._busca = 0
         self._fechado = False
         session_fita.assistente_abriu()
@@ -202,9 +226,10 @@ class FitaWizard(QObject):
         self._regiao = max(0, min(len(REGIOES) - 1, int(valor)))
         self.alterado.emit()
 
-    @Property(bool, notify=alterado)
-    def semResultado(self) -> bool:  # noqa: N802
-        return self._sem_resultado
+    @Property(str, notify=alterado)
+    def aviso(self) -> str:
+        """O que deu errado na busca ou ao aplicar; vazio sem nada a dizer."""
+        return self._aviso
 
     @Property("QVariantList", notify=alterado)
     def dispositivos(self) -> list[dict[str, Any]]:
@@ -212,12 +237,18 @@ class FitaWizard(QObject):
             {
                 "id": fita.id,
                 "nome": fita.nome,
-                "subtitulo": fita.ip or _("Não encontrado na rede. Verifique se o dispositivo está ligado."),
-                "ativo": bool(fita.ip),
+                "subtitulo": _("Não encontrado na conta")
+                if fita.id in self._ausentes
+                else fita.ip or _("Não encontrado na rede. Verifique se o dispositivo está ligado."),
+                "ativo": self._pode_marcar(fita),
                 "marcado": fita.id in self._marcadas,
             }
             for fita in self._encontradas
         ]
+
+    def _pode_marcar(self, fita: Fita) -> bool:
+        # Sem endereço não há como falar com a fita: marcá-la seria gravar uma que nunca acende. A já configurada sempre pode ser tirada.
+        return bool(fita.ip) or fita.id in self._ausentes
 
     @Slot()
     def buscar(self) -> None:
@@ -235,30 +266,41 @@ class FitaWizard(QObject):
             target=_buscar, args=(weakref.ref(self), self._busca, chave, segredo, regiao), daemon=True
         ).start()
 
-    def _mostrar(self, encontrados: list[Fita]) -> None:
+    def _mostrar(self, encontrados: list[Fita], aviso: str = "") -> None:
         if self._fechado:
             return
 
+        try:
+            configuradas = ler_fitas()
+        except OSError as erro:
+            logging.warning("Lista de fitas presa ao mostrar a busca: %s", erro)
+            encontrados, aviso, configuradas = [], _aviso_de_leitura(), []
+
         # Busca vazia fica nas credenciais: aplicar uma lista vazia apagaria as fitas já configuradas.
         if not encontrados:
-            self._encontradas, self._marcadas = [], set()
-            self._sem_resultado = True
+            self._encontradas, self._marcadas, self._ausentes = [], set(), set()
+            self._aviso = aviso or _("Nenhum dispositivo encontrado. Confira as credenciais e a região.")
             self._pagina = "credenciais"
             self.alterado.emit()
             return
 
-        self._sem_resultado = False
-        ja_configuradas = {fita.id for fita in fitas()}
-        self._encontradas = encontrados
-        # Sem endereço não há como falar com a fita: marcá-la seria gravar uma fita que nunca acende.
-        self._marcadas = {fita.id for fita in encontrados if fita.ip and fita.id in ja_configuradas}
+        self._aviso = ""
+        da_busca = {fita.id for fita in encontrados}
+        # A configurada que a busca não trouxe (outra conta ou região, lista incompleta) entra marcada: só sai se a pessoa a desmarcar.
+        ausentes = [fita for fita in configuradas if fita.id not in da_busca]
+        self._ausentes = {fita.id for fita in ausentes}
+        self._encontradas = encontrados + ausentes
+        ja_configuradas = {fita.id for fita in configuradas}
+        self._marcadas = {
+            fita.id for fita in self._encontradas if fita.id in ja_configuradas and self._pode_marcar(fita)
+        }
         self._pagina = "dispositivos"
         self.alterado.emit()
 
     @Slot(str, bool)
     def marcar(self, id_: str, marcado: bool) -> None:
         fita = next((f for f in self._encontradas if f.id == id_), None)
-        if fita is None or not fita.ip:
+        if fita is None or not self._pode_marcar(fita):
             return
         (self._marcadas.add if marcado else self._marcadas.discard)(id_)
         self.alterado.emit()
@@ -267,11 +309,23 @@ class FitaWizard(QObject):
     def salvar(self) -> None:
         escolhidas = [fita for fita in self._encontradas if fita.id in self._marcadas]
         # Quem sai da configuração sai antes de o arquivo mudar: depois o app não conhece mais a fita e não a devolveria ao estado anterior.
-        saindo = [fita for fita in fitas() if fita.id not in self._marcadas]
-        gravar_fitas(escolhidas)
+        try:
+            saindo = [fita for fita in ler_fitas() if fita.id not in self._marcadas]
+        except OSError as erro:
+            logging.warning("Lista de fitas presa ao aplicar: %s", erro)
+            self._avisar(_aviso_de_leitura())
+            return
+        if not gravar_fitas(escolhidas):
+            self._avisar(_("Não foi possível salvar os dispositivos. Tente novamente."))
+            return
+        self.salvou = True
         if saindo:
             threading.Thread(target=devolver_removidas, args=(saindo,), daemon=True).start()
         self.fechar()
+
+    def _avisar(self, texto: str) -> None:
+        self._aviso = texto
+        self.alterado.emit()
 
     @Slot()
     def fechar(self) -> None:

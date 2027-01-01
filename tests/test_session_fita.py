@@ -1049,7 +1049,7 @@ def test_fita_apagada_que_nao_liga_no_minimo_acende_direto(com_fila, com_fade, m
     chamadas = []
     rajadas = []
     monkeypatch.setattr(
-        session_fita, "aplicar", lambda *args: chamadas.append(args[1:]) or False
+        session_fita, "aplicar", lambda *args: chamadas.append(args[1:3]) or False
     )
     monkeypatch.setattr(session_fita, "_rajada", lambda *args: rajadas.append(args))
 
@@ -1840,6 +1840,7 @@ def test_fita_que_nao_responde_nao_atrasa_a_previa_das_outras(monkeypatch, schem
             session_fita.Fita("Centro", "viva", "1.2.3.5", "k"),
         ]
     )
+    session_fita._gravar_estados({id_: {"ligada": False, "cor": ""} for id_ in ("morta", "viva")})
     solta = threading.Event()
     pintadas = []
 
@@ -3032,7 +3033,7 @@ def test_conversa_guarda_o_codigo_do_erro(falsas):
 
 
 def test_recuperar_grava_o_ip_novo_e_loga(falsas, monkeypatch, caplog):
-    falsas(True)
+    falsas(False)
     _suspender("eb0")
     _varredura(monkeypatch, {"eb0": "1.2.3.9"})
     nuvem = _nuvem(monkeypatch, None)
@@ -3046,7 +3047,7 @@ def test_recuperar_grava_o_ip_novo_e_loga(falsas, monkeypatch, caplog):
 
 
 def test_recuperar_grava_a_versao(falsas, monkeypatch):
-    falsas(True)
+    falsas(False)
     session_fita.gravar_fitas([session_fita.fitas()[0]._replace(versao="3.4")])
     _suspender("eb0")
     session_fita._ultimo_erro["eb0"] = "914"
@@ -3076,12 +3077,12 @@ def test_recuperar_grava_a_chave_sem_log_da_chave(falsas, monkeypatch, caplog):
 
 
 def test_recuperar_nao_loga_o_que_nao_gravou(falsas, monkeypatch, caplog):
-    """A fita removida no meio da rodada não é gravada (``atualizar_fita`` devolve ``None``), e o log não pode dizer que foi."""
-    falsas(True)
+    """A fita removida no meio da rodada não é gravada (``mudar_fitas`` devolve falso), e o log não pode dizer que foi."""
+    falsas(False)
     _suspender("eb0")
     _varredura(monkeypatch, {"eb0": "1.2.3.9"})
     _nuvem(monkeypatch, None)
-    monkeypatch.setattr(session_fita, "atualizar_fita", lambda *_a, **_k: None)
+    monkeypatch.setattr(session_fita, "mudar_fitas", lambda _mudancas: False)
 
     with caplog.at_level("INFO"):
         session_fita._recuperar()
@@ -3119,12 +3120,11 @@ def test_atualizar_preserva_brilho_e_calibracao(falsas):
     fita = session_fita.fitas()[0]
     session_fita.gravar_fitas([fita._replace(brilho=40, calibracao={"a": 1})])
 
-    nova = session_fita.atualizar_fita("eb0", ip="9.9.9.9")
+    assert session_fita.mudar_fitas({"eb0": {"ip": "9.9.9.9"}})
 
-    assert nova.ip == "9.9.9.9"
     lida = session_fita.fitas()[0]
     assert (lida.ip, lida.brilho, lida.calibracao) == ("9.9.9.9", 40, {"a": 1})
-    assert session_fita.atualizar_fita("nao_existe", ip="1.1.1.1") is None
+    assert not session_fita.mudar_fitas({"nao_existe": {"ip": "1.1.1.1"}})
 
 
 def test_assistente_aberto_nao_varre(falsas, monkeypatch):
@@ -3164,7 +3164,8 @@ def test_conexao_reabre_com_chave_nova(falsas, monkeypatch):
     fita = session_fita.fitas()[0]
 
     session_fita.ler_estado(fita)
-    session_fita.ler_estado(session_fita.atualizar_fita("eb0", key="nova"))
+    session_fita.mudar_fitas({"eb0": {"key": "nova"}})
+    session_fita.ler_estado(session_fita.fitas()[0])
 
     assert abertas == ["k", "nova"]
 
@@ -3184,3 +3185,443 @@ def test_assistente_que_abre_durante_a_varredura_impede_a_gravacao(falsas, monke
     session_fita._recuperar()
 
     assert session_fita.shared.fitas_arquivo.read_bytes() == antes
+
+
+# --- O arquivo das fitas: preso não é vazio ---
+
+
+def _prender(monkeypatch, vezes=None):
+    """O `fitas.json` preso por outro programa; com ``vezes``, só nas primeiras leituras."""
+    ler = session_fita.ler_json
+    restam = [vezes]
+
+    def preso(caminho):
+        if caminho == shared.fitas_arquivo and restam[0] != 0:
+            if restam[0] is not None:
+                restam[0] -= 1
+            raise PermissionError(13, "em uso")
+        return ler(caminho)
+
+    monkeypatch.setattr(session_fita, "ler_json", preso)
+
+
+def test_arquivo_preso_vale_a_ultima_lista_e_nao_grava(falsas, monkeypatch):
+    falsas(False, False)
+    antes = shared.fitas_arquivo.read_bytes()
+    _prender(monkeypatch)
+
+    assert [fita.id for fita in session_fita.fitas()] == ["eb0", "eb1"]
+    with pytest.raises(OSError):
+        session_fita.ler_fitas()
+    assert session_fita.mudar_fitas({"eb0": {"brilho": 42}}) is False
+    assert shared.fitas_arquivo.read_bytes() == antes
+
+
+def test_gravacao_insiste_com_o_arquivo_aberto_por_outro(falsas):
+    falsas(False)
+    aberto = open(shared.fitas_arquivo, encoding="utf-8")  # noqa: SIM115
+    solta = threading.Timer(0.1, aberto.close)
+    solta.start()
+    assert session_fita.mudar_fitas({"eb0": {"brilho": 42}})
+    solta.join()
+    assert session_fita.fitas()[0].brilho == 42
+
+
+def test_gravacao_que_falha_no_meio_deixa_a_lista_anterior(falsas, monkeypatch):
+    from kyron.utils import gravar_atomico  # noqa: PLC0415
+
+    falsas(False)
+    antes = shared.fitas_arquivo.read_bytes()
+
+    def sem_disco(_arquivo):
+        raise OSError(28, "sem espaço")
+
+    monkeypatch.setattr(gravar_atomico, "_levar_ao_disco", sem_disco)
+    assert session_fita.gravar_fitas([]) is False
+    assert shared.fitas_arquivo.read_bytes() == antes
+
+
+def test_duas_mudancas_ao_mesmo_tempo_ficam_as_duas(falsas, monkeypatch):
+    """O vigia grava o IP enquanto a tela salva o brilho: nenhuma apaga a outra."""
+    falsas(False)
+    ler, lendo = session_fita.ler_fitas, threading.Event()
+
+    def devagar():
+        lista = ler()
+        lendo.set()
+        time.sleep(0.1)
+        return lista
+
+    monkeypatch.setattr(session_fita, "ler_fitas", devagar)
+    outra = threading.Thread(target=session_fita.mudar_fitas, args=({"eb0": {"ip": "9.9.9.9"}},))
+    outra.start()
+    assert lendo.wait(2)
+    session_fita.mudar_fitas({"eb0": {"brilho": 42}})
+    outra.join()
+    (fita,) = ler()
+    assert (fita.ip, fita.brilho) == ("9.9.9.9", 42)
+
+
+@pytest.mark.parametrize("conteudo", ['{"fitas": null}', '{"fitas": 5}', "[1]", "[" * 100000])
+def test_lista_malformada_vale_nenhuma_e_fica_no_arquivo(conteudo):
+    shared.fitas_arquivo.write_text(conteudo, encoding="utf-8")
+    assert session_fita.fitas() == []
+    assert not session_fita.mudar_fitas({"eb0": {"brilho": 42}})
+    assert shared.fitas_arquivo.read_text(encoding="utf-8") == conteudo
+
+
+def test_cor_fora_da_faixa_no_arquivo_do_jogo_e_limitada(tmp_path, schema):
+    jogo = _jogo(tmp_path)
+    shared.fitas_dir.mkdir(parents=True, exist_ok=True)
+    session_fita._sidecar(jogo.game_id).write_text(
+        json.dumps({"locked": True, "matiz": 99999, "saturacao": 70000, "brilho": -5}), encoding="utf-8"
+    )
+    cor = session_fita.cor_do_jogo(jogo)
+    assert cor == (99999 % 360, 1000, session_fita.BRILHO_MINIMO)
+    assert cor == session_fita.cor_escolhida(jogo.game_id)
+    assert len(session_fita.hsv_hex(cor)) == 12
+
+
+# --- O estado de antes: modo, falhas e leituras ruins ---
+
+
+def _ate(condicao, prazo=3):
+    limite = time.monotonic() + prazo
+    while not condicao() and time.monotonic() < limite:
+        time.sleep(0.01)
+    return condicao()
+
+
+@pytest.mark.parametrize("ligada", [True, False])
+@pytest.mark.parametrize(
+    "antes",
+    [
+        {"21": "white", "22": 700, "23": 300, "24": "006403e80064"},
+        {"21": "scene", "25": "000e0d0000", "24": "006403e80064"},
+        {"21": "music", "24": "006403e80064"},
+    ],
+)
+def test_branco_e_cena_voltam_como_estavam(falsas, schema, antes, ligada):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    modulos["eb0"].dps = {"20": ligada, **antes}
+
+    session_fita._arrancar()
+    assert (modulos["eb0"].dps["20"], modulos["eb0"].dps["21"]) == (True, "colour")
+    # A lâmpada pode perder os valores na troca de modo: a devolução manda todos.
+    modulos["eb0"].dps.update({"22": 10, "23": 0, "25": ""})
+    session_fita.fechar()
+
+    dps = modulos["eb0"].dps
+    assert dps["20"] is ligada
+    assert {ponto: dps[ponto] for ponto in antes if ponto != "24"} == {p: v for p, v in antes.items() if p != "24"}
+    assert schema.get_string(session_fita.CHAVE_ESTADO) == ""
+
+
+def test_estado_guardado_sem_modo_volta_em_cor(falsas, schema):
+    modulos = falsas(False)
+    schema.set_string(session_fita.CHAVE_ESTADO, json.dumps({"eb0": {"ligada": True, "cor": "006403e80064"}}))
+    session_fita.restaurar_orfaos()
+    assert (modulos["eb0"].dps["21"], modulos["eb0"].dps["24"]) == ("colour", "006403e80064")
+
+
+def test_fita_que_falhou_na_devolucao_fica_na_chave(falsas, schema):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False, False)
+    session_fita._arrancar()
+    guardados = session_fita._estados_guardados()
+    modulos["eb0"].quebrada = True
+    session_fita.fechar()
+
+    assert session_fita._estados_guardados() == {"eb0": guardados["eb0"]}
+    assert modulos["eb1"].dps["20"] is False
+
+    # No arranque seguinte ela volta, e a cor do app que ficou nela não vira o estado de antes.
+    modulos["eb0"].quebrada = False
+    session_fita.restaurar_orfaos()
+    assert modulos["eb0"].dps["20"] is False
+    assert schema.get_string(session_fita.CHAVE_ESTADO) == ""
+
+
+def test_orfa_que_nunca_respondeu_nao_segura_o_fechamento(falsas, schema):
+    """Sem isto, uma fita tirada da tomada custaria a espera inteira em todo fechamento; nada foi pintado nela, e a chave a espera."""
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(True, False)
+    orfa = {"ligada": True, "cor": "006403e80064"}
+    session_fita._gravar_estados({"eb0": orfa})
+    session_fita._arrancar()
+    tentativas = []
+    modulos["eb0"].set_multiple_values = lambda *_a, **_k: tentativas.append(1) or {"Error": "muda"}
+    session_fita.fechar()
+
+    assert tentativas == []
+    assert session_fita._estados_guardados() == {"eb0": orfa}
+    assert modulos["eb1"].dps["20"] is False
+
+
+def test_orfa_que_voltou_a_responder_e_devolvida_no_fechamento(falsas, schema):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(True)
+    session_fita._gravar_estados({"eb0": {"ligada": False, "cor": "006403e80064"}})
+    session_fita._arrancar()
+    modulos["eb0"].quebrada = False
+    session_fita._retentar_suspensas()
+    assert modulos["eb0"].dps["20"] is True
+    session_fita.fechar()
+
+    assert modulos["eb0"].dps["20"] is False
+    assert schema.get_string(session_fita.CHAVE_ESTADO) == ""
+
+
+def test_devolucao_com_a_lista_presa_mantem_a_chave(falsas, schema, monkeypatch):
+    schema.set_boolean("session-fita", True)
+    falsas(False)
+    session_fita._arrancar()
+    guardado = schema.get_string(session_fita.CHAVE_ESTADO)
+    _prender(monkeypatch)
+    session_fita._devolver()
+    assert schema.get_string(session_fita.CHAVE_ESTADO) == guardado != ""
+
+
+def test_estado_ja_guardado_nao_e_trocado_pelo_lido_depois(schema):
+    session_fita._juntar_estados({"eb0": {"ligada": False, "cor": "a"}})
+    session_fita._juntar_estados({"eb0": {"ligada": True, "cor": "b"}, "eb1": {"ligada": True, "cor": "c"}})
+    assert session_fita._estados_guardados() == {
+        "eb0": {"ligada": False, "cor": "a"},
+        "eb1": {"ligada": True, "cor": "c"},
+    }
+
+
+def test_resposta_que_nao_se_deixa_ler_nao_vira_apagada(falsas):
+    modulos = falsas(False)
+    fita = session_fita.fitas()[0]
+    perguntas = []
+
+    def status(nowait=False):  # noqa: ARG001
+        perguntas.append(1)
+        modulos["eb0"].socket.a_caminho.append(Msg(CONSULTA, {"Error": "Unexpected Payload"}))
+
+    modulos["eb0"].status = status
+    assert session_fita.ler_estado(fita) is None
+    assert len(perguntas) == 2
+    assert session_fita._falhas["eb0"] == 1
+
+
+def test_modulo_que_recusa_a_primeira_consulta_e_perguntado_de_novo():
+    """Com a `BulbDevice` de verdade, sem rede: o "data unvalid" a faz virar "device22", que responde por aviso e só os pontos pedidos."""
+    import tinytuya  # noqa: PLC0415
+    from tinytuya.core.crypto_helper import AESCipher  # noqa: PLC0415
+
+    modulo = tinytuya.BulbDevice("bf" + "0" * 20, "127.0.0.1", "0123456789abcdef", version=3.3, persist=True)
+    cifra = AESCipher(b"0123456789abcdef")
+    recusa = cifra.encrypt(b"json obj data unvalid", False)
+    estado = cifra.encrypt(b'{"dps":{"20":true,"21":"white","22":500}}', False)
+    chegando = [Msg(CONSULTA, recusa), Msg(AVISO, estado)]
+    modulo.socket = SimpleNamespace(gettimeout=lambda: 5, settimeout=lambda _s: None, close=lambda: None)
+    modulo._receive = lambda: chegando.pop(0)
+    modulo.status = lambda nowait=False: None  # noqa: ARG005
+
+    assert session_fita._consultar(modulo)["dps"] == {"20": True, "21": "white", "22": 500}
+    assert {"20", "21", "24"} <= set(modulo.dps_to_request)
+
+
+def test_removida_suspensa_volta_ao_estado_e_solta_a_conexao(falsas, schema):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    session_fita._arrancar()
+    fita = session_fita.fitas()[0]
+    session_fita._suspensas.add("eb0")
+    session_fita.gravar_fitas([])
+
+    session_fita.devolver_removidas([fita])
+
+    assert modulos["eb0"].dps["20"] is False
+    assert modulos["eb0"].fechada is True
+    assert "eb0" not in session_fita._conexoes
+
+
+def test_devolucao_da_removida_espera_o_arranque(falsas, schema):
+    """As duas leem e gravam a mesma chave: juntas, a última gravação apagaria a outra."""
+    falsas(False, False)
+    session_fita._gravar_estados({"eb0": {"ligada": False, "cor": ""}})
+    fita = session_fita.fitas()[0]
+    with session_fita._TRAVA_ARRANQUE:
+        linha = threading.Thread(target=session_fita.devolver_removidas, args=([fita],))
+        linha.start()
+        linha.join(0.2)
+        assert linha.is_alive()
+        session_fita._juntar_estados({"eb1": {"ligada": True, "cor": ""}})
+    linha.join(3)
+    assert set(session_fita._estados_guardados()) == {"eb1"}
+
+
+def test_batimento_nao_usa_a_conexao_que_ja_foi_trocada(falsas, monkeypatch):
+    """A conexão descartada entre a lista e a trava da fita não é consultada: a tinytuya reabriria um soquete que ninguém fecharia."""
+    falsas(False)
+    fita = session_fita.fitas()[0]
+    consultas = []
+    velha = FitaFalsa()
+    velha.status = lambda nowait=False: consultas.append("velha") or {}  # noqa: ARG005
+    nova = FitaFalsa()
+    session_fita._conexoes[fita.id] = (("ip", "k", "3.3"), velha)
+
+    class Trava:
+        def acquire(self, blocking=True):  # noqa: ARG002
+            session_fita._conexoes[fita.id] = (("ip", "k", "3.3"), nova)
+            return True
+
+        def release(self):
+            session_fita._geracao += 1  # encerra o batimento na volta seguinte
+
+    monkeypatch.setitem(session_fita._TRAVAS_FITA, fita.id, Trava())
+    monkeypatch.setattr(session_fita, "BATIMENTO", 0)
+    session_fita._bater(session_fita._geracao)
+    assert consultas == []
+    assert session_fita._conexoes[fita.id][1] is nova
+
+
+# --- Prévia, "Testar" e fechamento ---
+
+
+def test_previa_pedida_depois_do_fechamento_e_recusada(falsas, schema):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    session_fita._arrancar()
+    session_fita.fechar()
+    recebidos = len(modulos["eb0"].recebidos)
+    session_fita.previa(session_fita.Cor(0, 1000, 500))
+    assert session_fita.testar(threading.Event()) == []
+    assert not session_fita._previa_vivas and len(modulos["eb0"].recebidos) == recebidos
+
+
+def test_previa_que_esperava_a_fita_perde_para_a_devolucao(falsas, schema, monkeypatch):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    modulos["eb0"].dps = {"20": True, "21": "colour", "24": "006403e80064"}
+    session_fita._arrancar()
+    chegou, solta = threading.Event(), threading.Event()
+    monkeypatch.setattr(session_fita, "_sabe_devolver", lambda _fita: chegou.set() or solta.wait(3))
+
+    session_fita.previa(session_fita.Cor(0, 1000, 500))
+    assert chegou.wait(3)
+    session_fita.fechar()
+    solta.set()
+    assert _ate(lambda: not session_fita._previa_vivas)
+    assert modulos["eb0"].dps["24"] == "006403e80064"
+
+
+def test_testar_em_curso_nao_acende_depois_de_devolver(falsas, schema, monkeypatch):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    session_fita._arrancar()  # estava apagada
+    sabe, chegou, solta = session_fita._sabe_devolver, threading.Event(), threading.Event()
+
+    def devagar(fita):
+        resultado = sabe(fita)
+        chegou.set()
+        solta.wait(3)
+        return resultado
+
+    monkeypatch.setattr(session_fita, "_sabe_devolver", devagar)
+    linha = threading.Thread(target=session_fita.testar, args=(threading.Event(),))
+    linha.start()
+    assert chegou.wait(3)
+    session_fita.fechar()
+    solta.set()
+    linha.join(3)
+    assert modulos["eb0"].dps["20"] is False
+
+
+@pytest.mark.parametrize("acender", ["testar", "previa"])
+def test_fita_sem_estado_guardado_o_tem_lido_antes_de_ser_pintada(falsas, schema, acender):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(True)
+    session_fita._arrancar()  # não respondeu: sem estado de antes
+    assert session_fita._estados_guardados() == {}
+    modulos["eb0"].quebrada = False
+    modulos["eb0"].dps = {"20": False, "21": "colour", "24": "006403e80064"}
+    session_fita.retomar()
+
+    if acender == "testar":
+        assert session_fita.testar(threading.Event()) == []
+        assert modulos["eb0"].dps["20"] is True
+    else:
+        session_fita.previa(session_fita.Cor(0, 1000, 500))
+        assert _ate(lambda: not session_fita._previa_vivas)
+        assert modulos["eb0"].dps["24"] != "006403e80064"
+    session_fita.fechar()
+    assert (modulos["eb0"].dps["20"], modulos["eb0"].dps["24"]) == (False, "006403e80064")
+
+
+def test_testar_acende_todas_ao_mesmo_tempo_e_suspende_as_mudas(falsas, schema):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False, False, True, demora=0.3)
+    session_fita._gravar_estados({f"eb{i}": {"ligada": False, "cor": ""} for i in range(3)})
+    inicio = time.monotonic()
+    assert session_fita.testar(threading.Event()) == ["Fita 2"]
+    assert time.monotonic() - inicio < 1.1  # dois comandos por fita, 0,6 s; em fila seriam 1,2 s só das que respondem
+    assert modulos["eb0"].dps["20"] is modulos["eb1"].dps["20"] is True
+    assert session_fita._suspensas == {"eb2"}
+
+
+def test_jogo_aberto_durante_o_arranque_fica_com_a_cor_dele(falsas, schema, tmp_path):
+    schema.set_boolean("session-fita", True)
+    modulos = falsas(False)
+    jogo = _jogo(tmp_path)
+    lendo, solta = threading.Event(), threading.Event()
+    status = modulos["eb0"].status
+
+    def lento(nowait=False):
+        lendo.set()
+        solta.wait(3)
+        return status(nowait)
+
+    modulos["eb0"].status = lento
+    linha = threading.Thread(target=session_fita._arrancar)
+    linha.start()
+    assert lendo.wait(3)
+    session_fita.comecar(jogo)
+    solta.set()
+    linha.join(5)
+    assert cor_mandada(modulos["eb0"]) == session_fita.hsv_hex(session_fita.cor_do_jogo(jogo))
+    assert "eb0" in session_fita._fitas_da_sessao
+
+
+# --- O anúncio da rede só vale depois de a fita responder ---
+
+
+def test_ip_anunciado_que_nao_responde_nao_e_gravado(falsas, monkeypatch):
+    falsas(True)
+    _suspender("eb0")
+    antes = shared.fitas_arquivo.read_bytes()
+    _varredura(monkeypatch, {"eb0": "6.6.6.6"}, {"eb0": "3.5"})
+    nuvem = _nuvem(monkeypatch, "nova")
+    session_fita._recuperar()
+    assert shared.fitas_arquivo.read_bytes() == antes
+    assert nuvem == []
+
+
+def test_endereco_e_chave_novos_juntos_sao_recuperados(falsas, monkeypatch):
+    """O endereço novo responde com a recusa da chave: ela é buscada, e os dois são gravados."""
+    modulos = falsas(False)
+    session_fita.gravar_fitas([session_fita.fitas()[0]._replace(versao="3.4")])
+    _suspender("eb0")
+
+    def dispositivo(fita):
+        if fita.key != "nova":
+            recusa = FitaFalsa()
+            recusa.status = lambda nowait=False: {"Error": "Check device key or version", "Err": "914"}  # noqa: ARG005
+            return recusa
+        return modulos["eb0"]
+
+    monkeypatch.setattr(session_fita, "_dispositivo", dispositivo)
+    _varredura(monkeypatch, {"eb0": "1.2.3.9"}, {"eb0": "3.5"})
+    _nuvem(monkeypatch, "nova")
+    session_fita._recuperar()
+    fita = session_fita.fitas()[0]
+    assert (fita.ip, fita.versao, fita.key) == ("1.2.3.9", "3.5", "nova")
+
+
+def test_versao_anunciada_desconhecida_e_ignorada():
+    achados = {f"1.1.1.{i}": {"gwId": f"eb{i}", "version": v} for i, v in enumerate(("3.3", "3.5", "9.9", "abc", None))}
+    assert session_fita.versoes_da_varredura(achados) == {"eb0": "3.3", "eb1": "3.5"}

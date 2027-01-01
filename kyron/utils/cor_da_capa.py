@@ -31,6 +31,8 @@ from typing import Optional
 
 from PIL import Image
 
+from kyron.utils.imagem import abrir_imagem
+
 # Abaixo disto a cor é cinza (pouca saturação) ou quase preta (pouco valor).
 MIN_SATURACAO = 0.25
 MIN_VALOR = 0.15
@@ -43,7 +45,7 @@ CORES = 8
 def dominante(capa: Path) -> Optional[tuple[int, int]]:
     """Matiz (0–359) e saturação (0–1000) da capa, ou ``None`` sem cor útil. Nunca levanta (thread de UI)."""
     try:
-        with Image.open(capa) as imagem:
+        with abrir_imagem(capa) as imagem:
             return dominante_da_imagem(imagem)
     # Captura larga de propósito: o Pillow reclama de cada defeito de um jeito (``DecompressionBombError`` nem é ``OSError``).
     except Exception as erro:

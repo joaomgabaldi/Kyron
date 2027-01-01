@@ -75,7 +75,7 @@ Column {
                 objectName: "linhaTestarFitasBotao"
                 estilo: "plano"
                 icone: preferencias.fitas.testando ? "media-playback-stop" : "media-playback-start"
-                dica: qsTr("Ligar a iluminação inteligente")
+                dica: preferencias.fitas.testando ? qsTr("Parar o teste") : qsTr("Ligar a iluminação inteligente")
                 onClicked: preferencias.fitas.testar()
             }
         }
