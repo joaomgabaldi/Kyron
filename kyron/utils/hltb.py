@@ -37,7 +37,7 @@ from typing import Any, Optional, TypedDict
 import requests
 from requests.exceptions import RequestException
 
-from kyron import idioma
+from kyron import idioma, shared
 from kyron.utils.download import MAX_RESPONSE_BYTES, read_capped
 from kyron.utils.name_cleaner import clean_for_search
 from kyron.utils.rate_limiter import RateLimiter
@@ -50,11 +50,9 @@ REQUEST_TIMEOUT_SECONDS = 15
 # Os corpos são lidos em stream com o teto `MAX_RESPONSE_BYTES`; passar dele é RequestException, tratada como "o site não respondeu direito".
 
 # O token embute o User-Agent que o pediu: toda requisição da sessão envia esta string exata, senão a credencial é recusada.
-_BROWSER_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
+# É o nome do app: a quem se diz um navegador sem ser, o site responde 200 com uma página de verificação em HTML ("Client Challenge").
+_CABECALHOS = {
+    "User-Agent": f"Kyron/{shared.VERSION}",
     "Accept": "*/*",
     "Accept-Language": "en-US,en;q=0.9",
     "Origin": BASE_URL,
@@ -214,7 +212,7 @@ class HLTBHelper:
     def __init__(self, rate_limiter: Optional[RateLimiter] = None) -> None:
         self.rate_limiter = rate_limiter or HLTBRateLimiter()
         self._session = requests.Session()
-        self._session.headers.update(_BROWSER_HEADERS)
+        self._session.headers.update(_CABECALHOS)
         # Uma credencial para todas as consultas; a trava impede os workers paralelos de buscar uma cada.
         self._credential: Optional[str] = None
         self._credential_lock = threading.Lock()

@@ -25,6 +25,7 @@ import time  # noqa: E402
 
 import pytest  # noqa: E402
 
+from kyron import shared  # noqa: E402
 from kyron.utils import hltb as hltb_module  # noqa: E402
 from kyron.utils.hltb import (  # noqa: E402
     HLTBGameNotFoundError,
@@ -817,3 +818,9 @@ def test_o_mesmo_jogo_pedido_duas_vezes_ao_mesmo_tempo_e_um_pedido_so(monkeypatc
     assert len(pedidos) == 1
     assert recebidos == ["falhou" if falha else {"hltb_main": 1}] * 2
     assert hltb._em_voo == {}
+
+
+def test_o_app_se_apresenta_pelo_proprio_nome():
+    """O site barra quem se diz um navegador e não é: toda requisição voltava como uma página de verificação."""
+    agente = HLTBHelper()._session.headers["User-Agent"]  # noqa: SLF001
+    assert agente == f"Kyron/{shared.VERSION}"
