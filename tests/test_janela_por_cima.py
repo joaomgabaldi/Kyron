@@ -1,5 +1,7 @@
 """A janela que fica por cima do jogo sem pegar o foco (sobre `QWindow`, com o user32 falso)."""
 
+import ctypes
+
 import pytest
 from PySide6.QtGui import QWindow
 
@@ -153,13 +155,13 @@ def test_sem_user32_nao_ha_aviso_nem_excecao(janela, monkeypatch):
     assert jpc.por_no_canto(janela, "inferior-direito") is False
 
 
-def test_declarar_os_tipos_aqui_nao_estraga_o_user32_do_window_geometry(monkeypatch, monitors_de_verdade):  # noqa: ARG001
-    """``ctypes.windll.user32`` é compartilhado: declarar o ``GetMonitorInfoW`` com a estrutura simples deixava ``window_geometry.monitors()`` sem nenhum monitor."""
-    from kyron.utils import window_geometry  # noqa: PLC0415
+def test_os_modulos_dividem_o_mesmo_user32_declarado(monkeypatch, monitors_de_verdade):  # noqa: ARG001
+    """A estrutura do `GetMonitorInfoW` é uma só: declarada de dois jeitos no mesmo user32, a lista de monitores saía vazia."""
+    from kyron.utils import win32, window_geometry  # noqa: PLC0415
 
-    monkeypatch.setattr(jpc, "_api", _API_REAL)  # aqui o de verdade: só declara os tipos
-    monkeypatch.setattr(jpc, "_user32", None)
-    jpc._api()
+    monkeypatch.setattr(jpc, "_api", _API_REAL)
+    assert jpc._api() is window_geometry._user32 is win32.user32  # noqa: SLF001
+    assert win32.user32 is not ctypes.windll.user32  # o do processo inteiro é de todos
     assert window_geometry.monitors()
 
 

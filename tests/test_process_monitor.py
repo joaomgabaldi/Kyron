@@ -8,9 +8,11 @@ The cache holds only "no package identity", never a refusal to open a process: c
 The Win32 calls themselves are not tested (a test would only exercise the stub)."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
+from kyron.utils import game_folder as gf
 from kyron.utils import process_monitor as pm
 
 pytestmark = pytest.mark.skipif(
@@ -39,7 +41,7 @@ def _win32(path: str) -> str:
 )
 def test_install_dir_is_read_from_the_command(command, expected_tail):
     """Quoted and unquoted paths both resolve."""
-    result = _win32(pm.install_dir_from_command(command))
+    result = _win32(gf.pasta_do_jogo(command))
     assert result.endswith(expected_tail)
 
 
@@ -54,7 +56,7 @@ def test_install_dir_is_read_from_the_command(command, expected_tail):
 )
 def test_commands_with_no_certain_folder_give_nothing(command):
     """A bare path with spaces cannot be told from its trailing arguments, so it is refused rather than guessed."""
-    assert pm.install_dir_from_command(command) == ""
+    assert gf.pasta_do_jogo(command) == ""
 
 
 def test_the_last_executable_in_the_command_wins():
@@ -63,7 +65,7 @@ def test_the_last_executable_in_the_command_wins():
         'start "" /D "C:\\Launcher" "C:\\Launcher\\run.exe" '
         '"C:\\SteamLibrary\\Halo\\halo.exe"'
     )
-    assert _win32(pm.install_dir_from_command(command)).endswith("SteamLibrary\\Halo")
+    assert _win32(gf.pasta_do_jogo(command)).endswith("SteamLibrary\\Halo")
 
 
 # --- Climbing to the game's root ---
@@ -87,7 +89,7 @@ def test_the_last_executable_in_the_command_wins():
     ],
 )
 def test_game_root_climbs_to_the_folder_below_a_container(directory, expected):
-    assert _win32(pm._game_root(directory)) == expected
+    assert _win32(gf._game_root(directory)) == expected
 
 
 @pytest.mark.parametrize(
@@ -104,18 +106,18 @@ def test_game_root_climbs_to_the_folder_below_a_container(directory, expected):
 )
 def test_m7_pasta_de_editora_nao_e_pasta_de_jogo(directory, expected):
     """Epic Games, EA Games e Rockstar Games são pastas de editora, não de jogo."""
-    assert _win32(pm._game_root(directory)) == _win32(expected)
+    assert _win32(gf._game_root(directory)) == _win32(expected)
 
 
 def test_game_root_gives_up_at_the_drive_root():
     """A layout we do not recognise is better admitted than guessed."""
-    assert pm._game_root("D:\\SomeGame\\Bin") == ""
+    assert gf._game_root("D:\\SomeGame\\Bin") == ""
 
 
 def test_game_root_respects_the_walk_limit():
     """A malformed path must not walk forever: no container in the path and deeper than the walk allows, so the limit stops it, not the drive root."""
     deep = "D:\\" + "\\".join(f"level{index}" for index in range(20))
-    assert pm._game_root(deep) == ""
+    assert gf._game_root(deep) == ""
 
 
 @pytest.mark.parametrize(
@@ -141,7 +143,7 @@ def test_game_root_in_program_files_trusts_an_uninstaller(
     elif marker:
         (game / marker).write_bytes(b"")
 
-    root = _win32(pm._game_root(str(binaries)))
+    root = _win32(gf._game_root(str(binaries)))
     assert root == _win32(str(tmp_path / "Program Files" / expected))
 
 
@@ -153,7 +155,7 @@ def test_game_root_anywhere_is_found_by_its_uninstaller(tmp_path, library):
     binaries.mkdir(parents=True)
     (game / "unins000.exe").write_bytes(b"")
 
-    assert _win32(pm._game_root(str(binaries))) == _win32(str(game))
+    assert _win32(gf._game_root(str(binaries))) == _win32(str(game))
 
 
 def test_game_root_anywhere_without_uninstaller_is_still_unknown(tmp_path):
@@ -161,7 +163,7 @@ def test_game_root_anywhere_without_uninstaller_is_still_unknown(tmp_path):
     binaries = tmp_path / "jogos" / "Portatil" / "Binaries" / "Win64"
     binaries.mkdir(parents=True)
 
-    assert pm._game_root(str(binaries)) == ""
+    assert gf._game_root(str(binaries)) == ""
 
 
 # --- Refusing folders that are not one game ---
@@ -179,13 +181,13 @@ def test_game_root_anywhere_without_uninstaller_is_still_unknown(tmp_path):
 )
 def test_unwatchable_directories(directory):
     """Watching a container credits every other game's processes."""
-    assert pm._is_watchable_dir(directory) is False
+    assert gf._vigiavel(directory) is False
 
 
 def test_windows_own_folder_is_never_watchable():
     """The shell hosts that live there would count as playtime forever. `_is_watchable_dir` normalises its own argument, so it needs the separator fix itself: `normpath` puts forward slashes back."""
     system_root = os.environ.get("SystemRoot", "C:\\Windows")
-    assert pm._is_watchable_dir(f"{system_root}\\System32\\SomeGame") is False
+    assert gf._vigiavel(f"{system_root}\\System32\\SomeGame") is False
 
 
 def test_windows_own_folder_is_unwatchable_however_it_is_spelled():
@@ -197,7 +199,7 @@ def test_windows_own_folder_is_unwatchable_however_it_is_spelled():
         f"{system_root}\\System32\\SomeGame".upper(),
         f"{system_root}\\System32\\SomeGame".lower(),
     ):
-        assert pm._is_watchable_dir(spelling) is False, spelling
+        assert gf._vigiavel(spelling) is False, spelling
 
 
 def test_path_prefix_ends_on_a_boundary(tmp_path):
@@ -241,11 +243,11 @@ def test_folder_matching_survives_a_slash_separated_install_dir(tmp_path):
 def test_install_dir_is_read_from_a_slash_separated_command(tmp_path):
     """Latent until someone "tidies" a path through pathlib: the regexes accepted only backslashes."""
     assert (
-        _win32(pm.install_dir_from_command('start "" "D:/XboxGames/Halo/halo.exe"'))
+        _win32(gf.pasta_do_jogo('start "" "D:/XboxGames/Halo/halo.exe"'))
         == "D:\\XboxGames\\Halo"
     )
     assert (
-        _win32(pm.install_dir_from_command("D:/XboxGames/Halo/halo.exe"))
+        _win32(gf.pasta_do_jogo("D:/XboxGames/Halo/halo.exe"))
         == "D:\\XboxGames\\Halo"
     )
 
@@ -419,3 +421,19 @@ def test_folder_matching_skips_system_names_without_opening_handles(
     snapshot.processes = [(500, "game.exe")]
     pm.is_process_running_under(str(game_dir))
     assert asked == [500]
+
+
+@pytest.mark.parametrize("falha", ["CreateToolhelp32Snapshot", "Process32FirstW"])
+def test_falha_ao_listar_os_processos_nao_e_jogo_fechado(monkeypatch, tmp_path, falha):
+    respostas = {"CreateToolhelp32Snapshot": 7, "Process32FirstW": 1, "CloseHandle": 1}
+    respostas[falha] = pm._INVALID_HANDLE if falha.startswith("Create") else 0
+    kernel32 = SimpleNamespace(**{nome: (lambda *_a, r=r: r) for nome, r in respostas.items()})
+    monkeypatch.setattr(pm, "_kernel32", kernel32)
+
+    assert pm.is_process_running("halo.exe") is None
+    assert pm.is_package_running("pacote_x") is None
+    assert pm.is_process_running_under(str(tmp_path)) is None
+
+
+def test_processo_que_nao_existe_e_jogo_fechado():
+    assert pm.is_process_running("jogo-que-nao-existe-7f3a.exe") is False

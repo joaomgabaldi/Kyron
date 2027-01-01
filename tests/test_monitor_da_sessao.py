@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -248,6 +249,20 @@ def modelo(monkeypatch):
     return instancia
 
 
+def test_segunda_ida_ao_monitor_nao_esquece_a_origem(user32, monitores):
+    """Estacionada de novo antes da volta, a janela ainda volta a onde estava antes da primeira sessão."""
+    falso = user32()
+    monitores(PRINCIPAL, SEGUNDO)
+    janela, origem = _janela_falsa(), falso.rect
+    window_geometry.move_to_monitor(janela, SEGUNDO.device)
+    falso.show, falso.rect = falso.written[-1]
+    window_geometry.move_to_monitor(janela, SEGUNDO.device)
+
+    window_geometry.restore_from_monitor(janela)
+
+    assert falso.written[-1] == (1, origem)
+
+
 def test_sem_segundo_monitor_nao_move_e_mantem_a_opcao(modelo, schema, monitores, monkeypatch):
     schema["session-move-window"] = True
     schema["session-monitor"] = PRINCIPAL.device
@@ -411,7 +426,7 @@ def test_vestir_chega_na_thread_principal(preparada, monkeypatch):  # noqa: ARG0
     monkeypatch.setattr(
         session_wallpaper, "_vestir", lambda sessao, quadros: chegou.append((threading.current_thread(), sessao, quadros))
     )
-    trabalho = threading.Thread(target=session_wallpaper.aplicar, args=(type("J", (), {"game_id": "jogo"})(), 7))
+    trabalho = threading.Thread(target=session_wallpaper.aplicar, args=(SimpleNamespace(game_id="jogo", get_cover_path=lambda: None), 7))
     trabalho.start()
     trabalho.join(10)
 
@@ -424,7 +439,7 @@ def test_vestir_chega_na_thread_principal(preparada, monkeypatch):  # noqa: ARG0
 def test_sessao_que_acaba_antes_da_arte_nao_veste(preparada, monkeypatch):  # noqa: ARG001
     area = _AreaFalsa({"M2": "c:/original.jpg"})
     sessao = session_wallpaper._sessao  # noqa: SLF001
-    trabalho = threading.Thread(target=session_wallpaper.aplicar, args=(type("J", (), {"game_id": "jogo"})(), sessao))
+    trabalho = threading.Thread(target=session_wallpaper.aplicar, args=(SimpleNamespace(game_id="jogo", get_cover_path=lambda: None), sessao))
     trabalho.start()
     trabalho.join(10)
     # A arte já está pronta e a entrega à thread principal enfileirada; a sessão acaba antes de ela rodar.
@@ -443,7 +458,7 @@ def test_sessao_que_acaba_antes_da_arte_nao_veste(preparada, monkeypatch):  # no
 def test_abertura_desfaz_orfaos(monkeypatch):
     # A marca de uma sessão que não voltou é desfeita.
     shared.schema.set_string("session-wallpaper-saved", json.dumps({"M1": "c:/a.jpg"}))
-    area = _AreaFalsa({})
+    area = _AreaFalsa({"M1": str(session_wallpaper._cache() / "sobra.jpg")})  # a arte da sessão ainda na parede
     monkeypatch.setattr(session_wallpaper, "_AreaDeTrabalho", lambda: area)
     session_wallpaper.restaurar_orfaos()
     assert area.vestidos == [("M1", "c:/a.jpg")]

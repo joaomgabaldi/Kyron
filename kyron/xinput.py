@@ -26,9 +26,6 @@ THUMB_RELEASE = 10_000
 # Um controle dormente também acorda com o stick, mas só num empurrão quase total (metade da faixa 0–32767): a deriva da conexão fica abaixo disso.
 THUMB_WAKE = 16_384
 
-# Duração de uma rolagem entre linhas, no ritmo da rolagem até o foco do próprio viewport, que este módulo substitui.
-SCROLL_DURATION_MS = 200
-
 # Presets de vibração (motor esquerdo, direito, ms). O esquerdo é o peso grave (baque), o direito leve e agudo (clique): tique à direita, parede à esquerda.
 RUMBLE_MOVE = (0.0, 0.14, 12)  # per card crossed, deliberately barely there
 # Sem mais para onde ir: o motor pesado com um pouco do leve, firme; é o único aviso de chegar ao fim (o bipe do sistema foi silenciado na navegação por controle).
@@ -135,7 +132,7 @@ def agora_us() -> int:
 
 class LeitorXInput:
     """O primeiro controle presente nos quatro slots, lido a pedido: `ler()` devolve o estado (`XInputGamepad`) ou None;
-    `vibrar` liga os motores (0.0 a 1.0) e o chamador agenda o desligamento; `soltar()` devolve a DLL ao sistema.
+    `vibrar` liga os motores (0.0 a 1.0) e o chamador agenda o desligamento; `soltar()` para os motores e deixa de falar com o controle.
     """
 
     def __init__(self) -> None:
@@ -178,4 +175,5 @@ class LeitorXInput:
     def soltar(self) -> None:
         self.vibrar()
         self.slot = None
-        self.xinput = None  # o ctypes descarrega a DLL quando ninguém mais a referencia
+        # A DLL segue carregada: a própria XInput se mantém no processo, e forçar a saída o derruba. Ao jogo basta ninguém ler nem vibrar.
+        self.xinput = None

@@ -12,6 +12,8 @@ import logging
 from ctypes import wintypes
 from typing import Any, Optional
 
+from kyron.utils import win32
+
 GWL_EXSTYLE = -20
 GWLP_HWNDPARENT = -8  # a do dono (owner), não a de janela-filha
 GW_OWNER = 4
@@ -42,56 +44,8 @@ ESTILOS = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPAREN
 CANTOS = ("superior-esquerdo", "superior-direito", "inferior-esquerdo", "inferior-direito")
 
 
-class _MONITORINFO(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("rcMonitor", wintypes.RECT),
-        ("rcWork", wintypes.RECT),
-        ("dwFlags", wintypes.DWORD),
-    ]
-
-
-_user32: Optional[Any] = None
-
-
 def _api() -> Any:
-    """user32 com os tipos declarados (HWND de 64 bits não pode virar int de 32).
-
-    Cópia própria: ``ctypes.windll.user32`` é compartilhado, e os ``argtypes`` do ``GetMonitorInfoW`` daqui
-    quebrariam ``window_geometry``, que declara outra estrutura para a mesma função.
-    """
-    global _user32  # pylint: disable=global-statement
-    if _user32 is None:
-        u = ctypes.WinDLL("user32")  # type: ignore[attr-defined]
-        u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-        u.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
-        u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
-        u.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
-        u.SetLayeredWindowAttributes.argtypes = [
-            wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD,
-        ]
-        u.SetWindowPos.argtypes = [
-            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-            ctypes.c_int, ctypes.c_int, wintypes.UINT,
-        ]
-        u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-        u.GetWindow.restype = wintypes.HWND
-        u.GetWindow.argtypes = [wintypes.HWND, ctypes.c_uint]
-        u.IsWindow.argtypes = [wintypes.HWND]
-        u.IsIconic.argtypes = [wintypes.HWND]
-        u.SetForegroundWindow.argtypes = [wintypes.HWND]
-        u.CreateWindowExW.restype = wintypes.HWND
-        u.CreateWindowExW.argtypes = [
-            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
-            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
-        ]
-        u.GetForegroundWindow.restype = wintypes.HWND
-        u.MonitorFromWindow.restype = wintypes.HMONITOR
-        u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-        u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
-        _user32 = u
-    return _user32
+    return win32.user32
 
 
 def handle(janela: Any) -> Optional[int]:
@@ -237,8 +191,8 @@ def _monitor_em_uso() -> tuple[int, int, int, int]:
     """O monitor inteiro (não a área de trabalho) da janela em primeiro plano: o jogo em tela cheia cobre a barra de tarefas."""
     u = _api()
     monitor = u.MonitorFromWindow(u.GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY)
-    info = _MONITORINFO()
-    info.cbSize = ctypes.sizeof(_MONITORINFO)
+    info = win32.MONITORINFOEXW()
+    info.cbSize = ctypes.sizeof(win32.MONITORINFOEXW)
     if not u.GetMonitorInfoW(monitor, ctypes.byref(info)):
         raise OSError("GetMonitorInfoW falhou")
     r = info.rcMonitor

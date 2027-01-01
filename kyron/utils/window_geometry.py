@@ -37,6 +37,7 @@ from PySide6.QtCore import QObject, QTimer, Slot
 from PySide6.QtGui import QWindow
 
 from kyron import shared
+from kyron.utils import win32
 
 _MONITOR_DEFAULTTONULL = 0x00000000
 # SWP_NOZORDER | SWP_NOACTIVATE: posiciona sem elevar nem focar
@@ -50,98 +51,7 @@ _SW_HIDE = 0
 _SW_SHOWNORMAL = 1
 _SW_SHOWMAXIMIZED = 3
 
-# Declarados, e não os padrões do ctypes (C int): o handle é um ponteiro de 64 bits, e um HMONITOR truncado leria como "sem monitor" e descartaria toda posição gravada.
-_user32 = ctypes.windll.user32  # type: ignore
-_user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-_user32.GetWindowRect.restype = wintypes.BOOL
-_user32.SetWindowPos.argtypes = [
-    wintypes.HWND,
-    wintypes.HWND,
-    ctypes.c_int,
-    ctypes.c_int,
-    ctypes.c_int,
-    ctypes.c_int,
-    wintypes.UINT,
-]
-_user32.SetWindowPos.restype = wintypes.BOOL
-_user32.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
-_user32.MonitorFromRect.restype = wintypes.HANDLE
-_user32.IsIconic.argtypes = [wintypes.HWND]
-_user32.IsIconic.restype = wintypes.BOOL
-_user32.IsZoomed.argtypes = [wintypes.HWND]
-_user32.IsZoomed.restype = wintypes.BOOL
-_user32.IsWindowVisible.argtypes = [wintypes.HWND]
-_user32.IsWindowVisible.restype = wintypes.BOOL
-
-
-class _MONITORINFOEXW(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("rcMonitor", wintypes.RECT),
-        ("rcWork", wintypes.RECT),
-        ("dwFlags", wintypes.DWORD),
-        ("szDevice", wintypes.WCHAR * 32),
-    ]
-
-
-class _WINDOWPLACEMENT(ctypes.Structure):
-    _fields_ = [
-        ("length", wintypes.UINT),
-        ("flags", wintypes.UINT),
-        ("showCmd", wintypes.UINT),
-        ("ptMinPosition", wintypes.POINT),
-        ("ptMaxPosition", wintypes.POINT),
-        ("rcNormalPosition", wintypes.RECT),
-    ]
-
-
-_user32.GetWindowPlacement.argtypes = [
-    wintypes.HWND,
-    ctypes.POINTER(_WINDOWPLACEMENT),
-]
-_user32.GetWindowPlacement.restype = wintypes.BOOL
-_user32.SetWindowPlacement.argtypes = [
-    wintypes.HWND,
-    ctypes.POINTER(_WINDOWPLACEMENT),
-]
-_user32.SetWindowPlacement.restype = wintypes.BOOL
-
-_MONITORENUMPROC = ctypes.WINFUNCTYPE(
-    wintypes.BOOL,
-    wintypes.HMONITOR,
-    wintypes.HDC,
-    ctypes.POINTER(wintypes.RECT),
-    wintypes.LPARAM,
-)
-_user32.EnumDisplayMonitors.argtypes = [
-    wintypes.HDC,
-    ctypes.POINTER(wintypes.RECT),
-    _MONITORENUMPROC,
-    wintypes.LPARAM,
-]
-_user32.EnumDisplayMonitors.restype = wintypes.BOOL
-_user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFOEXW)]
-_user32.GetMonitorInfoW.restype = wintypes.BOOL
-
-
-class _DISPLAY_DEVICEW(ctypes.Structure):
-    _fields_ = [
-        ("cb", wintypes.DWORD),
-        ("DeviceName", wintypes.WCHAR * 32),
-        ("DeviceString", wintypes.WCHAR * 128),
-        ("StateFlags", wintypes.DWORD),
-        ("DeviceID", wintypes.WCHAR * 128),
-        ("DeviceKey", wintypes.WCHAR * 128),
-    ]
-
-
-_user32.EnumDisplayDevicesW.argtypes = [
-    wintypes.LPCWSTR,
-    wintypes.DWORD,
-    ctypes.POINTER(_DISPLAY_DEVICEW),
-    wintypes.DWORD,
-]
-_user32.EnumDisplayDevicesW.restype = wintypes.BOOL
+_user32 = win32.user32
 _EDD_GET_DEVICE_INTERFACE_NAME = 0x00000001
 _DISPLAY_DEVICE_ACTIVE = 0x00000001
 
@@ -227,8 +137,8 @@ def numbered(found: list[Monitor]) -> list[Monitor]:
 def _monitor_path(device: str) -> str:
     """O caminho do monitor ligado em ``device``, ou "" se o Windows não diz."""
     for index in range(4):  # mais de uma só em telas espelhadas
-        info = _DISPLAY_DEVICEW()
-        info.cb = ctypes.sizeof(_DISPLAY_DEVICEW)
+        info = win32.DISPLAY_DEVICEW()
+        info.cb = ctypes.sizeof(win32.DISPLAY_DEVICEW)
         if not _user32.EnumDisplayDevicesW(
             device, index, ctypes.byref(info), _EDD_GET_DEVICE_INTERFACE_NAME
         ):
@@ -243,8 +153,8 @@ def monitors() -> list[Monitor]:
     found: list[Monitor] = []
 
     def collect(handle: int, _hdc: int, _rect: Any, _param: int) -> bool:
-        info = _MONITORINFOEXW()
-        info.cbSize = ctypes.sizeof(_MONITORINFOEXW)
+        info = win32.MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(win32.MONITORINFOEXW)
         if _user32.GetMonitorInfoW(handle, ctypes.byref(info)):
             area = info.rcMonitor
             found.append(
@@ -261,7 +171,7 @@ def monitors() -> list[Monitor]:
         return True
 
     try:
-        _user32.EnumDisplayMonitors(None, None, _MONITORENUMPROC(collect), 0)
+        _user32.EnumDisplayMonitors(None, None, win32.MONITORENUMPROC(collect), 0)
     except Exception as error:  # pylint: disable=broad-exception-caught
         logging.warning("Could not list the monitors: %s", error)
         return []
@@ -465,7 +375,7 @@ class GeometriaDaJanela(QObject):
 # Onde a janela estava antes de uma sessão a enviar a outro monitor (e o sinal de que a sessão a segura lá). Estado do módulo porque lançamento,
 # fim da sessão e saída do app concordam numa resposta, e só uma sessão roda por vez.
 _before_session: Optional[Geometry] = None
-_before_placement: "Optional[_WINDOWPLACEMENT]" = None
+_before_placement: "Optional[win32.WINDOWPLACEMENT]" = None
 
 def session_geometry() -> Optional[Geometry]:
     """Onde a janela estaria sem jogo rodando, ou None. É o que se grava ao fechar no meio da sessão: salvar o monitor do jogo faria dele o lugar de reabertura para sempre."""
@@ -500,7 +410,9 @@ def move_to_monitor(window: Any, stored: str) -> bool:
     # Best effort: a janela que chegou ao monitor certo sem maximizar ainda está no lugar certo e o fim da sessão a devolve.
     _set_placement(hwnd, placement, _SW_SHOWMAXIMIZED, target)
 
-    _before_session, _before_placement = current, placement
+    # Já estacionada por outra sessão: o lugar de origem é o de antes dela, não este monitor.
+    if _before_placement is None:
+        _before_session, _before_placement = current, placement
     logging.info("Window parked on %s (%s) for the session", target.device, target.number)
     return True
 
@@ -530,13 +442,13 @@ def restore_from_monitor(window: Any) -> None:
 
 def _set_placement(
     hwnd: int,
-    placement: "_WINDOWPLACEMENT",
+    placement: "win32.WINDOWPLACEMENT",
     show: int,
     target: Optional[Monitor] = None,
 ) -> bool:
     """Mostra ``hwnd`` como ``show``, mantendo o resto de ``placement``. Com ``target``, o retângulo é trocado pelo daquele monitor, a única forma de o ``WINDOWPLACEMENT``
     dizer *onde* (o Windows maximiza sobre a tela em que o retângulo cai); sem ele, a janela mantém o retângulo que carrega."""
-    wanted = _WINDOWPLACEMENT.from_buffer_copy(placement)
+    wanted = win32.WINDOWPLACEMENT.from_buffer_copy(placement)
     wanted.showCmd = show
     if target is not None:
         wanted.rcNormalPosition.left = target.x
@@ -546,9 +458,9 @@ def _set_placement(
     return bool(_user32.SetWindowPlacement(hwnd, ctypes.byref(wanted)))
 
 
-def _get_placement(hwnd: int) -> "Optional[_WINDOWPLACEMENT]":
-    placement = _WINDOWPLACEMENT()
-    placement.length = ctypes.sizeof(_WINDOWPLACEMENT)
+def _get_placement(hwnd: int) -> "Optional[win32.WINDOWPLACEMENT]":
+    placement = win32.WINDOWPLACEMENT()
+    placement.length = ctypes.sizeof(win32.WINDOWPLACEMENT)
     if not _user32.GetWindowPlacement(hwnd, ctypes.byref(placement)):
         return None
     return placement

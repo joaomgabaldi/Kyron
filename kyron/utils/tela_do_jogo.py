@@ -33,6 +33,7 @@ from typing import Any, NamedTuple, Optional
 
 from PIL import Image, ImageGrab, ImageStat
 
+from kyron.utils import win32
 from kyron.utils.cor_da_capa import dominante_da_imagem
 
 
@@ -53,19 +54,8 @@ class Amostra(NamedTuple):
     ms: Optional[int] = None
 
 
-_user32: Optional[Any] = None
-
-
 def _api() -> Any:
-    """user32 com os tipos declarados, em cópia própria: os ``argtypes`` de ``ctypes.windll.user32`` valem para todos os módulos."""
-    global _user32  # pylint: disable=global-statement
-    if _user32 is None:
-        u = ctypes.WinDLL("user32")  # type: ignore[attr-defined]
-        u.GetForegroundWindow.restype = wintypes.HWND
-        u.GetWindowThreadProcessId.restype = wintypes.DWORD
-        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        _user32 = u
-    return _user32
+    return win32.user32
 
 
 def _janela_da_frente() -> int:

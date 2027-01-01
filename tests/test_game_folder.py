@@ -13,7 +13,7 @@ import winreg
 
 import pytest
 
-from kyron.utils.game_folder import game_folder, open_folder
+from kyron.utils.game_folder import eh_cliente_de_loja, game_folder, open_folder, pasta_do_jogo
 
 pytestmark = pytest.mark.skipif(
     os.name != "nt", reason="game_folder reads the Windows package registry"
@@ -219,3 +219,93 @@ def test_open_folder_with_no_directory_is_a_no_op(monkeypatch):
     monkeypatch.setattr(os, "startfile", lambda d: called.append(d), raising=False)
     assert open_folder("") is False
     assert called == []
+
+
+# --- A raiz do jogo, e os programas das lojas ---
+
+_GALAXY = r'start "" /D "C:\Program Files (x86)\GOG Galaxy" "C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe" /command=runGame /gameId=1 '
+
+
+@pytest.mark.parametrize(
+    "comando",
+    [
+        r'start "" "C:\Program Files (x86)\Steam\steam.exe" -applaunch 730',
+        r"C:\Program Files (x86)\Steam\STEAM.EXE -applaunch 730",
+        r'"C:\Program Files (x86)\Battle.net\Battle.net.exe" --exec="launch Pro"',
+        r'start "" "C:\Program Files (x86)\Battle.net\Battle.net Launcher.exe"',
+        r'"C:\Riot Games\Riot Client\RiotClientServices.exe" --launch-product=valorant',
+        _GALAXY,
+    ],
+)
+def test_pasta_do_cliente_da_loja_nao_e_a_do_jogo(comando):
+    assert eh_cliente_de_loja(comando)
+    assert pasta_do_jogo(comando) == ""
+    assert game_folder(comando) is None
+
+
+@pytest.mark.parametrize("caminho", ['/path="{}"', '"/path={}"', "/path={}"])
+def test_atalho_do_galaxy_diz_a_pasta_do_jogo(tmp_path, caminho):
+    jogo = tmp_path / "GOG-Games" / "X"
+    jogo.mkdir(parents=True)
+    comando = _GALAXY + caminho.format(_win32(jogo))
+    assert pasta_do_jogo(comando) == game_folder(comando) == _win32(jogo)
+
+
+@pytest.mark.parametrize(
+    "pasta",
+    [
+        "D:\\",
+        r"C:\Program Files",
+        r"D:\GOG Games",
+        r"D:\GOG Games\X\..",
+        r"D:\X\..\..",
+        r"C:\Program Files (x86)\GOG Galaxy\Games",
+        r"\\203.0.113.9\jogos\X",
+    ],
+)
+def test_pasta_ampla_demais_no_atalho_do_galaxy_nao_vale(pasta):
+    comando = f'{_GALAXY}/path="{pasta}"'
+    assert pasta_do_jogo(comando) == ""
+    assert game_folder(comando) is None
+
+
+def test_pasta_que_guarda_uma_loja_nao_e_de_um_jogo(tmp_path):
+    loja = tmp_path / "Games" / "Loja"
+    loja.mkdir(parents=True)
+    (loja / "ajudante.exe").write_bytes(b"")
+    comando = f'"{_win32(loja / "ajudante.exe")}"'
+    assert pasta_do_jogo(comando) == _win32(loja)
+
+    (loja / "GalaxyClient.exe").write_bytes(b"")
+    assert pasta_do_jogo(comando) == ""
+
+
+def test_exe_do_jogo_com_nome_parecido_com_o_da_loja_e_seguido():
+    assert pasta_do_jogo(r'"D:\Games\Mysteam\mysteam.exe"') == r"D:\Games\Mysteam"
+    assert pasta_do_jogo(r'start "" "D:\Games\Meu Jogo\Meu Origin.exe" -x') == r"D:\Games\Meu Jogo"
+
+
+@pytest.mark.parametrize("argumento", [r'"{}\DOOM.BAT"', r"{}\DOOM.EXE -exit"])
+def test_num_emulador_vigia_se_o_emulador_e_nao_o_jogo_que_ele_recebe(tmp_path, argumento):
+    """O jogo nunca aparece na lista de processos: pela pasta dele o tempo não contaria."""
+    pastas = [tmp_path / "Games" / nome for nome in ("DOSBox", "DOOM")]
+    for pasta in pastas:
+        pasta.mkdir(parents=True)
+    for arquivo in (pastas[0] / "dosbox.exe", pastas[1] / "DOOM.BAT", pastas[1] / "DOOM.EXE"):
+        arquivo.write_bytes(b"")
+    comando = f'start "" "{_win32(pastas[0])}\\dosbox.exe" ' + argumento.format(_win32(pastas[1]))
+    assert pasta_do_jogo(comando) == _win32(pastas[0])
+
+
+def test_quem_conta_mede_e_procura_usa_a_mesma_pasta(tmp_path, make_game):
+    from kyron.emuladores.busca import raiz_do_jogo  # noqa: PLC0415
+    from kyron.process_session import sinais_do_jogo  # noqa: PLC0415
+    from kyron.utils.install_size import install_size_folder  # noqa: PLC0415
+
+    exe = tmp_path / "Games" / "Halo" / "launcher" / "halo.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    comando = f'start "" "{_win32(exe)}"'
+    raiz = _win32(tmp_path / "Games" / "Halo")
+    assert pasta_do_jogo(comando) == install_size_folder(comando) == sinais_do_jogo(make_game(executable=comando)).pasta == raiz
+    assert str(raiz_do_jogo(comando, [])) == raiz

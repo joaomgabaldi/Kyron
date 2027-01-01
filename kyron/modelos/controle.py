@@ -4,7 +4,7 @@
 
 """O controle do Xbox na grade: lê o XInput e entrega sinais que o QML liga à interface.
 
-Só lê com a janela ativa e a preferência `gamepad` ligada. A DLL continua carregada e só é solta durante uma sessão de jogo
+Só lê com a janela ativa e a preferência `gamepad` ligada. O leitor fica pronto e só é largado durante uma sessão de jogo
 (`suspender`), para o jogo ficar com o controle. Tudo na thread principal.
 """
 
@@ -91,7 +91,7 @@ class ControleDaGrade(QObject):
         self._ultimo_toque_capa_us: int | None = None
         self._ajustar_base()
         self._geracao_de_vibracao = 0
-        # Durante uma sessão o controle é do jogo: nada lê, e a DLL sai depois da vibração de abertura.
+        # Durante uma sessão o controle é do jogo: nada lê, e o leitor é largado depois da vibração de abertura.
         self._suspenso = self._com_foco = False
         self._soltura = QTimer(self, singleShot=True, interval=RUMBLE_LAUNCH[2] + 60)
         self._soltura.timeout.connect(self._soltar)
@@ -166,11 +166,11 @@ class ControleDaGrade(QObject):
             self._ajustar_base()
             self._timer.start()
         elif not desejado and self._timer.isActive():
-            # Só para de ler. A vibração em curso termina sozinha e a DLL fica carregada.
+            # Só para de ler. A vibração em curso termina sozinha e o leitor fica.
             self._timer.stop()
             self._direcao = None
             if self._suspenso:
-                self._soltura.start()  # a DLL sai de novo (espera a vibração em curso)
+                self._soltura.start()  # larga o controle de novo (espera a vibração em curso)
 
     def _armar_leitura(self) -> None:
         self._armado = True
@@ -178,8 +178,8 @@ class ControleDaGrade(QObject):
 
     @Slot()
     def suspender(self, com_foco: bool = False) -> None:
-        """Entrega o controle ao jogo da sessão: para de ler na hora e solta a DLL depois do prazo da vibração de abertura
-        (soltar antes deixaria os motores ligados: o desligamento agendado dela não acharia a DLL).
+        """Entrega o controle ao jogo da sessão: para de ler na hora e larga o leitor depois do prazo da vibração de abertura
+        (largar antes deixaria os motores ligados: o desligamento agendado dela não acharia o leitor).
         Com `com_foco` (sessão no Big Picture) o Kyron lê enquanto a janela está ativa e a leitura já está armada (o foco foi
         perdido uma vez ou passaram `ARMAR_NA_SESSAO_MS`); sem foco, o jogo fica com o controle.
         """
@@ -197,8 +197,8 @@ class ControleDaGrade(QObject):
 
     def _soltar(self) -> None:
         if not self._suspenso or self._leitor is None or self._timer.isActive():
-            return  # retomado dentro do prazo, ou lendo com o Kyron em foco: a DLL carregada fica
-        self._leitor.vibrar()  # os motores parados antes de a DLL sair
+            return  # retomado dentro do prazo, ou lendo com o Kyron em foco: o leitor fica
+        self._leitor.vibrar()  # os motores parados antes de largar o leitor
         self._leitor.soltar()
         self._leitor = None
         # Redescoberta: o controle que estava aí ao voltar não é uma conexão nova; só uma leitura sem controle rearma o `conectado`.
@@ -206,7 +206,7 @@ class ControleDaGrade(QObject):
 
     @Slot()
     def retomar(self) -> None:
-        """A sessão acabou: a leitura volta (com a DLL recarregada pela fábrica, se saiu) e a base é refeita."""
+        """A sessão acabou: a leitura volta (com um leitor novo da fábrica, se foi largado) e a base é refeita."""
         if not self._suspenso:
             return
         self._suspenso = self._com_foco = False

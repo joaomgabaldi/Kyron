@@ -14,11 +14,12 @@ from PySide6.QtGui import QWindow
 from kyron import process_session as ps
 from kyron import session_window as sw
 from kyron import shared
+from kyron.conquistas import sessao as sessao_conquistas
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.sessao import ModeloDaSessao, pode_anotar
 from kyron.process_session import ProcessSession
 from kyron.session_window import SessionWindow
-from kyron.utils import session_fita, session_log, session_wallpaper
+from kyron.utils import session_fita, session_log, session_wallpaper, window_geometry
 
 CLASSICO = r'start "" "D:\Jogos\halo.exe"'
 
@@ -207,6 +208,29 @@ def test_terminar_encerra_os_dois(modelo, make_game, relogio):
     assert SessionWindow.active is None and ProcessSession.active is None
     assert manual.game.playtime == 60
     assert [linha["seconds"] for linha in session_log.load("shortcuts_6")] == [30, 30]
+
+
+def test_falha_num_passo_do_fim_nao_pula_os_outros(modelo, make_game, monkeypatch):
+    """Cada efeito da sessão volta por si: a falha de um não deixa os outros na cara do jogo."""
+    feitos = []
+
+    def quebra(nome):
+        def passo(*_args):
+            feitos.append(nome)
+            raise RuntimeError(nome)
+
+        return passo
+
+    modelo._controle = SimpleNamespace(suspender=lambda **_k: None, retomar=quebra("controle"))  # noqa: SLF001
+    monkeypatch.setattr(window_geometry, "restore_from_monitor", quebra("monitor"))
+    monkeypatch.setattr(session_wallpaper, "restaurar", quebra("parede"))
+    monkeypatch.setattr(sessao_conquistas, "parar", quebra("conquistas"))
+    monkeypatch.setattr(session_fita, "voltar", quebra("fitas"))
+    modelo._jogo = make_game()  # noqa: SLF001
+
+    modelo.hide_session_blocker()
+
+    assert feitos == ["controle", "monitor", "parede", "conquistas", "fitas"]
 
 
 def test_tique_so_renotifica_o_relogio(modelo):

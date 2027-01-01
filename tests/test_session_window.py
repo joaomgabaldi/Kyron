@@ -94,3 +94,43 @@ def test_present_poe_a_camada_e_pede_a_janela(make_game, clock, sessao):
 
     assert sessao.blocker == [janela.game] and sessao.janelas == [janela]
     janela.close()
+
+
+def test_sessao_curta_tambem_entra_no_historico(make_game, clock, sessao):
+    janela = SessionWindow(make_game(game_id="shortcuts_7"))
+    clock.now += 59
+
+    janela.close()
+
+    assert janela.game.playtime == 59
+    assert [linha["seconds"] for linha in session_log.load("shortcuts_7")] == [59]
+
+
+def test_jogo_que_nao_abriu_encerra_sem_contar_e_avisa_uma_vez(make_game, clock, sessao):
+    """Mesmo com minutos já passados ao total: o pedido de administrador pode ficar na tela."""
+    jogo = make_game(game_id="shortcuts_7", name="Halo")
+    jogo.playtime = 1000
+    janela = SessionWindow(jogo)
+    clock.now += 70
+    janela.flush()
+    assert jogo.playtime == 1070
+
+    assert janela.nao_abriu() is True
+    assert janela.nao_abriu() is False
+    janela.close()
+
+    assert sessao.avisos == ["Não foi possível iniciar Halo."]
+    assert (jogo.playtime, jogo.saves, sessao.toasts, sessao.presented) == (1000, 2, [], 1)
+    assert session_log.load("shortcuts_7") == []
+
+
+def test_falha_que_chega_tarde_nao_apaga_o_que_se_jogou(make_game, clock, sessao):
+    janela = SessionWindow(make_game(game_id="shortcuts_7"))
+    for _ in range(5):
+        clock.now += 60
+        janela.flush()
+
+    assert janela.nao_abriu() is False
+
+    janela.close()
+    assert [linha["seconds"] for linha in session_log.load("shortcuts_7")] == [300]

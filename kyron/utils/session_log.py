@@ -21,11 +21,9 @@ from time import time
 from typing import Any, Optional
 
 from kyron import shared
-from kyron.utils.gravar_atomico import gravar_atomico
+from kyron.utils.constantes import INSTANTE_MAXIMO
+from kyron.utils.gravar_atomico import gravar_atomico, insistir
 
-
-# Ano 3000: um `end` além disso é lixo, e o fromtimestamp do Windows o recusaria na tela.
-_MAX_END = 32503680000
 
 # `record` e as reescritas (`delete`, `apagar_jogo`, `mover_jogo`) rodam em threads diferentes sobre o mesmo arquivo:
 # sem a trava, um `record` entre o `read_text` e o `replace` se perde (o temporário tem nome único, mas a corrida entre ler e trocar continua).
@@ -77,7 +75,7 @@ def load(game_id: Optional[str] = None) -> list[dict[str, Any]]:
     """As sessões anotadas, da mais recente para a mais antiga; sem ``game_id``, todas. O arquivo é lido inteiro (poucos milhares de linhas por década)."""
     try:
         # errors="replace": um byte não-UTF-8 custa só a linha dele, não a leitura inteira (UnicodeDecodeError é ValueError, fora do guard de OSError).
-        text = _path().read_text(encoding="utf-8", errors="replace")
+        text = insistir(lambda: _path().read_text(encoding="utf-8", errors="replace"))
     except FileNotFoundError:
         return []
     except OSError:
@@ -94,12 +92,12 @@ def load(game_id: Optional[str] = None) -> list[dict[str, Any]]:
             entry_id = str(entry["game_id"])
             seconds = int(entry["seconds"])
             end = int(entry["end"])
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
             logging.debug("Linha ilegível no histórico de sessões, ignorada")
             continue
         # Faixa, além de tipo: `end` fora do alcance do datetime.fromtimestamp do Windows, ou começo antes de
         # 03/01/1970 (OSError 22 em `datetime.timestamp()`), derrubaria a tela de histórico.
-        if seconds < 0 or end < 0 or end > _MAX_END or end - seconds < 172800:
+        if seconds < 0 or end < 0 or end > INSTANTE_MAXIMO or end - seconds < 172800:
             logging.debug("Sessão fora de faixa no histórico, ignorada")
             continue
         if game_id is not None and entry_id != game_id:
@@ -114,24 +112,26 @@ def _reescrever(path: Path, kept: list[str]) -> bool:
     """Grava ``kept`` por cima do histórico, via temporário + troca (uma queda no meio não deixa um histórico truncado)."""
     try:
         gravar_atomico(path, "".join(line + "\n" for line in kept if line.strip()).encode("utf-8", errors="surrogateescape"))
-    except OSError:
+    except (OSError, ValueError):  # ValueError: meio caractere, que o JSON aceita e o UTF-8 não
         logging.exception("Não foi possível reescrever o histórico de sessões")
         return False
     return True
 
 
 def delete(game_id: str, end: int, seconds: int) -> bool:
-    """Apaga uma sessão (identificada pelos três campos; só a primeira ocorrência sai). Devolve se alguma linha saiu."""
+    """Apaga uma sessão (identificada pelos três campos; só a primeira ocorrência sai). Devolve se ela existia.
+
+    Levanta ``OSError`` se o arquivo não pôde ser lido ou gravado: a sessão continua lá."""
     path = _path()
     with _LOCK:
         try:
             # surrogateescape, não o "replace" do `load`: o arquivo volta ao disco, e um byte não-UTF-8 alheio tem de voltar igual.
-            lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+            lines = insistir(lambda: path.read_text(encoding="utf-8", errors="surrogateescape")).splitlines()
         except FileNotFoundError:
             return False
         except OSError:
             logging.exception("Não foi possível ler o histórico de sessões")
-            return False
+            raise
 
         kept: list[str] = []
         removed = False
@@ -146,27 +146,29 @@ def delete(game_id: str, end: int, seconds: int) -> bool:
                     ):
                         removed = True
                         continue
-                except (ValueError, TypeError, AttributeError):
+                except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
                     pass
             kept.append(line)
 
         if not removed:
             return False
 
-        return _reescrever(path, kept)
+        if not _reescrever(path, kept):
+            raise OSError("histórico de sessões não gravado")
+        return True
 
 
-def apagar_jogo(game_id: str) -> None:
-    """Apaga todas as sessões de um jogo (chamada por `Store.cleanup_game`): uma reinstalação não herda o histórico do jogo apagado."""
+def apagar_jogo(game_id: str) -> bool:
+    """Apaga todas as sessões de um jogo (chamada por `Store.cleanup_game`): uma reinstalação não herda o histórico do jogo apagado. Falso se não deu para apagar."""
     path = _path()
     with _LOCK:
         try:
-            lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+            lines = insistir(lambda: path.read_text(encoding="utf-8", errors="surrogateescape")).splitlines()
         except FileNotFoundError:
-            return
+            return True
         except OSError:
             logging.exception("Não foi possível ler o histórico de sessões")
-            return
+            return False
 
         kept: list[str] = []
         for line in lines:
@@ -175,25 +177,26 @@ def apagar_jogo(game_id: str) -> None:
             try:
                 if str(json.loads(line).get("game_id")) == game_id:
                     continue
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
                 pass
             kept.append(line)
 
         if len(kept) != sum(1 for line in lines if line.strip()):
-            _reescrever(path, kept)
+            return _reescrever(path, kept)
+        return True
 
 
-def mover_jogo(id_antigo: str, id_novo: str) -> None:
-    """Passa as sessões de ``id_antigo`` para ``id_novo`` (adoção pela âncora do atalho, ligação de zerado pelo appID)."""
+def mover_jogo(id_antigo: str, id_novo: str) -> bool:
+    """Passa as sessões de ``id_antigo`` para ``id_novo`` (adoção pela âncora do atalho, ligação de zerado pelo appID). Falso se não deu para passar."""
     path = _path()
     with _LOCK:
         try:
-            lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+            lines = insistir(lambda: path.read_text(encoding="utf-8", errors="surrogateescape")).splitlines()
         except FileNotFoundError:
-            return
+            return True
         except OSError:
             logging.exception("Não foi possível ler o histórico de sessões")
-            return
+            return False
 
         kept: list[str] = []
         mudou = False
@@ -206,12 +209,13 @@ def mover_jogo(id_antigo: str, id_novo: str) -> None:
                     entry["game_id"] = id_novo
                     line = json.dumps(entry, ensure_ascii=False)
                     mudou = True
-            except ValueError:
+            except (ValueError, RecursionError):
                 pass
             kept.append(line)
 
         if mudou:
-            _reescrever(path, kept)
+            return _reescrever(path, kept)
+        return True
 
 
 def daily_seconds(
@@ -220,7 +224,8 @@ def daily_seconds(
     """Quanto se jogou em cada dia de ``first`` a ``last``, inclusive.
 
     Uma sessão que atravessa a meia-noite é repartida entre os dois dias. As meias-noites são convertidas
-    em timestamp, para um dia de horário de verão ter 23 ou 25 horas.
+    em timestamp, para um dia de horário de verão ter 23 ou 25 horas. A que só tem o dia (``so_o_dia``, do PlayStation)
+    conta inteira nele.
     """
     days = (last - first).days + 1
     if days <= 0:
@@ -235,6 +240,10 @@ def daily_seconds(
     range_end = midnight(last + timedelta(days=1))
 
     for entry in sessions:
+        if entry.get("so_o_dia"):
+            if range_start <= entry["end"] < range_end:
+                totals[(datetime.fromtimestamp(entry["end"]).date() - first).days] += entry["seconds"]
+            continue
         # Recortado à faixa antes de andar dia a dia: uma sessão editada à mão com anos de duração não pode custar um laço de anos.
         start = max(entry["end"] - entry["seconds"], range_start)
         end = min(entry["end"], range_end)

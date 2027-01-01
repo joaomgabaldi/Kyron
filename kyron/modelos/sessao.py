@@ -22,9 +22,10 @@ from kyron.conquistas import sessao as sessao_conquistas
 from kyron.modelos.avisos import FilaDeAvisos
 from kyron.modelos.ordem import _url_da_capa  # noqa: PLC2701
 from kyron.process_session import ProcessSession
+from kyron.rastreador import passo
 from kyron.saves import backup_de_saves
 from kyron.session_window import SessionWindow
-from kyron.utils import game_logo, session_fita, session_log, session_wallpaper, window_geometry
+from kyron.utils import game_logo, session_fita, session_wallpaper, win32, window_geometry
 from kyron.utils.format_playtime import format_playtime, format_stopwatch
 
 
@@ -34,30 +35,26 @@ def canto_inferior_direito(area: tuple[int, int, int, int], largura: int, altura
 
 
 def _user32() -> Any:
-    return ctypes.windll.user32  # type: ignore[attr-defined]
+    return win32.user32
 
 
 def _area_de_trabalho() -> tuple[int, int, int, int]:
     area = wintypes.RECT()
     if not _user32().SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0):  # SPI_GETWORKAREA
-        raise ctypes.WinError()
+        raise ctypes.WinError(ctypes.get_last_error())
     return area.left, area.top, area.right, area.bottom
 
 
 def _retangulo_da_janela(hwnd: int) -> tuple[int, int, int, int]:
     retangulo = wintypes.RECT()
-    user32 = _user32()
-    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    if not user32.GetWindowRect(hwnd, ctypes.byref(retangulo)):
-        raise ctypes.WinError()
+    if not _user32().GetWindowRect(hwnd, ctypes.byref(retangulo)):
+        raise ctypes.WinError(ctypes.get_last_error())
     return retangulo.left, retangulo.top, retangulo.right, retangulo.bottom
 
 
 def _posicionar(hwnd: int, x: int, y: int) -> None:
-    user32 = _user32()
-    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, *([ctypes.c_int] * 4), wintypes.UINT]
     # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE: não redimensiona, não muda a ordem e nunca rouba o foco.
-    user32.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010)
+    _user32().SetWindowPos(hwnd, 0, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010)
 
 
 def pode_anotar(jogo: Any) -> bool:
@@ -182,19 +179,22 @@ class ModeloDaSessao(QObject):
         self._jogo = None
         self._manual = None
         self.alterado.emit()
-        # Primeiro: uma falha no que vem depois não deixa o controle suspenso para sempre.
+        # Cada passo isolado: a falha de um não deixa o controle suspenso, a janela no outro monitor nem as luzes do jogo acesas.
         if self._controle is not None:
-            self._controle.retomar()
+            passo("retomar o controle", self._controle.retomar)
         # Antes do `present()` de quem chamou: a janela reaparece já no lugar de origem, sem pular (sem efeito se não saiu).
-        window_geometry.restore_from_monitor(self._janela)
+        passo("devolver a janela ao monitor", self.devolver_janela)
         if self._big_picture is not None and self._big_picture.visivel:
-            self._big_picture.voltouDoJogo()
-        session_wallpaper.restaurar()
+            passo("voltar ao Big Picture", self._big_picture.voltouDoJogo)
+        passo("devolver o papel de parede", session_wallpaper.restaurar)
         # O vigia para antes de a iluminação voltar à cor do app: um pulso pedido depois disso não teria sessão.
-        sessao_conquistas.parar()
+        passo("parar o vigia das conquistas", sessao_conquistas.parar)
         # Uma última leitura do jogo: o que saiu nos últimos instantes ainda não está no histórico (o vigia olha a cada poucos segundos). Só no fim da sessão, nunca no fechamento do app.
         self._varrer_jogo_da_sessao(jogo)
         self._devolver_as_fitas(jogo)
+
+    def devolver_janela(self) -> None:
+        window_geometry.restore_from_monitor(self._janela)
 
     @staticmethod
     def _varrer_jogo_da_sessao(jogo: Any) -> None:
@@ -369,18 +369,9 @@ class ModeloDaSessao(QObject):
         self._encerrado = True
         self._tique.stop()
         self._manual = None  # sem `alterado`: a interface já está indo embora
-        if (manual := SessionWindow.active) is not None:
-            SessionWindow.active = None
-            manual._fechada = True  # noqa: SLF001
-            manual.timer.stop()
-            manual.flush()
-            session_log.record(manual.game.game_id, manual.session_seconds)
-        if (processo := ProcessSession.active) is not None:
-            ProcessSession.active = None
-            processo._parar_timer()  # noqa: SLF001
-            processo.flush()
-            if processo.started:
-                session_log.record(processo.game.game_id, processo.session_seconds)
+        for classe in (SessionWindow, ProcessSession):
+            if (rastreador := classe.active) is not None:
+                rastreador.gravar_o_fim()
         # Antes de a parede e as fitas voltarem (no `devolver`); sem a leitura final, que é só do fim normal da sessão. Nunca levanta.
         sessao_conquistas.parar()
         conquista_aviso.fechar()  # fora da sessão (sem vigia) o aviso também sai; nunca levanta
@@ -389,12 +380,9 @@ class ModeloDaSessao(QObject):
         """O `aboutToQuit`, depois do `big_picture.encerrar()`: a parede e as fitas voltam ao que eram. Grava antes, se o
         `saindo` não veio (o desligar do Windows emite o `aboutToQuit` antes do `quit()`).
         """
-        try:
-            self.encerrar()
-        except Exception:
-            # Uma falha ao gravar não deixa a parede trocada nem as fitas acesas.
-            logging.getLogger(__name__).exception("Não foi possível gravar a sessão ao fechar o app")
+        # Uma falha ao gravar não deixa a parede trocada nem as fitas acesas.
+        passo("gravar a sessão ao fechar o app", self.encerrar)
         # Depois de gravar: é a última chance de desfazer a troca, sem processo para fazê-la depois.
-        session_wallpaper.restaurar()
+        passo("devolver o papel de parede", session_wallpaper.restaurar)
         # As fitas voltam ao que eram quando o app abriu. Aqui se espera (com prazo): depois disto não há processo para desfazer nada, e o que não couber fica para o `abrir` do próximo arranque.
-        session_fita.fechar()
+        passo("devolver as fitas", session_fita.fechar)

@@ -29,89 +29,27 @@ Uses the Toolhelp snapshot API through ``ctypes``: no console-window flash, no d
 import ctypes
 import logging
 import os
-import re
 from ctypes import wintypes
 from typing import Callable, Optional
 
+from kyron.utils import win32
+from kyron.utils.game_folder import PASTA_DO_WINDOWS, barras_do_windows
+
 _TH32CS_SNAPPROCESS = 0x00000002
-_MAX_PATH = 260
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
 # Basta para consultar identidade e caminho e, ao contrário de PROCESS_QUERY_INFORMATION, é concedido para processo de
 # integridade maior: um jogo elevado ("executar como administrador") segue visível.
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
 _ERROR_INSUFFICIENT_BUFFER = 122
 
-
-class PROCESSENTRY32W(ctypes.Structure):
-    _fields_ = [
-        ("dwSize", wintypes.DWORD),
-        ("cntUsage", wintypes.DWORD),
-        ("th32ProcessID", wintypes.DWORD),
-        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
-        ("th32ModuleID", wintypes.DWORD),
-        ("cntThreads", wintypes.DWORD),
-        ("th32ParentProcessID", wintypes.DWORD),
-        ("pcPriClassBase", ctypes.c_long),
-        ("dwFlags", wintypes.DWORD),
-        ("szExeFile", ctypes.c_wchar * _MAX_PATH),
-    ]
-
-
-# Protótipos declarados uma vez: a consulta roda a cada poucos segundos.
-_kernel32 = ctypes.windll.kernel32  # type: ignore
-_kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-_kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-_kernel32.Process32FirstW.argtypes = [
-    wintypes.HANDLE,
-    ctypes.POINTER(PROCESSENTRY32W),
-]
-_kernel32.Process32NextW.argtypes = [
-    wintypes.HANDLE,
-    ctypes.POINTER(PROCESSENTRY32W),
-]
-_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-_kernel32.OpenProcess.restype = wintypes.HANDLE
-_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-# As duas da checagem de pacote. `GetPackageFamilyName` usa `UINT32 *` e `QueryFullProcessImageNameW` `DWORD *`, e `POINTER(DWORD)` rejeita `byref(c_uint32)`: por isso o buffer de `_process_image_path` é `wintypes.DWORD`.
-# Com guarda, ao contrário do bloco acima: um kernel32 sem elas impediria o app de abrir em vez de custar só o recurso.
-try:
-    _kernel32.GetPackageFamilyName.restype = wintypes.LONG
-    _kernel32.GetPackageFamilyName.argtypes = [
-        wintypes.HANDLE,
-        ctypes.POINTER(ctypes.c_uint32),
-        wintypes.LPWSTR,
-    ]
-    _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-    _kernel32.QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        wintypes.LPWSTR,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-except AttributeError:  # pragma: no cover - Windows 7 and earlier
-    logging.warning("This Windows has no package API; Store games can't be followed")
+_kernel32 = win32.kernel32
 
 # "Não deu para perguntar", ao contrário do None ("perguntei e não tem pacote"): sentinela e não exceção, pois é resultado comum ao percorrer todos os processos.
 _UNREADABLE = "\x00unreadable"
 
-def _win32_path(path: str) -> str:
-    """``path`` with backslash separators, whatever ``os.sep`` says.
 
-    Os valores do Win32 (`QueryFullProcessImageNameW`, `%SystemRoot%`) usam barra invertida e os normalizados pelo
-    Python só concordam se `os.sep` também for. Na versão anterior (GTK, MSYS2 ucrt64) não era: `normpath`, `realpath`
-    e `join` devolviam barra normal e o rastreio por pasta nunca casava. Normalizar explicitamente independe do build.
-    """
-    return path.replace("/", "\\")
-
-
-# Pasta do Windows, para distinguir o processo do jogo dos hosts do sistema que dividem a identidade do pacote (`_process_package_family`). Lida do ambiente, não fixa.
-_system_root = _win32_path(
-    os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "")
-).casefold()
-
-
-def is_process_running(exe_name: str) -> bool:
-    """True se há um processo com esse executável; ``exe_name`` pode ser nome ou caminho (só o nome é comparado) e o ".exe" é opcional."""
+def is_process_running(exe_name: str) -> Optional[bool]:
+    """True se há um processo com esse executável, None se não deu para listar os processos; ``exe_name`` pode ser nome ou caminho (só o nome é comparado) e o ".exe" é opcional."""
     if not exe_name:
         return False
 
@@ -136,7 +74,7 @@ def _name_variants(name: str) -> set[str]:
     return variants
 
 
-def _is_running_windows(name: str) -> bool:
+def _is_running_windows(name: str) -> Optional[bool]:
     targets = _name_variants(name)
     return _any_process(lambda _pid, exe_file: _matches(exe_file, targets))
 
@@ -188,8 +126,8 @@ _SYSTEM_PROCESS_NAMES = frozenset(
 _package_family_cache: dict[int, tuple[str, Optional[str]]] = {}
 
 
-def is_package_running(package_family: str) -> bool:
-    """True se há um processo do pacote MSIX/UWP; ``package_family`` é a parte do AUMID antes do ``!``.
+def is_package_running(package_family: str) -> Optional[bool]:
+    """True se há um processo do pacote MSIX/UWP, None se não deu para listar os processos; ``package_family`` é a parte do AUMID antes do ``!``.
 
     Perguntar por processo é caro (`OpenProcess` e mais três chamadas) e, com o jogo parado, os ~300 processos eram interrogados a cada 2 s, com o Defender na frente: a janela engasgava. Daí o pré-filtro e este cache.
     A chave é pid *e* nome do executável (o Windows reaproveita pids). Só "não tem pacote" é lembrado; quem tem pacote é perguntado de novo (um pid reciclado entre dois `GameLaunchHelper.exe` casaria pelo nome com outro jogo).
@@ -222,8 +160,9 @@ def is_package_running(package_family: str) -> bool:
     return running
 
 
-def is_process_running_under(directory: str) -> bool:
-    """True se o executável de algum processo em execução está dentro de ``directory``, em qualquer profundidade.
+def is_process_running_under(directory: str) -> Optional[bool]:
+    """True se o executável de algum processo em execução está dentro de ``directory``, em qualquer profundidade; None se não deu
+    para listar os processos.
 
     O executável vivo muda na sessão (Call of Duty troca o binário por ``sp23\\sp23-cod.exe`` na campanha; Battlefield 6
     tem um ``bf6.exe`` na raiz e outro em ``SP\\``), mas todos ficam sob a pasta do jogo.
@@ -233,123 +172,13 @@ def is_process_running_under(directory: str) -> bool:
 
     def matches(pid: int, exe_file: str) -> bool:
         # O pré-filtro de `is_package_running`: sem ele cada poll pagava um `OpenProcess` por processo da máquina. Vale aqui porque
-        # `_is_watchable_dir` garante que o prefixo vigiado nunca está sob %SystemRoot%, onde todo nome do conjunto mora.
+        # `game_folder._vigiavel` garante que o prefixo vigiado nunca está sob %SystemRoot%, onde todo nome do conjunto mora.
         if pid in _PSEUDO_PIDS or exe_file.casefold() in _SYSTEM_PROCESS_NAMES:
             return False
         path = _process_path(pid)
         return path is not None and path.casefold().startswith(prefix)
 
     return _any_process(matches)
-
-
-# Caminho absoluto de um .exe entre aspas, como o importador escreve. As duas barras são aceitas: um comando montado de um caminho Python pode vir com barra normal.
-_QUOTED_EXE = re.compile(r'"([A-Za-z]:[\\/][^"]*\.exe)"', re.IGNORECASE)
-# O mesmo sem aspas, só sem espaços: com espaços não se distingue dos argumentos.
-_BARE_EXE = re.compile(r"(?<!\S)([A-Za-z]:[\\/]\S*\.exe)(?!\S)", re.IGNORECASE)
-# Pastas que guardam muitos jogos: vigiá-las contaria os processos dos outros como tempo deste, então valem como "sem pasta".
-_CONTAINER_DIRS = frozenset(
-    {
-        "program files",
-        "program files (x86)",
-        "games",
-        "steamlibrary",
-        "steamapps",
-        "common",
-        "xboxgames",
-        "windowsapps",
-    }
-)
-_PROGRAM_FILES_DIRS = frozenset({"program files", "program files (x86)"})
-
-
-def install_dir_from_command(executable: str) -> str:
-    """A pasta a vigiar para os processos do jogo, tirada do comando de abertura.
-
-    "" se o comando não tem um caminho de executável seguro (URI de launcher, jogo da Store, caminho solto com
-    espaços) ou se a pasta é ampla demais: vigiar a pasta errada credita processo alheio como tempo de jogo.
-    """
-    if not executable:
-        return ""
-
-    candidates = _QUOTED_EXE.findall(executable) or _BARE_EXE.findall(executable)
-    if not candidates:
-        return ""
-
-    # O último, como o próprio comando: o executável do jogo vem depois de diretório de trabalho ou launcher.
-    caminho = candidates[-1]
-    # Caminho UNC nunca entra: faria o Windows conectar à máquina e enviar as credenciais do usuário, numa varredura que ninguém pediu.
-    if caminho[:1] in ("\\", "/") and caminho[1:2] in ("\\", "/"):
-        return ""
-    directory = _game_root(os.path.dirname(caminho))
-    return directory if _is_watchable_dir(directory) else ""
-
-
-# Quantos níveis subir atrás da raiz do jogo; só impede um caminho malformado de andar para sempre.
-_MAX_ROOT_WALK = 8
-
-
-def _game_root(directory: str) -> str:
-    """A pasta do próprio jogo, subindo para fora de subpastas de launcher ou engine.
-
-    O comando aponta para quem inicia o jogo, muitas vezes fora da raiz (Poppy Playtime: ``PlaytimeLauncher\\PlaytimeLauncher.exe`` com os capítulos em pastas irmãs; Battlefield 6: ``SP\\bf6.exe``; Unreal: ``Binaries\\Win64``). Sobe até a primeira pasta com desinstalador, ou até a que tem um contêiner conhecido de jogos como pai; "" se nenhuma for alcançada (adivinhar mediria o jogo errado ou vigiaria jogos alheios).
-    """
-    if not directory:
-        return ""
-
-    current = os.path.normpath(directory)
-    below = ""  # the folder one level under `current` on the way up
-    for _ in range(_MAX_ROOT_WALK):
-        parent = os.path.dirname(current)
-        if parent == current:
-            return ""  # hit the drive root without ever finding a root marker
-        if _has_uninstaller(current):
-            return _win32_path(current)
-        container = os.path.basename(parent).casefold()
-        if container in _CONTAINER_DIRS:
-            # Program Files guarda editoras tanto quanto jogos (`Epic Games`, `EA Games`, `Rockstar Games`, cujo launcher
-            # fica na bandeja depois do jogo): lá a raiz é o segundo nível.
-            # shortcut: um jogo direto em Program Files, com o exe dois níveis abaixo e sem desinstalador, vigia a subpasta e não a raiz.
-            if container in _PROGRAM_FILES_DIRS and below:
-                current = below
-            # Barras invertidas na saída: o valor vai a `ProcessSession.install_dir` (persistido e comparado) no formato de `_as_path_prefix` e `_system_root`.
-            return _win32_path(current)
-        below, current = current, parent
-    return ""
-
-
-def _has_uninstaller(directory: str) -> bool:
-    """``directory`` foi instalada como um programa só, e não guarda vários?
-
-    ``unins000.exe`` é do Inno Setup (repacks, instaladores offline da GOG), ``uninstall.exe`` do NSIS e ``__Installer``
-    é o que o app da EA deixa na raiz do jogo. Uma pasta de editora guarda os instaladores dos jogos, não o próprio.
-    """
-    try:
-        with os.scandir(directory) as entries:
-            return any(
-                entry.name.casefold() == "__installer"
-                or (
-                    entry.name.casefold().startswith("unins")
-                    and entry.name.casefold().endswith(".exe")
-                )
-                for entry in entries
-            )
-    except OSError:
-        return False
-
-
-def _is_watchable_dir(directory: str) -> bool:
-    if not directory:
-        return False
-
-    # Renormalizado aqui: o `normpath` reintroduz barras normais no build da versão anterior, e o teste de `_system_root` compararia convenções diferentes.
-    resolved = _win32_path(os.path.normpath(directory))
-    _drive, tail = os.path.splitdrive(resolved)
-    if not tail.strip("\\/"):
-        return False  # a drive root matches every process on the disk
-    if os.path.basename(resolved).casefold() in _CONTAINER_DIRS:
-        return False
-    # Nenhum jogo mora na pasta do Windows, e os hosts do shell que moram contariam como tempo de jogo para sempre.
-    return not resolved.casefold().startswith(_system_root)
 
 
 def _as_path_prefix(directory: str) -> str:
@@ -367,7 +196,7 @@ def _as_path_prefix(directory: str) -> str:
         return ""
 
     # O separador final impede ".../Battlefield 1" de casar com ".../Battlefield 11/game.exe".
-    return _win32_path(os.path.join(resolved, "")).casefold()
+    return barras_do_windows(os.path.join(resolved, "")).casefold()
 
 
 def _process_path(pid: int) -> Optional[str]:
@@ -396,7 +225,7 @@ def _process_package_family(pid: int) -> Optional[str]:
         if family is None:
             return None  # unpackaged: APPMODEL_ERROR_NO_PACKAGE
         path = _process_image_path(handle)
-        if path and path.casefold().startswith(_system_root):
+        if path and path.casefold().startswith(PASTA_DO_WINDOWS):
             return None
         return family.casefold()
     finally:
@@ -414,25 +243,28 @@ def _query_string(function: Callable, handle: int) -> Optional[str]:
 
 
 def _process_image_path(handle: int) -> Optional[str]:
-    size = wintypes.DWORD(_MAX_PATH * 4)
+    size = wintypes.DWORD(win32.MAX_PATH * 4)
     buffer = ctypes.create_unicode_buffer(size.value)
     if _kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
         return buffer.value
     return None
 
 
-def _any_process(predicate: Callable[[int, str], bool]) -> bool:
-    """True se ``predicate(pid, exe name)`` vale para algum processo, parando no primeiro acerto (snapshot Toolhelp aberto: não pode bloquear)."""
+def _any_process(predicate: Callable[[int, str], bool]) -> Optional[bool]:
+    """True se ``predicate(pid, exe name)`` vale para algum processo, parando no primeiro acerto (snapshot Toolhelp aberto: não pode bloquear).
+    None se a lista não pôde ser lida: "não sei" não é "não há".
+    """
     try:
         snapshot = _kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
         if not snapshot or snapshot == _INVALID_HANDLE:
-            return False
+            logging.warning("Could not enumerate running processes (error %s)", ctypes.get_last_error())
+            return None
 
         try:
-            entry = PROCESSENTRY32W()
-            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            entry = win32.PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(win32.PROCESSENTRY32W)
             if not _kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
-                return False
+                return None
             while True:
                 if predicate(entry.th32ProcessID, entry.szExeFile):
                     return True
@@ -442,6 +274,7 @@ def _any_process(predicate: Callable[[int, str], bool]) -> bool:
             _kernel32.CloseHandle(snapshot)
     except Exception as error:  # pylint: disable=broad-exception-caught
         logging.warning("Could not enumerate running processes: %s", error)
+        return None
     return False
 
 

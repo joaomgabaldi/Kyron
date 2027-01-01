@@ -16,7 +16,9 @@ import subprocess
 import sys
 import threading
 import uuid
+from ctypes import wintypes
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,7 +28,7 @@ from kyron import shared
 from kyron.modelos import tarefas
 from kyron.modelos.tarefas import PainelDasTarefas
 from kyron.saves import backup_de_saves
-from kyron.utils import single_instance
+from kyron.utils import single_instance, win32
 
 RAIZ = Path(__file__).resolve().parent.parent
 _NOMES_DO_CANAL_FINAL = (
@@ -86,6 +88,34 @@ def test_release_sem_lock_nao_faz_nada(monkeypatch):
     assert single_instance._handle is None  # noqa: SLF001
 
 
+def test_trava_de_um_kyron_elevado_e_reconhecida(monkeypatch):
+    """O mutex existe mas nega acesso, como o criado por um processo elevado: outra cópia está aberta."""
+
+    class Atributos(ctypes.Structure):
+        _fields_ = [("tamanho", wintypes.DWORD), ("descritor", ctypes.c_void_p), ("herda", wintypes.BOOL)]
+
+    _nomes_de_teste(monkeypatch)
+    advapi32, kernel32 = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    descritor = ctypes.c_void_p()
+    so_o_sistema = "D:(A;;GA;;;SY)"
+    assert advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(so_o_sistema, 1, ctypes.byref(descritor), None)
+    atributos = Atributos(ctypes.sizeof(Atributos), descritor, 0)
+    dono = kernel32.CreateMutexW(ctypes.byref(atributos), 0, single_instance.nomes()[0])
+    assert dono
+    try:
+        assert single_instance.acquire() is False
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(dono))
+    assert single_instance.acquire() is True
+
+
+def test_trava_que_nao_pode_ser_criada_nao_impede_a_abertura(monkeypatch):
+    _nomes_de_teste(monkeypatch)
+    monkeypatch.setattr(win32, "kernel32", SimpleNamespace(CreateMutexW=lambda *_a: ctypes.set_last_error(8)))
+    assert single_instance.acquire() is True
+
+
 def test_segunda_copia_do_app_acorda_a_primeira(monkeypatch):
     """A janela principal escondida só a primeira cópia sabe mostrar."""
     _nomes_de_teste(monkeypatch)
@@ -95,6 +125,35 @@ def test_segunda_copia_do_app_acorda_a_primeira(monkeypatch):
 
     single_instance._wake_running_instance()  # noqa: SLF001
     assert acordou.wait(2)
+
+
+def test_evento_deixa_a_copia_comum_acordar_a_elevada(monkeypatch):
+    """A permissão padrão de um processo elevado recusa a cópia comum: o evento nomeia quem pode acendê-lo."""
+    _nomes_de_teste(monkeypatch)
+    pedidos = []
+    criar = win32.kernel32.CreateEventW
+    falso = SimpleNamespace(
+        CreateEventW=lambda seguranca, *resto: pedidos.append(seguranca) or criar(seguranca, *resto),
+        WaitForSingleObject=lambda *_a: 1,
+    )
+    monkeypatch.setattr(win32, "kernel32", falso)
+    single_instance.watch_second_launch(lambda: None)
+    assert pedidos[0] is not None
+
+    # Só o que a permissão dada a quem usa o PC abre: sem as linhas dos administradores e do dono, como a cópia comum vê a elevada.
+    monkeypatch.undo()
+    _nomes_de_teste(monkeypatch)
+    for texto, abre in (("D:(A;;GA;;;SY)(A;;0x0002;;;IU)", True), ("D:(A;;GA;;;SY)", False)):
+        assert texto.split(")")[-2] in single_instance._QUEM_ACENDE  # noqa: SLF001
+        monkeypatch.setattr(single_instance, "_QUEM_ACENDE", texto)
+        nome = f"Local\\kyron-teste-{uuid.uuid4().hex}"
+        assert (dono := win32.kernel32.CreateEventW(single_instance._permissao_do_evento(), False, False, nome))  # noqa: SLF001
+        aberto = win32.kernel32.OpenEventW(0x0002, False, nome)
+        assert bool(aberto) is abre
+        for handle in filter(None, (dono, aberto)):
+            win32.kernel32.CloseHandle(handle)
+        monkeypatch.undo()
+        _nomes_de_teste(monkeypatch)
 
 
 def test_segunda_abertura_mostra_a_principal_escondida(app_qt, monkeypatch, flush_idle):  # noqa: ARG001
@@ -155,8 +214,7 @@ def _user32_falso(monkeypatch, visivel, janelas=((42, "Qt6120QWindowIcon"),)):
     user32.EnumWindows.side_effect = enumerar
     user32.IsWindowVisible.return_value = visivel
     user32.IsIconic.return_value = False
-    monkeypatch.setattr(ctypes, "WinDLL", lambda _nome: user32, raising=False)
-    monkeypatch.setattr(single_instance.sys, "platform", "win32")
+    monkeypatch.setattr(win32, "user32", user32)
     return user32
 
 
@@ -190,7 +248,7 @@ def test_present_procura_a_janela_do_qt(monkeypatch):
     user32 = _user32_falso(monkeypatch, visivel=True, janelas=((7, "gdkSurfaceToplevel"), (42, "Qt6120QWindowIcon")))
     single_instance.present_running_instance()
     user32.SetForegroundWindow.assert_called_once()
-    assert user32.SetForegroundWindow.call_args.args[0].value == 42
+    assert user32.SetForegroundWindow.call_args.args[0] == 42
 
     user32 = _user32_falso(monkeypatch, visivel=True, janelas=((7, "gdkSurfaceToplevel"),))
     single_instance.present_running_instance()

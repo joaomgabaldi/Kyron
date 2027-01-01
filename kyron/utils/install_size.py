@@ -19,7 +19,7 @@
 
 """Quanto cada jogo ocupa no disco, medido em segundo plano ("preciso de espaço, o que eu apago?").
 
-A pasta medida é a que o rastreio de processo vigia (:func:`install_dir_from_command`), não a do executável (:func:`game_folder`): um jogo que abre por ``SP\\bf6.exe`` mora na pasta acima. Jogos abertos por URL de loja ficam sem tamanho (só o lançador sabe onde estão).
+A pasta medida é a que o rastreio de processo vigia (:func:`pasta_do_jogo`), não a do executável (:func:`game_folder`): um jogo que abre por ``SP\\bf6.exe`` mora na pasta acima. Jogos abertos por URL de loja ficam sem tamanho (só o lançador sabe onde estão).
 Uma varredura por execução, sequencial e sem pressa (é o mais pesado que o app faz com o disco): pula o jogo medido há menos de uma semana e espera a importação terminar.
 """
 
@@ -33,10 +33,8 @@ from kyron import shared
 from kyron.jogo import Jogo
 from kyron.modelos import tarefas
 from kyron.utils.format_playtime import format_size  # noqa: F401  (reexportado)
-from kyron.utils.game_folder import game_folder
+from kyron.utils.game_folder import pasta_do_jogo
 from kyron.utils.passada_agendada import PassadaAgendada
-from kyron.utils.process_monitor import install_dir_from_command
-from kyron.utils.run_executable import aumid_from_command
 from kyron.utils.thread_principal import na_thread_principal
 
 _START_DELAY_SECONDS = 25
@@ -46,40 +44,9 @@ _IMPORT_RETRY_SECONDS = 30
 _REFRESH_AFTER_SECONDS = 7 * 24 * 60 * 60
 
 
-# Pastas que guardam uma biblioteca inteira: quem tem uma dentro é onde os jogos moram, não um jogo. Subconjunto de
-# `_CONTAINER_DIRS` do monitor de processos, de propósito: um nome ambíguo como "common" ou "games" apareceria dentro de algum jogo.
-_LIBRARY_DIRS = frozenset({"steamapps", "xboxgames", "windowsapps"})
-
-
 def install_size_folder(command: str) -> str:
-    """A pasta a medir para ``command``, ou "" se não for possível saber: o executável clássico (raiz achada pelo rastreio de processo) ou o jogo empacotado (:func:`game_folder` dá a raiz real).
-
-    Um atalho manual para ``steam.exe -applaunch 440`` nomeia o cliente, cuja pasta contém *toda* a biblioteca Steam: abri-la é defensável, mas dizer que o jogo ocupa 400 GB não. Pasta que contém uma biblioteca inteira é recusada.
-    """
-    if not (command or "").strip():
-        return ""
-
-    if aumid_from_command(command):
-        folder = game_folder(command) or ""
-    else:
-        folder = install_dir_from_command(command)
-
-    return "" if _holds_a_library(folder) else folder
-
-
-def _holds_a_library(directory: str) -> bool:
-    if not directory:
-        return False
-
-    try:
-        with os.scandir(directory) as entries:
-            return any(
-                entry.name.casefold() in _LIBRARY_DIRS and entry.is_dir()
-                for entry in entries
-            )
-    except OSError:
-        # Ilegível: quem vai medir descobre a mesma coisa e devolve zero.
-        return False
+    """A pasta a medir para ``command``, ou "" se não for possível saber."""
+    return pasta_do_jogo(command)
 
 
 def folder_size(directory: str) -> int:

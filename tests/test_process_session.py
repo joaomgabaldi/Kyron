@@ -6,11 +6,15 @@
 ``_poll`` is driven by hand against a controlled monotonic clock (no real timers: the state machine is under test; ``shared.sessao`` is a recording fake).
 The clock is monotonic because an NTP correction or a resume from sleep moves ``time()`` and used to credit playtime the game never had."""
 
+import threading
+import time
+
 import pytest
 
 from kyron import process_session as ps
 from kyron import shared
 from kyron.process_session import ProcessSession
+from kyron.utils import session_log
 from tests.apoio_sessao import SessaoFalsa
 
 PACKAGED = "explorer.exe shell:AppsFolder\\Microsoft.Halo_8wekyb3d8bbwe!Game"
@@ -93,8 +97,8 @@ def session_window(monkeypatch):
     built: list = []
 
     class FakeSessionWindow:
-        def __init__(self, game):
-            built.append(game)
+        def __init__(self, game, espera=0):
+            built.append((game, espera))
 
         def present(self):
             return None
@@ -235,7 +239,7 @@ def test_a_packaged_game_that_never_appeared_records_nothing(
     session = make_session(make_game)
 
     for _ in range(session.PACKAGE_STARTUP_GRACE // session.POLL_INTERVAL):
-        session._poll()
+        session._poll(session._is_running())
 
     assert session.game.playtime == 0
     assert session.game.saves == 0
@@ -251,10 +255,9 @@ def test_a_classic_game_that_never_appeared_falls_back_to_the_manual_window(
     session = make_session(make_game, executable=CLASSIC)
 
     for _ in range(session.STARTUP_GRACE // session.POLL_INTERVAL):
-        session._poll()
+        session._poll(session._is_running())
 
-    assert len(session_window) == 1
-    assert session_window[0] is session.game
+    assert session_window == [(session.game, session.STARTUP_GRACE)]
 
 
 def test_the_two_startup_graces_differ(make_game, running, clock):
@@ -281,22 +284,22 @@ def test_a_game_that_relaunches_itself_keeps_its_session(
     ProcessSession.active = session
     running.package = True
 
-    session._poll()  # seen: the clock starts
+    session._poll(session._is_running())  # seen: the clock starts
     clock.advance(10)
-    session._poll()
+    session._poll(session._is_running())
     assert session.session_seconds == 10
 
     running.package = False  # swapped itself for another executable
     clock.advance(10)
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(10)
-    session._poll()
+    session._poll(session._is_running())
 
     running.package = True  # back
     clock.advance(10)
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(5)
-    session._poll()
+    session._poll(session._is_running())
 
     assert session.counting is True
     assert ProcessSession.active is not None
@@ -314,15 +317,15 @@ def test_a_game_gone_past_the_grace_ends_and_records(
     ProcessSession.active = session
     running.package = True
 
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(30)
-    session._poll()
+    session._poll(session._is_running())
     assert session.session_seconds == 30
 
     running.package = False
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(10)
-    session._poll()
+    session._poll(session._is_running())
 
     assert ProcessSession.active is None
     assert session.game.playtime == 30
@@ -340,7 +343,7 @@ def test_o_timer_para_uma_vez_so(make_game, running, clock, session_window, pack
     timer = session.timer = TimerFalso()
 
     for _ in range(session.startup_grace // session.POLL_INTERVAL):
-        session._poll()
+        session._poll(session._is_running())
 
     assert timer.parados == 1
     assert session.timer is None
@@ -362,7 +365,7 @@ def test_flush_writes_the_current_stretch_and_touches_no_widget(
     """Used on shutdown, when widgets may already be gone."""
     session = make_session(make_game)
     running.package = True
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(25)
 
     session.flush()
@@ -391,7 +394,7 @@ def test_a_second_launch_ends_the_first_session_recording_it(
     first = make_session(make_game)
     ProcessSession.active = first
     running.package = True
-    first._poll()
+    first._poll(first._is_running())
     clock.advance(30)
 
     # What Game.launch does before starting the next session.
@@ -427,22 +430,147 @@ def test_the_clock_shows_the_time_that_is_being_recorded(make_game, running, clo
 
     # Esperando o jogo aparecer: nada a mostrar ainda.
     clock.advance(30)
-    session._poll()
+    session._poll(session._is_running())
     assert session.elapsed == 0
 
     running.package = True
-    session._poll()  # jogo visto, relógio começa a contar
+    session._poll(session._is_running())  # jogo visto, relógio começa a contar
 
     clock.advance(5)
     assert session.elapsed == 5  # sem esperar a próxima verificação
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(2)
     assert session.elapsed == 7
 
     # Jogo sumiu: o relógio para junto, e a espera de tolerância não conta.
     running.package = False
-    session._poll()
+    session._poll(session._is_running())
     clock.advance(60)
     assert session.elapsed == 7
 
     session.stop(record=True)
+
+
+# --- A espera, a falha ao perguntar e o fim ---
+
+
+def test_a_espera_vira_tempo_quando_cai_na_janela_manual(make_game, running, clock, sessao, monkeypatch):
+    """O jogo podia estar aberto fora da pasta vigiada: os cinco minutos contam no "Já terminei de jogar"."""
+    import kyron.session_window as sw  # noqa: PLC0415
+
+    monkeypatch.setattr(sw, "monotonic", clock)
+    session = make_session(make_game, executable=CLASSIC)
+    while sw.SessionWindow.active is None:
+        clock.advance(session.POLL_INTERVAL)
+        session._poll(session._is_running())
+    clock.advance(60)
+    sw.SessionWindow.active.close()
+
+    assert [segundos for _jogo, segundos in sessao.toasts] == [360]
+    assert session.game.playtime == 360
+
+
+def test_nao_saber_dos_processos_nao_encerra_nem_gasta_a_espera(make_game, running, clock, schema):
+    schema["process-tracking-grace"] = 0
+    session = make_session(make_game, executable=CLASSIC)
+    ProcessSession.active = session
+    running.folder = None
+    session._poll(session._is_running())
+    assert session.waited == 0
+
+    running.folder = True
+    session._poll(session._is_running())
+    clock.advance(2)
+    running.folder = None
+    session._poll(session._is_running())
+    assert ProcessSession.active is session and session.counting
+
+    running.folder = True
+    clock.advance(2)
+    session._poll(session._is_running())
+    assert session.session_seconds == 4  # nada se perdeu
+
+    running.folder = False
+    session._poll(session._is_running())
+    assert ProcessSession.active is None
+
+
+def test_falha_ao_devolver_a_tela_nao_perde_a_sessao_nem_a_janela(make_game, running, clock, sessao, caplog):
+    session = make_session(make_game, executable=CLASSIC)
+    running.folder = True
+    session._poll(session._is_running())
+    clock.advance(20)
+    vistos = []
+
+    def quebra():
+        vistos.extend(session_log.load(session.game.game_id))  # já anotada quando a tela começa a mudar
+        raise RuntimeError("registro recusado")
+
+    sessao.hide_session_blocker = quebra
+    session.stop()
+
+    assert [linha["seconds"] for linha in vistos] == [20]
+    assert session.game.updates == 1 and sessao.presented == 1 and len(sessao.toasts) == 1
+    assert "registro recusado" in caplog.text
+
+
+def test_o_fim_roda_uma_vez(make_game, running, clock, sessao):
+    session = make_session(make_game, executable=CLASSIC)
+    running.folder = True
+    session._poll(session._is_running())
+    clock.advance(20)
+
+    session.stop()
+    clock.advance(20)
+    session.stop()
+    session._receber(True)  # a resposta que ainda estava a caminho
+
+    assert [linha["seconds"] for linha in session_log.load(session.game.game_id)] == [20]
+    assert session.game.playtime == 20 and sessao.presented == 1
+
+
+def test_jogo_que_nao_abriu_encerra_sem_contar(make_game, running, clock, sessao):
+    session = make_session(make_game, executable=CLASSIC)
+    clock.advance(30)
+    session.nao_abriu()
+    session.nao_abriu()
+
+    assert sessao.avisos == ["Não foi possível iniciar Test Game."]
+    assert session.game.playtime == 0 and sessao.toasts == [] and sessao.presented == 1
+
+
+def test_falha_do_comando_depois_de_o_jogo_aparecer_nao_encerra(make_game, running, clock, sessao):
+    session = make_session(make_game, executable=CLASSIC)
+    ProcessSession.active = session
+    running.folder = True
+    session._poll(session._is_running())
+    session.nao_abriu()
+    assert ProcessSession.active is session and sessao.avisos == []
+
+
+@pytest.mark.parametrize("nome", ["GalaxyClient.exe", "steam", r"C:\Steam\steam.exe"])
+def test_o_programa_da_loja_nunca_conta_como_o_jogo(make_game, nome):
+    assert not any(ps.sinais_do_jogo(make_game(executable="steam://run/1", track_process=True, process_executable=nome)))
+
+
+def test_a_consulta_roda_fora_da_thread_da_tela_e_uma_por_vez(make_game, running, clock, flush_idle, monkeypatch):
+    session = make_session(make_game, executable=CLASSIC)
+    threads, liberar = [], threading.Event()
+
+    def devagar():
+        threads.append(threading.current_thread())
+        liberar.wait(5)
+        return True
+
+    monkeypatch.setattr(session, "_is_running", devagar)
+    session._consultar()
+    session._consultar()  # a anterior ainda não respondeu
+    liberar.set()
+    for _ in range(100):
+        if threads and not threads[0].is_alive():
+            break
+        time.sleep(0.01)
+    flush_idle()
+
+    assert len(threads) == 1 and threads[0] is not threading.main_thread()
+    assert session.started

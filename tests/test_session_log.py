@@ -11,6 +11,8 @@ energia, uma edição à mão, uma sessão apagada. Cada teste abaixo é uma des
 situações.
 """
 
+import pytest
+
 from kyron import shared
 from kyron.utils import session_log
 
@@ -97,6 +99,41 @@ def test_an_unreadable_line_is_skipped_not_fatal():
     session_log.record("g", 120, end=1_700_000_300)
 
     assert [entry["seconds"] for entry in session_log.load("g")] == [120, 60]
+
+
+@pytest.mark.parametrize("ruim", ['{"game_id": "x", "end": 1e999, "seconds": 5}', "[" * 200_000])
+def test_uma_linha_absurda_so_custa_ela_mesma(ruim):
+    session_log.record("g", 60, end=1_700_000_100)
+    with path().open("a", encoding="utf-8") as arquivo:
+        arquivo.write(ruim + "\n")
+    session_log.record("g", 90, end=1_700_000_200)
+    assert [e["seconds"] for e in session_log.load("g")] == [90, 60]
+    session_log.mover_jogo("g", "h")
+    assert session_log.delete("h", 1_700_000_200, 90) is True
+    session_log.apagar_jogo("h")
+    assert session_log.load() == [] and ruim in path().read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("operacao", ["ler", "gravar"])
+def test_exclusao_que_falhou_nao_e_linha_que_nao_existe(monkeypatch, operacao):
+    session_log.record("g", 60, end=1_700_000_100)
+
+    def preso(*_a, **_k):
+        raise PermissionError
+
+    if operacao == "gravar":
+        monkeypatch.setattr(session_log, "gravar_atomico", preso)
+    else:
+        monkeypatch.setattr(type(path()), "read_text", preso)
+    with pytest.raises(OSError):
+        session_log.delete("g", 1_700_000_100, 60)
+
+
+def test_meio_caractere_numa_linha_nao_levanta_ao_mover():
+    linha = '{"game_id": "g", "end": 1700000100, "seconds": 60, "nota": "\\ud83d"}\n'
+    path().write_text(linha, encoding="utf-8")
+    assert session_log.mover_jogo("g", "h") is False
+    assert path().read_text(encoding="utf-8") == linha
 
 
 def test_deleting_removes_exactly_one_line():
@@ -311,3 +348,16 @@ def test_sem_limite_nao_consulta_a_posicao_do_arquivo(tmp_path):
     finally:
         handler.close()
     assert contador.tells == 0
+
+
+def test_mover_e_apagar_dizem_se_deu_certo(monkeypatch):
+    session_log.record("a", 60, 1_700_000_000)
+    assert session_log.mover_jogo("a", "b") and session_log.mover_jogo("nada", "c")
+    assert [s["game_id"] for s in session_log.load()] == ["b"]
+
+    def preso(*_a, **_k):
+        raise PermissionError("preso")
+
+    monkeypatch.setattr(session_log, "insistir", preso)
+    assert session_log.mover_jogo("b", "c") is False and session_log.apagar_jogo("b") is False
+    monkeypatch.undo()

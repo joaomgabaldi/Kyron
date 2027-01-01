@@ -24,14 +24,16 @@ nomeado não depende de nada rodando, e o Windows o destrói quando o processo t
 então uma queda não deixa uma trava que bloqueie a próxima abertura.
 """
 
+import ctypes
 import hashlib
 import logging
 import os
-import sys
 import threading
+from ctypes import wintypes
 from typing import Any, Callable, Optional
 
 from kyron import shared
+from kyron.utils import win32
 
 # Namespace local da sessão, a granularidade dos dados protegidos (no perfil do usuário). `Global\` falhava nos dois sentidos: trancava um segundo usuário do Windows ou, sem acesso, o `CreateMutexW` dava ERROR_ACCESS_DENIED e a guarda abria em silêncio. O nome nunca pode mudar: é a identidade da trava.
 # Só o canal final sem `KYRON_DADOS` usa os nomes de sempre; o `-dev` e os testes têm os seus, por pasta de dados, senão o app de desenvolvimento acordaria o instalado em vez de abrir.
@@ -48,6 +50,7 @@ def nomes() -> tuple[str, str]:
     return f"{base}.SingleInstance", f"{base}.Present"
 
 
+_ERROR_ACCESS_DENIED = 5
 _ERROR_ALREADY_EXISTS = 183
 
 # Vive com o processo: se o handle fosse coletado, o mutex seria liberado e a guarda deixaria de valer.
@@ -57,31 +60,17 @@ _handle: Optional[Any] = None
 def acquire() -> bool:
     """Toma a trava de instância única; False se outra cópia já a tem.
 
-    True também se a trava nem puder ser criada: uma guarda que não se constrói não é motivo para recusar a abertura.
+    True também se a trava nem puder ser criada: uma guarda que não se constrói não é motivo para recusar a abertura. Acesso negado
+    não é esse caso: a trava existe, e é de uma cópia aberta como administrador.
     """
     global _handle  # pylint: disable=global-statement
 
-    if sys.platform != "win32":
-        return True
-
-    try:
-        import ctypes  # pylint: disable=import-outside-toplevel
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateMutexW.argtypes = (
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.c_wchar_p,
-        )
-        kernel32.CreateMutexW.restype = ctypes.c_void_p
-
-        handle = kernel32.CreateMutexW(None, False, nomes()[0])
-        last_error = ctypes.get_last_error()
-    except (OSError, AttributeError, ValueError) as error:
-        logging.warning("Could not create the single-instance lock: %s", error)
-        return True
+    handle = win32.kernel32.CreateMutexW(None, False, nomes()[0])
+    last_error = ctypes.get_last_error()
 
     if not handle:
+        if last_error == _ERROR_ACCESS_DENIED:
+            return False
         logging.warning(
             "Could not create the single-instance lock (error %s)", last_error
         )
@@ -89,7 +78,7 @@ def acquire() -> bool:
 
     if last_error == _ERROR_ALREADY_EXISTS:
         # Outra cópia é dona do mutex: este handle não possui nada, fechá-lo não solta a trava.
-        kernel32.CloseHandle(ctypes.c_void_p(handle))
+        win32.kernel32.CloseHandle(handle)
         return False
 
     _handle = handle
@@ -100,14 +89,8 @@ def release() -> None:
     """Solta o lock antes de um reinício pedido pelo app (restauração de backup): sem isso, o processo novo se acharia a segunda cópia e fecharia."""
     global _handle  # pylint: disable=global-statement
 
-    if _handle is None or sys.platform != "win32":
-        return
-    try:
-        import ctypes  # pylint: disable=import-outside-toplevel
-
-        ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(_handle))
-    except (OSError, AttributeError) as error:
-        logging.warning("Could not release the single-instance lock: %s", error)
+    if _handle is not None:
+        win32.kernel32.CloseHandle(_handle)
     _handle = None
 
 
@@ -120,6 +103,25 @@ _MAIN_WINDOW_TITLE = "Kyron"
 
 _EVENT_MODIFY_STATE = 0x0002
 _INFINITE = 0xFFFFFFFF
+# Tudo para o sistema, os administradores e o dono; a quem usa o PC, só acender (EVENT_MODIFY_STATE). Com a permissão padrão, o evento de um
+# Kyron aberto como administrador recusa a cópia comum, e o segundo clique no atalho não mostraria nada.
+_QUEM_ACENDE = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x0002;;;IU)"
+
+
+class _SECURITY_ATTRIBUTES(ctypes.Structure):  # noqa: N801
+    _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", wintypes.LPVOID), ("bInheritHandle", wintypes.BOOL)]
+
+
+def _permissao_do_evento() -> Optional[Any]:
+    """O argumento de segurança do `CreateEventW`, ou None (a permissão padrão) se o Windows não o montou."""
+    converter = ctypes.WinDLL("advapi32").ConvertStringSecurityDescriptorToSecurityDescriptorW
+    converter.restype = wintypes.BOOL
+    converter.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID), wintypes.LPVOID]
+    descritor = wintypes.LPVOID()
+    if not converter(_QUEM_ACENDE, 1, ctypes.byref(descritor), None):
+        return None
+    # O descritor nunca é liberado: são poucos bytes, uma vez por abertura.
+    return ctypes.byref(_SECURITY_ATTRIBUTES(ctypes.sizeof(_SECURITY_ATTRIBUTES), descritor, False))
 
 
 def watch_second_launch(callback: Callable[[], None]) -> None:
@@ -127,28 +129,10 @@ def watch_second_launch(callback: Callable[[], None]) -> None:
 
     Best-effort: sem o evento, só se perde o retorno da janela escondida.
     """
-    if sys.platform != "win32":
-        return
-
-    try:
-        import ctypes  # pylint: disable=import-outside-toplevel
-
-        kernel32 = ctypes.WinDLL("kernel32")
-        kernel32.CreateEventW.argtypes = (
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_wchar_p,
-        )
-        kernel32.CreateEventW.restype = ctypes.c_void_p
-        kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
-        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
-
-        # Reinício automático (auto-reset): cada acendida acorda uma vez.
-        if not (handle := kernel32.CreateEventW(None, False, False, nomes()[1])):
-            return
-    except (OSError, AttributeError, ValueError) as error:
-        logging.warning("Could not create the second-launch event: %s", error)
+    kernel32 = win32.kernel32
+    # Reinício automático (auto-reset): cada acendida acorda uma vez.
+    if not (handle := kernel32.CreateEventW(_permissao_do_evento(), False, False, nomes()[1])):
+        logging.warning("Could not create the second-launch event (error %s)", ctypes.get_last_error())
         return
 
     def wait() -> None:
@@ -160,17 +144,11 @@ def watch_second_launch(callback: Callable[[], None]) -> None:
 
 def _wake_running_instance() -> None:
     """Acende o evento que a primeira cópia vigia (veja `watch_second_launch`)."""
-    import ctypes  # pylint: disable=import-outside-toplevel
-
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.OpenEventW.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p)
-    kernel32.OpenEventW.restype = ctypes.c_void_p
-    kernel32.SetEvent.argtypes = (ctypes.c_void_p,)
-    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel32 = win32.kernel32
     if not (handle := kernel32.OpenEventW(_EVENT_MODIFY_STATE, False, nomes()[1])):
         return
     # Este processo carrega o direito de foreground do clique do usuário: cede-o à primeira cópia, que mostra a janela.
-    ctypes.WinDLL("user32").AllowSetForegroundWindow(ctypes.c_uint32(0xFFFFFFFF))
+    win32.user32.AllowSetForegroundWindow(0xFFFFFFFF)
     kernel32.SetEvent(handle)
     kernel32.CloseHandle(handle)
 
@@ -180,9 +158,6 @@ def present_running_instance() -> None:
 
     Best-effort: qualquer falha custa só o realce, nunca impede o processo de sair limpo.
     """
-    if sys.platform != "win32":
-        return
-
     # `try` próprio: se acordar a primeira cópia falhar, o realce abaixo ainda é tentado.
     try:
         _wake_running_instance()
@@ -190,28 +165,10 @@ def present_running_instance() -> None:
         logging.warning("Could not wake the running Cartridges instance: %s", error)
 
     try:
-        import ctypes  # pylint: disable=import-outside-toplevel
-        from ctypes import wintypes  # pylint: disable=import-outside-toplevel
-
-        user32 = ctypes.WinDLL("user32")
-        user32.GetWindowTextW.argtypes = (
-            ctypes.c_void_p,
-            ctypes.c_wchar_p,
-            ctypes.c_int,
-        )
-        user32.GetClassNameW.argtypes = (
-            ctypes.c_void_p,
-            ctypes.c_wchar_p,
-            ctypes.c_int,
-        )
-        user32.IsIconic.argtypes = (ctypes.c_void_p,)
-        user32.IsWindowVisible.argtypes = (ctypes.c_void_p,)
-        user32.ShowWindow.argtypes = (ctypes.c_void_p, ctypes.c_int)
-        user32.SetForegroundWindow.argtypes = (ctypes.c_void_p,)
-
+        user32 = win32.user32
         found: list[int] = []
 
-        @ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, wintypes.LPARAM)
+        @win32.WNDENUMPROC
         def on_window(hwnd: int, _lparam: int) -> bool:
             title = ctypes.create_unicode_buffer(64)
             class_name = ctypes.create_unicode_buffer(64)
@@ -229,7 +186,7 @@ def present_running_instance() -> None:
         if not found:
             return
 
-        hwnd = ctypes.c_void_p(found[0])
+        hwnd = found[0]
         # Principal escondida: quem a mostra é a primeira cópia; dar foreground à HWND escondida a faria reaparecer sem o Qt saber.
         if not user32.IsWindowVisible(hwnd):
             return

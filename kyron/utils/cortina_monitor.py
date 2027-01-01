@@ -10,7 +10,7 @@ from ctypes import wintypes
 from types import SimpleNamespace
 from typing import Any, Optional
 
-from kyron.utils import janela_por_cima
+from kyron.utils import janela_por_cima, win32
 
 MONITOR_DEFAULTTONEAREST = 2
 BLACK_BRUSH = 4
@@ -24,28 +24,6 @@ ESTILOS = (
     | janela_por_cima.WS_EX_NOACTIVATE
 )
 
-_WNDPROC = ctypes.WINFUNCTYPE(
-    ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
-)
-
-
-class _WNDCLASSEXW(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.UINT),
-        ("style", wintypes.UINT),
-        ("lpfnWndProc", _WNDPROC),
-        ("cbClsExtra", ctypes.c_int),
-        ("cbWndExtra", ctypes.c_int),
-        ("hInstance", wintypes.HINSTANCE),
-        ("hIcon", wintypes.HICON),
-        ("hCursor", wintypes.HANDLE),
-        ("hbrBackground", wintypes.HBRUSH),
-        ("lpszMenuName", wintypes.LPCWSTR),
-        ("lpszClassName", wintypes.LPCWSTR),
-        ("hIconSm", wintypes.HICON),
-    ]
-
-
 _api_real: Optional[Any] = None
 _proc: Optional[Any] = None  # mantém o callback vivo enquanto a classe existir
 _classe_registrada = False
@@ -54,18 +32,9 @@ _classe_registrada = False
 def _api() -> Any:
     global _api_real  # pylint: disable=global-statement
     if _api_real is None:
-        u = janela_por_cima._api()  # pylint: disable=protected-access
-        u.DefWindowProcW.restype = ctypes.c_ssize_t
-        u.DefWindowProcW.argtypes = [
-            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-        ]
-        u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-        u.DestroyWindow.argtypes = [wintypes.HWND]
-        u.RegisterClassExW.argtypes = [ctypes.POINTER(_WNDCLASSEXW)]
+        u = win32.user32
         g = ctypes.WinDLL("gdi32")  # type: ignore[attr-defined]
         g.GetStockObject.restype = wintypes.HBRUSH
-        k = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
-        k.GetModuleHandleW.restype = wintypes.HINSTANCE
         _api_real = SimpleNamespace(
             **{
                 nome: getattr(u, nome)
@@ -76,7 +45,7 @@ def _api() -> Any:
                 )
             },
             GetStockObject=g.GetStockObject,
-            GetModuleHandleW=k.GetModuleHandleW,
+            GetModuleHandleW=win32.kernel32.GetModuleHandleW,
         )
     return _api_real
 
@@ -85,9 +54,9 @@ def _registrar_classe(u: Any) -> Any:
     global _proc, _classe_registrada  # pylint: disable=global-statement
     instancia = u.GetModuleHandleW(None)
     if not _classe_registrada:
-        _proc = _WNDPROC(lambda h, m, w, l: u.DefWindowProcW(h, m, w, l))
-        classe = _WNDCLASSEXW()
-        classe.cbSize = ctypes.sizeof(_WNDCLASSEXW)
+        _proc = win32.WNDPROC(lambda h, m, w, l: u.DefWindowProcW(h, m, w, l))
+        classe = win32.WNDCLASSEXW()
+        classe.cbSize = ctypes.sizeof(win32.WNDCLASSEXW)
         classe.lpfnWndProc = _proc
         classe.hInstance = instancia
         classe.hbrBackground = u.GetStockObject(BLACK_BRUSH)
@@ -106,7 +75,7 @@ class CortinaMonitor:
         u = _api()
         instancia = _registrar_classe(u)
         monitor = u.MonitorFromWindow(hwnd_app, MONITOR_DEFAULTTONEAREST)
-        info = janela_por_cima._MONITORINFO()  # pylint: disable=protected-access
+        info = win32.MONITORINFOEXW()
         info.cbSize = ctypes.sizeof(info)
         if not u.GetMonitorInfoW(monitor, ctypes.byref(info)):
             raise OSError("GetMonitorInfoW falhou")
