@@ -91,8 +91,9 @@ def versoes_do_teste(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def import_time_fixo(monkeypatch):
-    """Um `Importer` grava `shared.import_time` com a hora de agora; o teste seguinte não pode herdá-la."""
+    """Um `Importer` grava `shared.import_time` com a hora de agora, e o `Aplicativo` guarda o último em `shared.importer`; o teste seguinte não pode herdá-los."""
     monkeypatch.setattr(shared, "import_time", 1_700_000_000, raising=False)
+    monkeypatch.setattr(shared, "importer", None, raising=False)
 
 
 # O corte do Ludusavi é na sessão toda, e não num monkeypatch por teste: uma thread de backup que sobrevive ao seu

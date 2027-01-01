@@ -63,8 +63,9 @@ LinhaDoGrupo {
             Accessible.name: modelData
             implicitWidth: textoDaOpcao.implicitWidth + 12 + 12 + 22
             implicitHeight: 32
-            hoverEnabled: true
             highlighted: caixa.highlightedIndex === index
+            // O `ComboBox` puxa a lista para mostrar inteira a opção sob o ponteiro: com a roda girando, isso a pararia na borda.
+            hoverEnabled: !roda.mola.correndo
             contentItem: Text {
                 id: textoDaOpcao
                 text: opcao.modelData
@@ -124,7 +125,7 @@ LinhaDoGrupo {
                 highlightMoveDuration: 0
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: BarraDeRolagem {}
-                RolagemDaRoda { alvo: lista }
+                RolagemDaRoda { id: roda; alvo: lista }
                 RolagemAoFoco { alvo: lista }
             }
             background: Rectangle {

@@ -15,7 +15,7 @@ from kyron import shared
 from kyron.jogo import Jogo
 from tests.apoio_edicao import jogo
 from tests.apoio_janela_atualizacao import Janela
-from tests.apoio_qml_biblioteca import _achar, _esperar
+from tests.apoio_qml_biblioteca import _achar, _esperar, ligar_animacoes
 from tests.apoio_qml_detalhes import _abrir_pelo_cartao
 from tests.apoio_qml_preferencias import _abrir, _avaliar, app  # noqa: F401
 
@@ -306,9 +306,9 @@ def test_escolher_na_lista_longa_nao_volta_ao_comeco(muitos):
     assert _esperar(lambda: _focada(muitos) == 50)
 
 
-def _girar(janela, item, entalhes):
-    """A roda do mouse sobre o meio do item; negativo desce."""
-    ponto = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+def _girar(janela, item, entalhes, ponto=None):
+    """A roda do mouse sobre o meio do item (ou no ``ponto`` da janela); negativo desce."""
+    ponto = ponto or item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
     for _ in range(abs(entalhes)):
         giro = QWheelEvent(ponto, ponto, QPoint(), QPoint(0, 120 if entalhes > 0 else -120), Qt.MouseButton.NoButton,
                            Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)  # fmt: skip
@@ -354,6 +354,26 @@ def test_a_roda_sobre_a_lista_aberta_nao_a_fecha_nem_rola_a_pagina(app, linha, p
     for entalhes in (-20, 30):  # passa do fim e volta além do começo
         _girar(app.janela, lista, entalhes)
         assert _avaliar(caixa, "popup.opened") is True and atras.property("contentY") == antes
+
+
+def test_a_roda_com_o_mouse_na_borda_da_lista_nao_perde_entalhes(monkeypatch, tmp_path, request):
+    """A opção sob o ponteiro ganha o realce; se a lista a seguisse, cada entalhe pararia a mola no meio."""
+    ligar_animacoes(monkeypatch, tmp_path)
+    app = request.getfixturevalue("app")
+    _abrir(app, "geral")
+    caixa = app.achar("linhaDoIdiomaDosJogosCaixa")
+    caixa.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    _tecla(app, Qt.Key.Key_Return)
+    lista, _topo, _tamanho = _lista(app, caixa)
+    _esperar(limite=0.4)
+    lista.setProperty("contentY", 0)
+    borda = lista.mapToScene(QPointF(lista.width() / 2, lista.height() - 6))
+    fim = lista.property("contentHeight") - lista.height()
+    for _ in range(3):
+        QTest.mouseMove(app.janela, borda.toPoint())
+        _girar(app.janela, lista, -1, borda)
+        _esperar(limite=0.1)
+    assert _esperar(lambda: lista.property("contentY") >= min(fim, 3 * 120) - 1, 2), lista.property("contentY")
 
 
 @pytest.mark.parametrize(("botao", "menu"), [("botaoDlcs", "menuDeDlcs"), ("botaoStatus", "menuDeStatus")])
