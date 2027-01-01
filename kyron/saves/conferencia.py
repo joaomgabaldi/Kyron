@@ -119,9 +119,6 @@ def raizes(pastas: arquivos.Pastas, casa: Path, extras: list[Path]) -> Raizes:
             pastas.programdata / "Microsoft",
             pastas.documentos / "WindowsPowerShell",
             pastas.documentos / "PowerShell",
-            casa / ".ssh",
-            casa / ".local",  # o site-packages do usuário: o Python do app o lê ao abrir
-            casa / ".config" / "git",  # o `core.fsmonitor` roda um programa
             shared.app_dir,  # os jogos e seus comandos, e o config do Ludusavi
         ),
         casa=casa,
@@ -143,7 +140,28 @@ EXTENSOES_PROIBIDAS = frozenset(
         ".search-ms", ".ps1xml",
         # instaladores de aplicativo
         ".application", ".appinstaller", ".msix", ".msixbundle", ".appx", ".appxbundle",
+        # scripts que outro programa instalado roda
+        ".mjs", ".cjs", ".ahk", ".au3", ".sh", ".bash", ".rb", ".pl", ".php", ".gradle", ".kts",
     }
+)
+
+# Onde outros programas guardam credenciais ou o que executam sozinhos (uma tarefa, um gancho, um complemento), em qualquer ponto
+# do caminho: um projeto do usuário também tem `.git` e `.vscode`. As outras pastas com ponto são de jogos (`.minecraft`, `.renpy`).
+PASTAS_DE_PROGRAMAS = frozenset(
+    {
+        ".ssh", ".gnupg", ".git", ".githooks", ".hg", ".subversion", ".husky", ".direnv", ".devcontainer",
+        ".aws", ".azure", ".kube", ".docker", ".vagrant.d", ".terraform.d",
+        ".vscode", ".vscode-insiders", ".vscode-oss", ".vscode-server", ".cursor", ".windsurf", ".idea", ".zed",
+        ".vim", ".emacs.d", ".atom",
+        ".claude", ".codex", ".gemini", ".copilot",
+        ".gradle", ".m2", ".ivy2", ".sbt", ".cargo", ".rustup", ".npm", ".yarn", ".pnpm", ".bun", ".deno", ".nvm", ".volta",
+        ".nuget", ".dotnet", ".composer", ".gem", ".bundle", ".pyenv", ".conda", ".ipython", ".jupyter", ".matplotlib",
+        ".android", ".oh-my-zsh", ".bash_it",
+    }
+)
+# Dentro de `.config`, que também guarda saves.
+_CONFIGS_DE_PROGRAMAS = frozenset(
+    {"git", "jgit", "gh", "powershell", "nvim", "vim", "emacs", "fish", "mise", "direnv", "yarn", "pnpm", "uv", "pip", "opencode", "zed"}
 )
 
 # Em minúsculas e com `/`: o registro do Windows não distingue maiúsculas.
@@ -162,6 +180,19 @@ def _resolvido(caminho: str | Path) -> Path:
     return Path(os.path.realpath(os.path.abspath(caminho)))
 
 
+def _de_outro_programa(caminho: Path) -> bool:
+    pastas = [parte.casefold() for parte in caminho.parts[:-1]]
+    for pasta, seguinte in zip(pastas, [*pastas[1:], ""]):
+        if (
+            pasta in PASTAS_DE_PROGRAMAS
+            # O `bin` e o site-packages do usuário, que o Python do app lê ao abrir, ficam em `.local`; só o `share` guarda saves.
+            or (pasta == ".local" and seguinte != "share")
+            or (pasta == ".config" and seguinte in _CONFIGS_DE_PROGRAMAS)
+        ):
+            return True
+    return False
+
+
 def _arquivo_recusado(arquivo: str, reais: Raizes) -> bool:
     """`reais` são as raízes já resolvidas (`_resolvido`): o destino é comparado com elas
     pelo que é no disco, e não pelo texto."""
@@ -178,12 +209,16 @@ def _arquivo_recusado(arquivo: str, reais: Raizes) -> bool:
         not any(dentro(caminho, raiz) for raiz in reais.permitidas)
         or any(dentro(caminho, raiz) for raiz in reais.proibidas)
         or caminho.parent == reais.casa
+        or _de_outro_programa(caminho)
         or caminho.suffix.casefold() in EXTENSOES_PROIBIDAS
     )
 
 
 def _chave_recusada(chave: str) -> bool:
-    chave = _BARRAS.sub("/", chave).casefold()
+    chave = _comparavel(chave)
+    # As preferências do próprio app (pelo começo do nome: cobre também as da versão de desenvolvimento).
+    if chave.startswith(_comparavel(f"hkey_current_user/{shared.chave_do_registro}")):
+        return True
     # Com a barra no fim, a própria chave proibida (sem subchave) também cai.
     return not chave.startswith(_CHAVES_PERMITIDAS) or (chave + "/").startswith(CHAVES_PROIBIDAS)
 
@@ -207,6 +242,6 @@ def _comparavel(caminho: str) -> str:
 
 
 def fora_da_copia(previa: Previa, copiados: tuple[str, ...]) -> str | None:
-    """O primeiro arquivo que a restauração gravaria por cima sem estar entre os ``copiados`` pela cópia dos saves atuais (o config de agora não o cobre), ou `None`."""
+    """O primeiro arquivo ou chave de registro que a restauração gravaria por cima sem estar entre os ``copiados`` pela cópia dos saves atuais (o config de agora não o cobre), ou `None`."""
     guardados = set(map(_comparavel, copiados))
     return next((a for a in previa.sobrescritos if _comparavel(a) not in guardados), None)

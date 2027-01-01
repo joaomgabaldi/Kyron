@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -156,3 +157,71 @@ def test_guarda_nome_ou_idioma_pelo_nome_do_arquivo():
     assert ini.guarda_nome_ou_idioma("C:/j/steam_settings/configs.user.ini")
     assert ini.guarda_nome_ou_idioma("C:/j/steam_emu_x.ini")  # modelo do language.changer
     assert not ini.guarda_nome_ou_idioma("C:/j/steam_appid.txt")
+
+
+@pytest.mark.parametrize("codificacao", ["utf-16", "utf-16-be", "utf-16-le"])
+def test_utf16_fica_como_esta(tmp_path, codificacao):
+    f = tmp_path / "steam_emu.ini"
+    dados = "[Settings]\r\nUserName=eu\r\nLanguage=english\r\n".encode(codificacao)
+    f.write_bytes(dados)
+    assert ini.aplicar(f, "Novo", "brazilian") is False
+    assert f.read_bytes() == dados
+
+
+@pytest.mark.parametrize(
+    ("antes", "depois"),
+    [
+        (b"Language=english ; idioma do jogo\r", b"Language=brazilian ; idioma do jogo\r"),
+        (b"Language = english\t; idioma\r", b"Language = brazilian\t; idioma\r"),
+        (b"Language= ; idioma\r", b"Language=brazilian ; idioma\r"),
+        (b"Language=\r", b"Language=brazilian\r"),
+        (b"Language=english  \r", b"Language=brazilian  \r"),
+    ],
+)
+def test_aplicar_mantem_o_comentario_e_o_fim_da_linha(tmp_path, antes, depois):
+    f = tmp_path / "steam_emu.ini"
+    f.write_bytes(b"[Settings]\r\n" + antes + b"\nX=1\r\n")
+    assert ini.aplicar(f, None, "brazilian") is True
+    assert f.read_bytes() == b"[Settings]\r\n" + depois + b"\nX=1\r\n"
+    assert ini.ler(f).idioma == "brazilian"
+    assert ini.aplicar(f, None, "brazilian") is False
+
+
+def test_ler_sem_o_comentario_da_linha(tmp_path):
+    f = tmp_path / "steam_emu.ini"
+    f.write_bytes(b"[Settings]\nAppId=440 ; TF2\nUserName=Ana;B\n")
+    assert ini.ler(f) == Valores("440", "Ana;B", None)
+
+
+def test_appid_txt_com_bom(tmp_path):
+    f = tmp_path / "steam_appid.txt"
+    f.write_bytes(b"\xef\xbb\xbf440\r\n")
+    assert ini.ler(f).appid == "440"
+
+
+def test_aplicar_em_arquivo_que_nao_pode_ser_lido_levanta(tmp_path, monkeypatch):
+    """Não ler agora não é não haver o que mudar, nem um arquivo a criar."""
+    f = tmp_path / "steam_settings" / "configs.user.ini"
+    f.parent.mkdir()
+    f.write_bytes(b"[user::general]\naccount_name=Velho\n")
+    abrir = open
+
+    def preso(caminho, *args, **kwargs):
+        if str(caminho) == str(f):
+            raise PermissionError("preso")
+        return abrir(caminho, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", preso)
+    with pytest.raises(PermissionError):
+        ini.aplicar(f, "Ana", None)
+    monkeypatch.undo()
+    assert f.read_bytes() == b"[user::general]\naccount_name=Velho\n"
+
+
+def test_linha_cheia_de_espacos_nao_prende_a_leitura(tmp_path):
+    """O arquivo vem da pasta de um jogo qualquer: o tempo cresce com o tamanho dele, e não com o quadrado."""
+    arquivo = tmp_path / "steam_emu.ini"
+    arquivo.write_bytes(b"[Settings]\nLanguage=x" + b" " * 900_000 + b"y\n")
+    inicio = time.monotonic()
+    ini.ler(arquivo)
+    assert time.monotonic() - inicio < 5

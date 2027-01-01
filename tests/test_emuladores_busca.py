@@ -87,7 +87,26 @@ def test_procurar_para_no_limite_de_entradas(tmp_path, monkeypatch):
     for i in range(10):
         _arq(raiz / f"f{i}.txt")
     _arq(raiz / "zz" / "codex.ini")
-    assert busca.procurar(raiz) == []
+    with pytest.raises(busca.BuscaIncompleta) as excecao:
+        busca.procurar(raiz)
+    assert excecao.value.achados == []
+
+
+def test_changer_que_nao_pode_ser_lido_deixa_a_busca_incompleta(tmp_path, monkeypatch):
+    raiz = tmp_path / "Jogo"
+    achado = _arq(raiz / "codex.ini")
+    _arq(raiz / "language.changer.ini")
+    abrir = open
+
+    def preso(caminho, *args, **kwargs):
+        if Path(str(caminho)).name == "language.changer.ini":
+            raise PermissionError("preso")
+        return abrir(caminho, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", preso)
+    with pytest.raises(busca.BuscaIncompleta) as excecao:
+        busca.procurar(raiz)
+    assert excecao.value.achados == [achado]
 
 
 def _link(origem: Path, alvo: Path):

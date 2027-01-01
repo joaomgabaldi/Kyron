@@ -436,7 +436,10 @@ def _do_sistema(pastas: arquivos.Pastas) -> tuple[Path, ...]:
 def _conferir_previa(
     game: Jogo, previa: ludusavi.Previa, limites: conferencia.Raizes, copiados: tuple[str, ...]
 ) -> str | None:
-    """O aviso se a prévia não pode virar restauração, senão None: destino fora das pastas de save, ou save de hoje que a cópia dos saves atuais não guardou (a restauração o perderia)."""
+    """O aviso se a prévia não pode virar restauração, senão None: vazia, destino fora das pastas de save, ou save de hoje que a cópia dos saves atuais não guardou (a restauração o perderia)."""
+    if not (previa.arquivos or previa.chaves):
+        logging.warning("A prévia da restauração dos saves de %s veio vazia: nada foi conferido", game.name)
+        return _("Não foi possível restaurar o save de {}.").format(game.name)
     if (recusado := conferencia.recusado(previa, limites)) is not None:
         logging.warning(
             "A restauração dos saves de %s gravaria em %r: recusada", game.name, recusado

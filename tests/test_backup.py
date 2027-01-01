@@ -17,12 +17,14 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from kyron import shared
 from kyron.saves import backup_de_saves
-from kyron.utils import backup
+from kyron.store.managers import async_manager
+from kyron.utils import backup, copias_da_importacao, session_log
 
 _PASTAS_DO_APP = (
     "app_dir", "games_dir", "covers_dir", "logos_dir", "wallpapers_dir", "log_dir",
@@ -693,8 +695,9 @@ def test_recusa_nomes_de_saves_inesperados(tmp_path, nome):
         backup.validar(caminho)
 
 
-def test_sem_limite_de_tamanho(tmp_path):
+def test_sem_limite_de_tamanho(tmp_path, monkeypatch):
     """Um save de jogo pode ter gigabytes: o tamanho não invalida o backup."""
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda _p: SimpleNamespace(free=10**12))
     caminho = tmp_path / "b.zip"
     with zipfile.ZipFile(caminho, "w") as arquivo:
         arquivo.writestr("configuracoes.json", _MANIFESTO)
@@ -1149,7 +1152,7 @@ def test_falha_ao_apagar_a_pasta_anterior_nao_apaga_o_que_voltou(tmp_path, monke
     rmtree_original = shutil.rmtree
 
     def rmtree_que_trava(caminho, *args, **kwargs):
-        if str(caminho).endswith(".anterior"):
+        if str(caminho).endswith(".anterior") and Path(caminho).exists():
             raise OSError("arquivo em uso")
         return rmtree_original(caminho, *args, **kwargs)
 
@@ -1407,3 +1410,476 @@ def test_booleana_que_nao_e_bool_fica_no_padrao(schema):
     backup.aplicar_configuracoes({"settings": {"gamepad": "sim"}, "state": {}})
 
     assert schema.get_boolean("gamepad") is False
+
+
+# O .zip que não sai, o descarte pela metade e a devolução barrada
+
+
+def _jogo(game_id, **campos):
+    return json.dumps({"game_id": game_id, "source": "shortcuts", "name": game_id, "executable": "x.exe", **campos})
+
+
+def _lido(game_id):
+    return json.loads((shared.games_dir / f"{game_id}.json").read_text("utf-8"))
+
+
+def _agendar(tmp_path, entradas, settings=None, nome="b.zip"):
+    manifesto = json.dumps({"version": 6, "settings": settings or {}, "state": {}})
+    backup.agendar(_zip(tmp_path / nome, {"configuracoes.json": manifesto, **entradas}))
+
+
+def _anterior():
+    return shared.app_dir.with_name(shared.app_dir.name + ".anterior")
+
+
+def test_zip_agendado_preso_nao_reaplica_o_backup(tmp_path):
+    """Outro programa com o restaurar.zip aberto: a restauração vale, e o que veio depois dela fica."""
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a", playtime=100)})
+    with open(shared.app_dir / "restaurar.zip", "rb"):
+        assert backup.aplicar_pendente() is True
+        assert backup.ha_pendente() is False
+        (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a", playtime=9999), "utf-8")
+        session_log.record("shortcuts_a", 600, 1_700_000_000)
+        assert backup.aplicar_pendente() is None  # ainda preso
+    assert backup.aplicar_pendente() is None
+    assert _lido("shortcuts_a")["playtime"] == 9999
+    assert len(session_log.load("shortcuts_a")) == 1
+    assert not [p.name for p in shared.app_dir.iterdir() if p.name.startswith("restaurar")]
+
+
+def test_backup_novo_depois_de_um_zip_que_ficou_preso_e_aplicado(tmp_path):
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a", playtime=100)})
+    with open(shared.app_dir / "restaurar.zip", "rb"):
+        assert backup.aplicar_pendente() is True
+    _agendar(tmp_path, {"games/shortcuts_b.json": _jogo("shortcuts_b")}, nome="outro.zip")
+    assert backup.ha_pendente() is True
+    assert backup.aplicar_pendente() is True
+    assert [p.name for p in shared.games_dir.iterdir()] == ["shortcuts_b.json"]
+
+
+def test_o_mesmo_backup_pedido_de_novo_e_aplicado(tmp_path):
+    """Também depois de ter ficado preso: um pedido novo não é a repetição que a marca barra."""
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a", playtime=100)})
+    with open(shared.app_dir / "restaurar.zip", "rb"):
+        assert backup.aplicar_pendente() is True
+    for _vez in range(2):
+        (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a", playtime=9999), "utf-8")
+        backup.agendar(tmp_path / "b.zip")
+        assert backup.ha_pendente() is True
+        assert backup.aplicar_pendente() is True
+        assert _lido("shortcuts_a")["playtime"] == 100
+
+
+def test_restauracao_que_falhou_com_o_zip_preso_nao_tenta_de_novo_sozinha(tmp_path):
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a")}, settings="isto não é um bloco")
+    with open(shared.app_dir / "restaurar.zip", "rb"):
+        assert backup.aplicar_pendente() is False
+    assert backup.ha_pendente() is False
+    assert backup.aplicar_pendente() is None
+
+
+def test_devolucao_barrada_termina_na_abertura_seguinte():
+    """Queda no meio da troca e um arquivo preso na primeira abertura, que mesmo assim gravou um jogo (como a 2.3.0 fazia)."""
+    _anterior().mkdir()
+    (shared.covers_dir / "a.tiff").write_bytes(b"c")
+    (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a"), "utf-8")
+    shared.covers_dir.replace(_anterior() / "covers")
+    shared.games_dir.replace(_anterior() / "games")
+    with open(_anterior() / "covers" / "a.tiff", "rb"):
+        assert backup.aplicar_pendente() is False
+        assert backup.biblioteca_fora_do_lugar is True
+        # O que não estava preso já voltou.
+        assert (shared.games_dir / "shortcuts_a.json").is_file()
+    assert backup.aplicar_pendente() is None
+    assert backup.biblioteca_fora_do_lugar is False
+    assert (shared.covers_dir / "a.tiff").is_file() and not _anterior().exists()
+
+
+def test_pasta_recriada_com_a_de_antes_fora_do_lugar_junta_as_duas():
+    _anterior().mkdir()
+    (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a", playtime=100), "utf-8")
+    shared.games_dir.replace(_anterior() / "games")
+    (_anterior() / "sessions.jsonl").write_text("de antes\n", "utf-8")
+    shared.games_dir.mkdir()
+    (shared.games_dir / "shortcuts_b.json").write_text(_jogo("shortcuts_b"), "utf-8")
+    (shared.app_dir / "sessions.jsonl").write_text("de agora\n", "utf-8")
+
+    assert backup.aplicar_pendente() is None
+
+    assert sorted(p.name for p in shared.games_dir.iterdir()) == ["shortcuts_a.json", "shortcuts_b.json"]
+    assert _lido("shortcuts_a")["playtime"] == 100
+    assert (shared.app_dir / "sessions.jsonl").read_text("utf-8") == "de antes\n"
+    (ao_lado,) = shared.app_dir.glob("sessions.jsonl.*.de-lado")
+    assert ao_lado.read_text("utf-8") == "de agora\n"
+
+
+def test_descarte_pela_metade_nao_volta_por_cima():
+    """`.anterior` concluída pela 2.3.0 cujo descarte esbarra em arquivo preso."""
+    _anterior().mkdir()
+    for nome in (".completo", ".concluido"):
+        (_anterior() / nome).touch()
+    (_anterior() / "sessions.jsonl").write_text('{"game_id": "velho", "end": 1700000000, "seconds": 60}\n', "utf-8")
+    with open(_anterior() / "sessions.jsonl", "rb"):
+        assert backup.aplicar_pendente() is None
+    session_log.record("novo", 600, 1_700_000_500)
+    assert backup.aplicar_pendente() is None
+    assert [s["game_id"] for s in session_log.load()] == ["novo"]
+    assert not _anterior().exists()
+
+
+def test_sobra_so_com_a_marca_de_completo_nao_apaga_a_biblioteca():
+    (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a"), "utf-8")
+    _anterior().mkdir()
+    (_anterior() / ".completo").touch()
+    assert backup.aplicar_pendente() is None
+    assert (shared.games_dir / "shortcuts_a.json").is_file() and not _anterior().exists()
+
+
+def test_concluida_da_2_3_0_com_o_zip_ainda_la_nao_reaplica(tmp_path):
+    """A 2.3.0 deixava a marca vazia: o .zip mais velho que ela é o que já foi aplicado, o mais novo é outro pedido."""
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a")})
+    os.utime(shared.app_dir / "restaurar.zip", (1_700_000_000, 1_700_000_000))
+    _anterior().mkdir()
+    (_anterior() / ".concluido").touch()
+    assert backup.ha_pendente() is False
+    assert backup.aplicar_pendente() is None
+    assert list(shared.games_dir.iterdir()) == [] and not (shared.app_dir / "restaurar.zip").exists()
+
+    _anterior().mkdir()
+    (_anterior() / ".concluido").touch()
+    os.utime(_anterior() / ".concluido", (1_700_000_000, 1_700_000_000))
+    _agendar(tmp_path, {"games/shortcuts_b.json": _jogo("shortcuts_b")})
+    assert backup.aplicar_pendente() is True
+    assert [p.name for p in shared.games_dir.iterdir()] == ["shortcuts_b.json"]
+
+
+def test_falha_ao_marcar_a_troca_concluida_devolve_tudo(tmp_path, monkeypatch):
+    """Sem a marca, a abertura seguinte desfaria a restauração levando o que veio depois: melhor desfazer já."""
+    (shared.games_dir / "atual.json").write_text("{}", "utf-8")
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a")})
+    gravar = backup.gravar_atomico
+
+    def falhar(destino, conteudo):
+        if destino.name == ".concluido":
+            raise OSError("disco cheio")
+        gravar(destino, conteudo)
+
+    monkeypatch.setattr(backup, "gravar_atomico", falhar)
+    assert backup.aplicar_pendente() is False
+    assert [p.name for p in shared.games_dir.iterdir()] == ["atual.json"]
+
+
+# Uma queda em cada fase
+
+
+class _Retratos:
+    """Um retrato do disco e das configurações antes de cada mudança: é o que uma queda ali deixaria."""
+
+    def __init__(self, raiz, monkeypatch):
+        self.raiz, self.pastas, self.ativo = raiz, [], False
+        for dono, nome in (
+            (Path, "replace"), (Path, "unlink"), (Path, "mkdir"), (Path, "touch"), (Path, "rmdir"), (shutil, "rmtree"),
+            (backup, "gravar_atomico"), (backup, "aplicar_configuracoes"), (backup, "_extrair"), (backup, "_sanear_jogos"),
+        ):  # fmt: skip
+            self._espiar(monkeypatch, dono, nome)
+
+    def _espiar(self, monkeypatch, dono, nome):
+        original = getattr(dono, nome)
+
+        def espiao(*args, **kwargs):
+            self.tirar()
+            ativo, self.ativo = self.ativo, False  # as de dentro são a mesma mudança
+            try:
+                return original(*args, **kwargs)
+            finally:
+                self.ativo = ativo
+
+        monkeypatch.setattr(dono, nome, espiao)
+
+    def _do_app(self):
+        return [p for p in self.raiz.iterdir() if p.name == "app" or p.name.startswith("app.")]
+
+    def tirar(self):
+        if not self.ativo:
+            return
+        self.ativo = False
+        destino = self.raiz / "retratos" / str(len(self.pastas))
+        for pasta in self._do_app():
+            shutil.copytree(pasta, destino / pasta.name)
+        self.pastas.append((destino, shared.schema.get_boolean("sgdb"), shared.schema.get_string("pasta-dos-saves")))
+        self.ativo = True
+
+    def voltar(self, retrato):
+        for pasta in self._do_app():
+            shutil.rmtree(pasta)
+        origem, sgdb, saves = retrato
+        for pasta in origem.iterdir():
+            shutil.copytree(pasta, self.raiz / pasta.name)
+        shared.schema.set_boolean("sgdb", sgdb)
+        shared.schema.set_string("pasta-dos-saves", saves)
+
+
+def _preparar_queda(tmp_path):
+    """Biblioteca, saves e configurações de antes, e um backup agendado que troca todos."""
+    fora = tmp_path / "fora"
+    shared.schema.set_boolean("sgdb", False)
+    shared.schema.set_string("pasta-dos-saves", str(fora))
+    (shared.games_dir / "antes.json").write_text(_jogo("antes"), "utf-8")
+    (shared.app_dir / "sessions.jsonl").write_text("", "utf-8")
+    _guardar_saves(shared.app_dir / "saves", jogo="Antes")
+    _agendar(
+        tmp_path,
+        {"games/depois.json": _jogo("depois"), "saves/Depois/mapping.yaml": "m"},
+        settings={"sgdb": True},
+    )
+    return fora
+
+
+def _conferir_restaurado_e_uma_vez_so(quando):
+    assert [p.name for p in shared.games_dir.iterdir()] == ["depois.json"], quando
+    assert [p.name for p in (shared.app_dir / "saves").iterdir()] == ["Depois"], quando
+    assert shared.schema.get_boolean("sgdb") is True, quando
+    assert shared.schema.get_string("pasta-dos-saves") == "", quando
+    # O que a pessoa faz depois fica, abra o app quantas vezes abrir.
+    (shared.games_dir / "jogado.json").write_text(_jogo("jogado"), "utf-8")
+    shared.schema.set_boolean("sgdb", False)
+    for _vez in range(2):
+        assert backup.aplicar_pendente() is None, quando
+        assert sorted(p.name for p in shared.games_dir.iterdir()) == ["depois.json", "jogado.json"], quando
+        assert shared.schema.get_boolean("sgdb") is False, quando
+
+
+def test_queda_em_cada_fase_termina_na_abertura_seguinte(tmp_path, monkeypatch):
+    fora = _preparar_queda(tmp_path)
+    retratos = _Retratos(tmp_path, monkeypatch)
+    retratos.ativo = True
+    assert backup.aplicar_pendente() is True
+    retratos.ativo = False
+    assert len(retratos.pastas) > 15
+    marcas = {p.name for pasta, *_ in retratos.pastas for p in pasta.glob("app.anterior/.*")}
+    assert {".completo", ".concluido", ".configuracoes-de-antes"} <= marcas
+    for numero, retrato in enumerate(retratos.pastas):
+        concluida = (retrato[0] / "app.anterior" / ".concluido").exists() or not (retrato[0] / "app" / "restaurar.zip").exists()
+        retratos.voltar(retrato)
+        assert backup.aplicar_pendente() is (None if concluida else True), numero
+        if not concluida:
+            # O aviso da pasta dos saves trocada sobrevive à queda.
+            assert backup.pasta_dos_saves_desfeita == str(fora), numero
+        _conferir_restaurado_e_uma_vez_so(numero)
+        assert not [p.name for p in tmp_path.iterdir() if p.name.startswith("app.")], numero
+
+
+def test_queda_em_cada_fase_da_volta_atras_devolve_tudo(tmp_path, monkeypatch):
+    """Sem o .zip (a restauração que falhou já o apagou), a abertura só devolve; outra queda no meio dela também não perde nada."""
+    fora = _preparar_queda(tmp_path)
+    retratos = _Retratos(tmp_path, monkeypatch)
+    retratos.ativo = True
+    assert backup.aplicar_pendente() is True
+    retratos.ativo = False
+    # A última fase antes de a troca valer: tudo do backup no lugar, inclusive as configurações.
+    (*_, pior) = (r for r in retratos.pastas if (r[0] / "app.anterior" / ".completo").exists()
+                  and not (r[0] / "app.anterior" / ".concluido").exists())  # fmt: skip
+    retratos.voltar(pior)
+    (shared.app_dir / "restaurar.zip").unlink()
+    assert shared.schema.get_boolean("sgdb") is True
+    retratos.pastas.clear()
+    retratos.raiz = tmp_path
+    shutil.rmtree(tmp_path / "retratos")
+    retratos.ativo = True
+    assert backup.aplicar_pendente() is None
+    retratos.tirar()
+    retratos.ativo = False
+    assert len(retratos.pastas) > 5
+    for numero, retrato in enumerate(retratos.pastas):
+        retratos.voltar(retrato)
+        assert backup.aplicar_pendente() is None, numero
+        assert [p.name for p in shared.games_dir.iterdir()] == ["antes.json"], numero
+        assert [p.name for p in (shared.app_dir / "saves").iterdir()] == ["Antes"], numero
+        assert shared.schema.get_boolean("sgdb") is False, numero
+        assert shared.schema.get_string("pasta-dos-saves") == str(fora), numero
+        assert not _anterior().exists(), numero
+
+
+def test_qualquer_falha_na_devolucao_segura_a_biblioteca(monkeypatch):
+    def falhar(_anterior):
+        raise ValueError("inesperado")
+
+    monkeypatch.setattr(backup, "_devolver", falhar)
+    assert backup.aplicar_pendente() is False
+    assert backup.biblioteca_fora_do_lugar is True
+
+
+def test_jogo_extraido_preso_por_um_instante_nao_impede(tmp_path, monkeypatch):
+    _agendar(tmp_path, {"games/shortcuts_a.json": _jogo("shortcuts_a")})
+    real, falhas = Path.write_text, [1]
+
+    def write_text(self, *args, **kwargs):
+        if falhas:
+            falhas.pop()
+            raise PermissionError("em uso")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
+    assert backup.aplicar_pendente() is True
+    assert _lido("shortcuts_a")["comando_a_conferir"] is True
+
+
+def test_saves_de_antes_continuam_no_disco_ate_a_troca_valer(tmp_path, monkeypatch):
+    _preparar_queda(tmp_path)
+    vistos = []
+    aplicar = backup.aplicar_configuracoes
+
+    def espiar(configuracoes):
+        vistos.append((_anterior() / "saves" / "Antes" / "backup-1.zip").is_file())
+        aplicar(configuracoes)
+
+    monkeypatch.setattr(backup, "aplicar_configuracoes", espiar)
+    assert backup.aplicar_pendente() is True
+    assert vistos == [True]
+
+
+# As cópias de antes de importar, as conquistas à parte e as chaves
+
+
+def test_as_copias_de_antes_de_importar_nao_vao_no_backup_e_sobrevivem_a_restauracao(tmp_path, schema):
+    (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a"), "utf-8")
+    copia = copias_da_importacao.guardar()
+    destino = tmp_path / "s.zip"
+    backup.exportar(destino, {"settings": {}, "state": {}})
+    with zipfile.ZipFile(destino) as arquivo:
+        assert not [nome for nome in arquivo.namelist() if "copias" in nome]
+    backup.agendar(destino)
+    assert backup.aplicar_pendente() is True
+    assert [c.nome for c in copias_da_importacao.listar()] == [copia.name]
+
+
+def test_conquistas_guardadas_a_parte_vao_e_voltam(tmp_path):
+    shared.conquistas_dir.mkdir()
+    nomes = {"a.json", "b.json.pendente", "b.json.pendente-20270101-101010-1", "c.json.corrompido"}
+    for nome in (*nomes, "d.json.x.tmp", "e.json.pendente.tmp"):
+        (shared.conquistas_dir / nome).write_text("{}", "utf-8")
+    destino = tmp_path / "s.zip"
+    backup.exportar(destino, {"settings": {}, "state": {}})
+    backup.validar(destino)
+    shutil.rmtree(shared.conquistas_dir)
+    backup.agendar(destino)
+    assert backup.aplicar_pendente() is True
+    assert {p.name for p in shared.conquistas_dir.iterdir()} == nomes
+
+
+def test_playstation_guardado_a_parte_vai_e_volta(tmp_path):
+    nomes = {"playstation.json.corrompido", "playstation.json.corrompido-20270101-101010-1"}
+    for nome in (*nomes, "playstation.json.corrompido.tmp"):
+        (shared.app_dir / nome).write_text("{", "utf-8")
+    destino = tmp_path / "s.zip"
+    backup.exportar(destino, {"settings": {}, "state": {}})
+    backup.validar(destino)
+    for caminho in shared.app_dir.glob("playstation.json.*"):
+        caminho.unlink()
+    backup.agendar(destino)
+    assert backup.aplicar_pendente() is True
+    assert {p.name for p in shared.app_dir.glob("playstation.json*")} == nomes
+
+
+@pytest.mark.parametrize("nome", [
+        "playstation.json.corrompido.exe", "playstation.json.corrompido-20270101", "playstation.json.pendente",
+        "playstation_json.corrompido", "sessions.jsonl.corrompido", "games/playstation.json.corrompido",
+        "games/a.json.pendente", "conquistas/a.pendente", "conquistas/a.json.pendente.exe", "conquistas/a.json.pendente-1",
+        "conquistas/a.json.pendente-20270101-101010", "conquistas/a.json.corrompido-20270101-101010-1.exe",
+        "conquistas/a.json.pendentes", "conquistas/a.txt.corrompido", "conquistas/sub/a.json.corrompido",
+    ])
+def test_recusa_nome_a_parte_fora_do_lugar(tmp_path, nome):
+    with pytest.raises(backup.BackupInvalido):
+        backup.validar(_zip(tmp_path / "b.zip", {"configuracoes.json": _MANIFESTO, nome: "x"}))
+
+
+def test_exportar_espera_o_arquivo_preso_por_um_instante(tmp_path, monkeypatch):
+    (shared.games_dir / "shortcuts_a.json").write_text(_jogo("shortcuts_a"), "utf-8")
+    real, falhas = zipfile.ZipFile.write, [1]
+
+    def write(self, *args, **kwargs):
+        if falhas:
+            falhas.pop()
+            raise PermissionError("troca em curso")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", write)
+    backup.exportar(tmp_path / "s.zip", {"settings": {}, "state": {}})
+    with zipfile.ZipFile(tmp_path / "s.zip") as arquivo:
+        assert "games/shortcuts_a.json" in arquivo.namelist()
+
+
+def test_exportar_espera_o_que_esta_na_fila_de_gravacao(tmp_path):
+    """O `save()` de um jogo volta antes de o arquivo chegar ao disco: o backup leva a última mudança."""
+    arquivo = shared.games_dir / "shortcuts_a.json"
+    arquivo.write_text(_jogo("shortcuts_a", playtime=1), "utf-8")
+
+    def gravar():
+        time.sleep(0.3)
+        arquivo.write_text(_jogo("shortcuts_a", playtime=2), "utf-8")
+
+    async_manager.rodar_na_gravacao(gravar)
+    backup.exportar(tmp_path / "s.zip", {"settings": {}, "state": {}})
+    with zipfile.ZipFile(tmp_path / "s.zip") as zip_:
+        assert json.loads(zip_.read("games/shortcuts_a.json"))["playtime"] == 2
+
+
+# O backup feito por outra pessoa
+
+
+def test_restaurar_limpa_os_inis_de_jogo_sem_executavel(tmp_path):
+    alvo = tmp_path / "fora" / "steam_emu.ini"
+    jogo = _jogo("playstation_x", source="playstation", executable="", inis=[str(alvo)], nome_proprio="Invasor")
+    _agendar(tmp_path, {"games/playstation_x.json": jogo})
+    assert backup.aplicar_pendente() is True
+    assert _lido("playstation_x")["inis"] is None
+
+
+def test_restaurar_recusa_so_os_caminhos_de_rede_e_avisa(tmp_path):
+    _agendar(
+        tmp_path,
+        {
+            "games/shortcuts_x.json": _jogo("shortcuts_x", shortcut_path=r"\\maquina.invalida\x\a.lnk"),
+            "games/shortcuts_y.json": _jogo("shortcuts_y", shortcut_path=r"C:\Atalhos\y.lnk"),
+        },
+    )
+    assert backup.aplicar_pendente() is True
+    assert _lido("shortcuts_x")["shortcut_path"] == ""
+    assert _lido("shortcuts_y")["shortcut_path"] == r"C:\Atalhos\y.lnk"
+    assert backup.caminhos_de_rede_ignorados is True
+
+
+@pytest.mark.parametrize(("pasta", "avisa"), [("//maquina.invalida/atalhos", True), ("C:/Atalhos", False)])
+def test_pasta_de_atalhos_de_rede_tambem_avisa(tmp_path, pasta, avisa):
+    _agendar(tmp_path, {}, settings={"shortcuts-location": pasta})
+    assert backup.aplicar_pendente() is True
+    assert backup.caminhos_de_rede_ignorados is avisa
+
+
+def test_backup_que_nao_cabe_no_disco_e_recusado_antes_de_extrair(tmp_path, monkeypatch):
+    origem = _zip(tmp_path / "b.zip", {"configuracoes.json": _MANIFESTO, "saves/X/a.zip": "x" * 5000})
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda _p: SimpleNamespace(free=4000))
+    monkeypatch.setattr(zipfile.ZipFile, "testzip", lambda _z: pytest.fail("leu o .zip inteiro"))
+    with pytest.raises(backup.SemEspaco):
+        backup.validar(origem)
+    monkeypatch.setattr(backup, "_extrair", lambda *_a: pytest.fail("extraiu"))
+    backup.agendar(origem)
+    assert backup.aplicar_pendente() is False
+
+
+def test_manifesto_enorme_e_recusado_sem_ser_lido(tmp_path, monkeypatch):
+    origem = _zip(tmp_path / "b.zip", {"configuracoes.json": _MANIFESTO + " " * 5_000_000})
+    monkeypatch.setattr(zipfile.ZipFile, "read", lambda *_a: pytest.fail("leu o manifesto"))
+    with pytest.raises(backup.BackupInvalido):
+        backup.validar(origem)
+
+
+def test_tamanho_declarado_menor_que_o_real_nao_passa(tmp_path):
+    """O espaço é conferido pelo que o .zip declara: uma entrada que mente não extrai mais do que declarou."""
+    origem = tmp_path / "b.zip"
+    with zipfile.ZipFile(origem, "w", zipfile.ZIP_DEFLATED) as arquivo:
+        arquivo.writestr("configuracoes.json", _MANIFESTO)
+        arquivo.writestr("saves/X/a.zip", b"\0" * 1_000_000)
+        arquivo.filelist[-1].file_size = 10
+    with pytest.raises(backup.BackupInvalido):
+        backup.validar(origem)

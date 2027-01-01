@@ -14,7 +14,8 @@ Amostras reais do Ludusavi 0.31.0 em `tests/dados/ludusavi/`. Campos confirmados
   (`backup-20261009T154638Z`, ou `.` quando a retenção guarda uma única cópia) e,
   junto de `backupPath`, dá o zip da versão; `when` é UTC, ISO 8601, com 9 casas
   decimais e `Z`.
-* `backups edit "<nome>" --backup <name> --comment <texto>`: NÃO aceita `--api`
+* O nome vai por último, depois de `--`: um que começa com `-` seria lido como opção.
+* `backups edit --backup <name> --comment <texto> -- "<nome>"`: NÃO aceita `--api`
   (erro "unexpected argument '--api'"); no sucesso sai com 0 e stdout vazio.
 * `backup ... --full-limit N`: aceito.
 * `restore "<nome>" [--backup <name>] --force --api`: o mesmo formato do `backup`.
@@ -145,7 +146,7 @@ def test_backup_com_jogo_falho_falha(tmp_path):
 def test_backup_com_sucesso(tmp_path):
     executor = ExecutorFalso(amostra("backup_ok"))
     ludusavi.fazer_backup("Teste Cartridges", tmp_path, executor)
-    assert executor.chamadas[0][0][-4:] == ["backup", "Teste Cartridges", "--force", "--api"]
+    assert executor.chamadas[0][0][-5:] == ["backup", "--force", "--api", "--", "Teste Cartridges"]
 
 
 def test_nome_por_appid_achado(tmp_path):
@@ -278,7 +279,7 @@ def test_marcar_sem_api(tmp_path):
     assert ludusavi.marcar("J", "v1", "x", tmp_path, executor) is None
     args = executor.chamadas[0][0]
     assert args[args.index("--try-manifest-update") + 1 :] == [
-        "backups", "edit", "J", "--backup", "v1", "--comment", "x",
+        "backups", "edit", "--backup", "v1", "--comment", "x", "--", "J",
     ]  # fmt: skip
     assert "--api" not in args
 
@@ -291,7 +292,7 @@ def test_marcar_que_falha_levanta(tmp_path):
 def test_fazer_backup_com_limite(tmp_path):
     com = ExecutorFalso(amostra("backup_ok"))
     ludusavi.fazer_backup("J", tmp_path, com, limite=6)
-    assert com.chamadas[0][0][-6:] == ["backup", "J", "--force", "--full-limit", "6", "--api"]
+    assert com.chamadas[0][0][-7:] == ["backup", "--force", "--full-limit", "6", "--api", "--", "J"]
 
     sem = ExecutorFalso(amostra("backup_ok"))
     ludusavi.fazer_backup("J", tmp_path, sem)
@@ -330,24 +331,44 @@ def test_previa_redirecionada(tmp_path):
     esperada = Previa(("C:/Users/Atual/AppData/Jogo/s.sav",), ())
     assert ludusavi.previa("J", tmp_path, "v1", executor) == esperada
     args = executor.chamadas[0][0]
-    assert args[args.index("restore") :] == ["restore", "J", "--force", "--preview", "--backup", "v1", "--api"]
+    assert args[args.index("restore") :] == ["restore", "--force", "--preview", "--backup", "v1", "--api", "--", "J"]
 
 
 def test_previa_sem_versao_nao_pede_backup(tmp_path):
     executor = ExecutorFalso(amostra("previa_redirecionada"))
     ludusavi.previa("J", tmp_path, executor=executor)
     args = executor.chamadas[0][0]
-    assert args[args.index("restore") :] == ["restore", "J", "--force", "--preview", "--api"]
+    assert args[args.index("restore") :] == ["restore", "--force", "--preview", "--api", "--", "J"]
 
 
 def test_previa_com_registro(tmp_path):
     executor = ExecutorFalso(amostra("previa_com_registro"))
-    esperada = Previa((), ("HKEY_CURRENT_USER/Console/%%Startup",))
+    chave = "HKEY_CURRENT_USER/Console/%%Startup"
+    esperada = Previa((), (chave,), (chave,))  # já existe: a restauração grava por cima
     assert ludusavi.previa("J", tmp_path, executor=executor) == esperada
 
 
-def test_previa_de_jogo_ausente_e_vazia(tmp_path):
-    assert ludusavi.previa("J", tmp_path, executor=ExecutorFalso('{"games": {}}')) == Previa((), ())
+def test_previa_de_jogo_ausente_falha(tmp_path):
+    """Sem o jogo pedido na resposta, nada foi conferido."""
+    with pytest.raises(LudusaviFalhou):
+        ludusavi.previa("J", tmp_path, executor=ExecutorFalso('{"games": {}}'))
+
+
+def test_backup_devolve_tambem_as_chaves_de_registro(tmp_path):
+    chave = "HKEY_CURRENT_USER/Software/Jogo"
+    saida = {"games": {"J": {"files": {}, "registry": {chave: {"change": "Same"}, chave + "2": {"change": "Removed"}}}}}
+    assert ludusavi.fazer_backup("J", tmp_path, ExecutorFalso(json.dumps(saida))) == (chave,)
+
+
+@pytest.mark.parametrize("nome", ["-KLAUS-", "--path=C:/fora"])
+def test_nome_com_hifen_nunca_vira_opcao(tmp_path, nome):
+    executor = ExecutorFalso('{"games": {"' + nome + '": {"files": {"C:/a": {}}}}}')
+    ludusavi.fazer_backup(nome, tmp_path, executor)
+    ludusavi.marcar(nome, "v1", "x", tmp_path, executor)
+    ludusavi.restaurar(nome, tmp_path, "v1", executor)
+    ludusavi.previa(nome, tmp_path, "v1", executor)
+    assert len(executor.chamadas) == 4
+    assert all(args[-2:] == ["--", nome] for args, _kwargs in executor.chamadas)
 
 
 def test_previa_com_jogo_falho_falha(tmp_path):

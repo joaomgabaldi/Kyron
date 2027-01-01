@@ -110,3 +110,24 @@ def test_so_entrega_quando_a_porcentagem_inteira_muda():
         avancar(i / 100_000)
     assert len(entregas) <= 101
     assert entregas[-1] == 1.0
+
+
+def test_presa_troca_o_andamento_pelo_aviso_e_tenta_de_novo(janela):
+    restaurando, raiz, achar = janela
+    pedidos = []
+    restaurando.tentar.connect(lambda: pedidos.append(1))
+    assert not achar("botoesDaRestauracao").isVisible()
+    restaurando.prender()
+    _esperar(30)
+    assert achar("tituloDaRestauracao").property("text") == "A biblioteca não pôde ser aberta"
+    assert achar("textoDaRestauracao").property("text") == (
+        "Uma restauração anterior foi interrompida, e um arquivo da biblioteca está em uso por outro programa. "
+        "Feche os outros programas e tente novamente. Nenhum dado foi perdido."
+    )
+    assert achar("botoesDaRestauracao").isVisible() and not achar("andamentoDaRestauracao").isVisible()
+    achar("botaoTentarDeNovo").click()
+    assert pedidos == [1] and not restaurando.presa and not restaurando.podeFechar
+    restaurando.prender()
+    achar("botaoFecharRestauracao").click()
+    _esperar(30)
+    assert not raiz.isVisible()

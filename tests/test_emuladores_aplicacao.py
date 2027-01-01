@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from kyron.emuladores import aplicacao
+from kyron.emuladores import aplicacao, busca
 from kyron.jogo import Jogo
 
 
@@ -176,3 +176,42 @@ def test_valores_do_ini_pega_o_primeiro_de_cada_chave(tmp_path):
     inis = [str(modelo), str(gse), str(codex), str(rune)]
     assert aplicacao.valores_do_ini(inis) == ("brazilian", "joaomgabaldi")
     assert aplicacao.valores_do_ini(None) == ("", "")
+
+
+@pytest.fixture
+def jogo_com_ini(tmp_path):
+    exe = tmp_path / "Jogo" / "x.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"MZ")
+    return _jogo(executable=str(exe)), _ini(exe.parent)
+
+
+def _scandir_preso(monkeypatch, *nomes):
+    real = os.scandir
+
+    def scandir(pasta):
+        if not nomes or Path(pasta).name in nomes:
+            raise PermissionError("preso")
+        return real(pasta)
+
+    monkeypatch.setattr(busca.os, "scandir", scandir)
+
+
+def test_pasta_ilegivel_por_um_instante_nao_vira_sem_inis(jogo_com_ini, monkeypatch):
+    jogo, ini_ = jogo_com_ini
+    with monkeypatch.context() as preso:
+        _scandir_preso(preso)
+        assert aplicacao.atualizar_inis(jogo, []) is None
+    assert jogo.inis is None  # a busca seguinte ainda procura
+    aplicacao.atualizar_inis(jogo, [])
+    assert jogo.inis == [str(ini_)]
+
+
+def test_busca_incompleta_soma_o_que_achou_ao_que_ja_se_sabia(jogo_com_ini, monkeypatch):
+    jogo, ini_ = jogo_com_ini
+    (ini_.parent / "sub").mkdir()
+    jogo.inis = ["E:/outro/codex.ini"]
+    with monkeypatch.context() as preso:
+        _scandir_preso(preso, "sub")
+        aplicacao.atualizar_inis(jogo, [])
+    assert jogo.inis == [str(ini_), str(Path("E:/outro/codex.ini"))]

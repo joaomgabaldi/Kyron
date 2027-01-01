@@ -343,3 +343,15 @@ def test_real_save_fora_da_copia_nao_e_sobrescrito(jogo, flush_idle, avisos, tmp
 
     assert vivo.read_bytes() == b"atual"
     assert avisos.textos == ["Não foi possível restaurar o save de Jogo Real."]
+
+
+def test_nome_que_comeca_com_hifen(jogo, flush_idle, avisos):
+    jogo.ludusavi_nome = "-KLAUS-"
+    save = saves_de(jogo) / "save.sav"
+    save.write_bytes(b"v1")
+    backup(jogo, flush_idle)
+    (versao,) = backup_de_saves.versoes_do_jogo(jogo)
+    save.write_bytes(b"v2 maior")
+    assert backup_de_saves._restaurar_um(jogo, "-KLAUS-", versao, [jogo]) is None
+    assert save.read_bytes() == b"v1"
+    assert avisos.textos == []

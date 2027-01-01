@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""O backup da biblioteca e a Zona de perigo das Preferências, sem tela: exportar, importar, a pasta dos saves,
+"""O backup da biblioteca e a Zona de perigo das Preferências, sem tela: exportar, importar, as cópias de antes de importar, a pasta dos saves,
 "Restaurar saves de todos os jogos" e o Redefinir.
 
 O trabalho pesado roda em threads e volta por `na_thread_principal` com referência fraca: um resultado que chega depois de
@@ -13,17 +13,18 @@ import logging
 import threading
 import time
 import weakref
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import shiboken6
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 
-from kyron import shared
+from kyron import idioma, shared
 from kyron.modelos import tarefas
 from kyron.saves import backup_de_saves, pasta
-from kyron.utils import backup, redefinir
+from kyron.utils import backup, copias_da_importacao, redefinir
 from kyron.utils.thread_principal import na_thread_principal
 
 _log = logging.getLogger(__name__)
@@ -46,6 +47,14 @@ class _Exportacao:
 
     def avancar(self) -> None:
         self.ultimo = _agora()  # atribuição simples: sem trava entre a thread e o timer
+
+
+class _Preparo(NamedTuple):
+    """Uma restauração a agendar antes de reiniciar: a do backup ou a de uma cópia de antes de importar."""
+
+    agendar: Callable[[], None]  # fora da principal
+    cancelar: Callable[[], None]
+    falhas: Callable[[Exception], tuple[str, str]]  # o título e o corpo do diálogo
 
 
 def _caminho(url: QUrl) -> Path | None:
@@ -84,6 +93,8 @@ class BackupDasPreferencias(QObject):
         self._pasta = ""
         self._padrao = True
         self._trocando = False
+        self._copias: list[dict[str, str]] = []
+        self._copias_abertas = False
         # Uma exportação e um preparo de cada vez: o segundo pedido cai em `_aguarde()`.
         self._exportando = False
         self._preparando = False
@@ -112,6 +123,28 @@ class BackupDasPreferencias(QObject):
     @Property(str, notify=alterado)
     def nomeDoArquivo(self) -> str:  # noqa: N802
         return f"cartridges-backup-{date.today().isoformat()}.zip"
+
+    @Property(bool, notify=alterado)
+    def copiasAbertas(self) -> bool:  # noqa: N802
+        return self._copias_abertas
+
+    @Property("QVariantList", notify=alterado)  # type: ignore[arg-type]
+    def copias(self) -> list[dict[str, str]]:
+        return self._copias
+
+    @Slot()
+    def alternarCopias(self) -> None:  # noqa: N802
+        """Abre ou fecha a lista das cópias de antes de importar, lida a cada abertura."""
+        self._copias_abertas = not self._copias_abertas
+        self._copias = [
+            {
+                "nome": copia.nome,
+                "quando": _("{} às {}").format(idioma.data_curta(copia.quando), idioma.hora(copia.quando)),
+                "jogos": ngettext("{} jogo", "{} jogos", copia.jogos).format(copia.jogos),
+            }
+            for copia in (copias_da_importacao.listar() if self._copias_abertas else [])
+        ]
+        self.alterado.emit()
 
     @Slot()
     def reler(self) -> None:
@@ -198,13 +231,38 @@ class BackupDasPreferencias(QObject):
         eu = weakref.ref(self)
         _perguntar(
             _("Restaurar este backup?"),
-            _("Tem certeza que deseja restaurar este backup? Esta ação é irreversível."),
+            _(
+                "Tem certeza que deseja restaurar este backup? A biblioteca, as configurações e as cópias dos saves "
+                "incluídas nele substituirão as atuais. Esta ação é irreversível."
+            ),
             _("Restaurar"),
             lambda: (m := eu()) and m._preparar(origem),  # noqa: SLF001
         )
 
+    @Slot(str)
+    def restaurarCopia(self, nome: str) -> None:  # noqa: N802
+        # O app reinicia para restaurar, como no backup.
+        if backup_de_saves.em_andamento() or self._preparando:
+            self._aguarde()
+            return
+        eu = weakref.ref(self)
+        preparo = _Preparo(lambda: copias_da_importacao.restaurar(nome), copias_da_importacao.cancelar, _falha_da_copia)
+        _perguntar(
+            _("Restaurar esta cópia?"),
+            _("Tem certeza que deseja restaurar esta cópia? Os dados atuais dos jogos serão substituídos."),
+            _("Restaurar"),
+            lambda: (m := eu()) and m._agendar_e_reiniciar(preparo),  # noqa: SLF001
+        )
+
     def _preparar(self, origem: Path) -> None:
-        """Valida e copia o .zip fora da thread principal (centenas de capas levam segundos)."""
+        def agendar() -> None:
+            backup.validar(origem)
+            backup.agendar(origem)
+
+        self._agendar_e_reiniciar(_Preparo(agendar, backup.cancelar_agendado, _falha_do_backup))
+
+    def _agendar_e_reiniciar(self, preparo: _Preparo) -> None:
+        """Confere e agenda fora da thread principal (centenas de capas levam segundos)."""
         if self._preparando:  # a pergunta pode ter ficado aberta enquanto outro preparo corria
             self._aguarde()
             return
@@ -213,17 +271,13 @@ class BackupDasPreferencias(QObject):
         eu = weakref.ref(self)
 
         def trabalho() -> None:
+            falha = None
             try:
-                backup.validar(origem)
-                backup.agendar(origem)
-            except backup.BackupInvalido:
-                resultado = "invalido"
-            except Exception:  # noqa: BLE001
-                _log.exception("Não foi possível agendar a restauração do backup")
-                resultado = "falhou"
-            else:
-                resultado = ""
-            na_thread_principal(_preparo_acabou, eu, avisos, aviso, resultado)
+                preparo.agendar()
+            except Exception as erro:  # noqa: BLE001
+                _log.exception("Não foi possível agendar a restauração")
+                falha = erro
+            na_thread_principal(_preparo_acabou, eu, avisos, aviso, preparo, falha)
 
         self._preparando = True
         try:
@@ -247,9 +301,14 @@ class BackupDasPreferencias(QObject):
         """A troca espera a trava dos saves e copia arquivos: fora da tela."""
         if self._trocando:
             return
+        if self._preparando:  # o app vai reiniciar e cortaria a cópia
+            self._aguarde()
+            return
+        eu = weakref.ref(self)
+        # Conta em `em_andamento()`: fechar o app, importar e redefinir esperam o fim da cópia.
+        tarefa = backup_de_saves.comecar_tarefa(_("Movendo as cópias dos saves"), 1)
         self._trocando = True
         self.alterado.emit()
-        eu = weakref.ref(self)
 
         def trabalho() -> None:
             try:
@@ -261,9 +320,15 @@ class BackupDasPreferencias(QObject):
                 aviso = _("Não foi possível trocar a pasta dos saves.")
             else:
                 aviso = None
-            na_thread_principal(_troca_acabou, eu, aviso)
+            na_thread_principal(_troca_acabou, eu, tarefa, aviso)
 
-        threading.Thread(target=trabalho, daemon=True).start()
+        try:
+            threading.Thread(target=trabalho, daemon=True).start()
+        except BaseException:
+            self._trocando = False
+            backup_de_saves.terminar_tarefa(tarefa)
+            self.alterado.emit()
+            raise
 
     @Slot()
     def restaurarTodos(self) -> None:  # noqa: N802
@@ -394,21 +459,33 @@ def _exportacao_acabou(
         modelo._avisar(_("Backup exportado"))  # noqa: SLF001
 
 
-def _preparo_acabou(eu: Any, avisos: Any, aviso: Any, resultado: str) -> None:
+def _falha_do_backup(erro: Exception) -> tuple[str, str]:
+    if isinstance(erro, backup.BackupInvalido):
+        return _("Backup inválido"), _("O arquivo não é um backup válido do Kyron.")
+    if isinstance(erro, backup.SemEspaco):
+        return _("Não foi possível restaurar"), _("Não há espaço livre em disco suficiente para restaurar este backup.")
+    return _("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente.")
+
+
+def _falha_da_copia(erro: Exception) -> tuple[str, str]:
+    if isinstance(erro, ValueError):
+        return _("Cópia danificada"), _("Esta cópia está danificada e não pode ser restaurada.")
+    return _("Não foi possível restaurar"), _("Não foi possível restaurar a cópia. Tente novamente.")
+
+
+def _preparo_acabou(eu: Any, avisos: Any, aviso: Any, preparo: _Preparo, falha: Exception | None) -> None:
     _dispensar(avisos, aviso)
     modelo = _vivo(eu)
     if modelo is None:
         return
     modelo._preparando = False  # noqa: SLF001
-    if resultado == "invalido":
-        _dialogo(_("Backup inválido"), _("O arquivo não é um backup válido do Kyron."))
-    elif resultado == "falhou":
-        _dialogo(_("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente."))
-    # Confere de novo: a preparação leva segundos e a pessoa pode ter começado um backup ou restauração de saves; o backup
-    # já copiado é desfeito para não ser aplicado por surpresa numa abertura futura.
+    if falha is not None:
+        _dialogo(*preparo.falhas(falha))
+    # Confere de novo: a preparação leva segundos e a pessoa pode ter começado um backup ou restauração de saves; o que já foi
+    # agendado é desfeito para não ser aplicado por surpresa numa abertura futura.
     elif backup_de_saves.em_andamento():
         try:
-            backup.cancelar_agendado()
+            preparo.cancelar()
         except OSError:
             _log.exception("Não foi possível desfazer o agendamento da restauração")
         modelo._aguarde()  # noqa: SLF001
@@ -416,7 +493,8 @@ def _preparo_acabou(eu: Any, avisos: Any, aviso: Any, resultado: str) -> None:
         _reiniciar()
 
 
-def _troca_acabou(eu: Any, aviso: str | None) -> None:
+def _troca_acabou(eu: Any, tarefa: Any, aviso: str | None) -> None:
+    backup_de_saves.terminar_tarefa(tarefa)  # antes de qualquer guarda, ou o app não fecha mais
     modelo = _vivo(eu)
     if modelo is None:
         return

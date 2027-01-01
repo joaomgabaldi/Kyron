@@ -2,59 +2,21 @@ import QtQuick
 import QtQuick.Window
 
 // A janela "Restaurando o backup" da abertura, num motor próprio antes da biblioteca; `restaurando` vem do contexto.
-Window {
+JanelaPropria {
     id: raiz
     objectName: "janelaRestaurando"
 
-    readonly property bool semAgente: typeof comAgente === "undefined"
-    readonly property QtObject agente: carga.item
-    readonly property real alturaPedida: barra.altura + conteudo.implicitHeight
+    semAgente: typeof comAgente === "undefined"
+    larguraPedida: 420
+    alturaPedida: barra.altura + conteudo.implicitHeight
+    comContorno: !semAgente
+    barra { objectName: "barraDeTituloDaRestauracao"; visible: !semAgente; comMaximizar: false; comFechar: false }
 
     title: qsTr("Kyron")
-    width: 420
-    minimumWidth: width
-    maximumWidth: width
-    // Ligadas ao conteúdo, e não ao `height`: o limite lido de volta travaria a janela na altura de antes.
-    minimumHeight: alturaPedida
-    maximumHeight: alturaPedida
-    height: alturaPedida
-    color: Tema.fundo
     flags: semAgente ? Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowMinimizeButtonHint : Qt.Window
     visible: true
 
     onClosing: (fechar) => fechar.accepted = restaurando.podeFechar
-
-    Loader {
-        id: carga
-        active: !raiz.semAgente
-        source: "AgenteDaJanela.qml"
-    }
-    // O tamanho e os limites só depois do `setup`: antes, o QWindowKit os sobrescreve.
-    Component.onCompleted: {
-        if (agente) {
-            agente.setup(raiz)
-            agente.setWindowAttribute("dark-mode", true)
-            barra.ligarAgente()
-        }
-        width = 420
-        minimumWidth = 420
-        maximumWidth = 420
-        height = Qt.binding(() => alturaPedida)
-        minimumHeight = Qt.binding(() => alturaPedida)
-        maximumHeight = Qt.binding(() => alturaPedida)
-    }
-
-    BarraDeTitulo {
-        id: barra
-        objectName: "barraDeTituloDaRestauracao"
-        anchors { top: parent.top; left: parent.left; right: parent.right }
-        visible: !raiz.semAgente
-        janela: raiz
-        agente: raiz.agente
-        titulo: qsTr("Kyron")
-        comMaximizar: false
-        comFechar: false
-    }
 
     Column {
         id: conteudo
@@ -68,7 +30,7 @@ Window {
         Text {
             objectName: "tituloDaRestauracao"
             width: parent.width
-            text: qsTr("Restaurando o backup")
+            text: restaurando.presa ? qsTr("A biblioteca não pôde ser aberta") : qsTr("Restaurando o backup")
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -78,15 +40,36 @@ Window {
         Text {
             objectName: "textoDaRestauracao"
             width: parent.width
-            text: qsTr("O aplicativo será aberto quando a restauração terminar.")
+            text: restaurando.presa
+                ? qsTr("Uma restauração anterior foi interrompida, e um arquivo da biblioteca está em uso por outro programa. Feche os outros programas e tente novamente. Nenhum dado foi perdido.")
+                : qsTr("O aplicativo será aberto quando a restauração terminar.")
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: Tema.textoSecundario
             font { family: Tema.fonte; pixelSize: Tema.corpo }
         }
+        Row {
+            objectName: "botoesDaRestauracao"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: restaurando.presa
+            spacing: 12
+            Botao {
+                objectName: "botaoFecharRestauracao"
+                text: qsTr("Fechar")
+                onClicked: raiz.close()
+            }
+            Botao {
+                objectName: "botaoTentarDeNovo"
+                text: qsTr("Tentar novamente")
+                focus: true
+                onClicked: restaurando.tentarDeNovo()
+            }
+        }
         Column {
+            objectName: "andamentoDaRestauracao"
             width: parent.width
+            visible: !restaurando.presa
             spacing: 6
 
             Text {
@@ -105,15 +88,5 @@ Window {
                 Accessible.name: qsTr("Restaurando o backup")
             }
         }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        z: 1000
-        enabled: false
-        visible: !raiz.semAgente
-        radius: 8
-        color: "transparent"
-        border { width: 1; color: Tema.contorno }
     }
 }

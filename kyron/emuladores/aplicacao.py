@@ -95,12 +95,18 @@ def executaveis_dos_outros(jogo) -> list[str]:
 def atualizar_inis(jogo, executaveis_dos_outros: Iterable[str]) -> Optional[str]:
     """Procura de novo os .ini do jogo, grava `jogo.inis` e devolve o AppID que eles dizem (ou None).
 
-    Sem a pasta do jogo (HD externo desligado, exe ausente) nada muda: os .ini de antes continuam valendo.
+    Sem a pasta do jogo (HD externo desligado, exe ausente) nada muda: os .ini de antes continuam valendo. Uma busca que não foi até o fim
+    só acrescenta: sem achar nada, o jogo não fica marcado como "sem .ini".
     """
     if not game_folder(jogo.executable or ""):
         return None
     raiz = busca.raiz_do_jogo(jogo.executable, executaveis_dos_outros)
-    achados = busca.procurar(raiz) if raiz else []
+    try:
+        achados = busca.procurar(raiz) if raiz else []
+    except busca.BuscaIncompleta as parcial:
+        if not parcial.achados:
+            return None
+        achados = sorted({*parcial.achados, *map(Path, jogo.inis or [])})
     # Uma vez por jogo: numa busca seguinte (executável trocado, .ini que sumiu e voltou), um aviso desligado pelo usuário continua desligado.
     if achados and not jogo.aviso_dos_inis_ligado:
         jogo.track_updates = jogo.aviso_dos_inis_ligado = True

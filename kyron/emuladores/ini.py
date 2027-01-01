@@ -19,7 +19,8 @@
 
 """Ler e gravar o idioma e o nome do jogador nos .ini dos emuladores de Steam.
 
-Trabalha em bytes: só a linha da chave muda, o resto do arquivo (Latin-1, GBK, BOM, CRLF ou LF) sai idêntico.
+Trabalha em bytes: só o valor da chave muda, o resto do arquivo (Latin-1, GBK, BOM, CRLF ou LF, o comentário da linha) sai idêntico.
+Arquivo em UTF-16 não é lido nem tocado.
 O arquivo é entrada não confiável: lê no máximo 1 MiB e tolera qualquer byte.
 """
 
@@ -32,7 +33,9 @@ from kyron.utils.gravar_atomico import gravar_atomico
 
 LIMITE = 1 << 20
 _BOM = b"\xef\xbb\xbf"
+_UTF16 = (b"\xff\xfe", b"\xfe\xff")
 _COMENTARIOS = (b"#", b";", b"//")
+_COMENTARIO_NA_LINHA = re.compile(rb"[ \t];")
 
 # nome do arquivo (casefold) -> (seção, chave do AppID, do nome, do idioma)
 FORMATOS: dict[str, tuple[str, Optional[str], Optional[str], Optional[str]]] = {
@@ -56,12 +59,17 @@ def _formato(caminho: Path, formato: Optional[str]):
 
 
 def _ler_bytes(caminho: Path) -> Optional[bytes]:
+    """`None` no que não se sabe editar: grande demais ou em UTF-16 (com ou sem a marca, traz zeros). Levanta `OSError`."""
+    with open(caminho, "rb") as f:
+        dados = f.read(LIMITE + 1)
+    return None if len(dados) > LIMITE or dados.startswith(_UTF16) or b"\0" in dados else dados
+
+
+def _ler_ou_none(caminho: Path) -> Optional[bytes]:
     try:
-        with open(caminho, "rb") as f:
-            dados = f.read(LIMITE + 1)
+        return _ler_bytes(caminho)
     except OSError:
         return None
-    return dados if len(dados) <= LIMITE else None
 
 
 def _texto(linha: bytes) -> str:
@@ -78,11 +86,19 @@ def _cabecalho(linha: bytes) -> Optional[str]:
 
 
 def _chave_valor(linha: bytes):
-    """(chave em casefold, posição do valor na linha) de uma linha ativa 'chave = valor', ou None."""
+    """(chave em casefold, início e fim do valor na linha) de uma linha ativa 'chave = valor', ou None. Fora do valor ficam os espaços em volta, ` ; comentário` e o `\r`."""
     if linha.lstrip().startswith(_COMENTARIOS) or b"=" not in linha:
         return None
-    esq, _, dir_ = linha.partition(b"=")
-    return _texto(esq).casefold(), len(esq) + 1 + (len(dir_) - len(dir_.lstrip()))
+    igual = linha.index(b"=")
+    # Em passos lineares: uma expressão só voltaria atrás a cada espaço, e uma linha feita para isso prenderia a abertura do jogo.
+    comentario = _COMENTARIO_NA_LINHA.search(linha, igual + 1)
+    valor = linha[igual + 1 : comentario.start() if comentario else None]
+    sem_recuo = valor.lstrip(b" \t")
+    if comentario and not sem_recuo:
+        sem_recuo = valor  # só o comentário: o valor novo entra logo depois do `=`, antes do espaço que os separa
+    inicio = igual + 1 + len(valor) - len(sem_recuo)
+    fim = inicio + len(sem_recuo.rstrip())
+    return _texto(linha[:igual]).casefold(), inicio, fim
 
 
 def _procurar(linhas: list[bytes], secao: str, chave: str):
@@ -104,25 +120,26 @@ def _procurar(linhas: list[bytes], secao: str, chave: str):
     return cabecalho, None
 
 
-def _valor(linha: bytes, inicio: int) -> str:
-    return _texto(linha[inicio:])
+def _valor(linha: bytes) -> str:
+    _chave, inicio, fim = _chave_valor(linha)
+    return _texto(linha[inicio:fim])
 
 
 def ler(caminho: Path, formato: Optional[str] = None) -> Valores:
     fmt = _formato(caminho, formato)
-    dados = _ler_bytes(caminho)
+    dados = _ler_ou_none(caminho)
     if fmt is None or dados is None:
         return Valores(None, None, None)
     secao, k_appid, k_nome, k_idioma = fmt
     if not secao:
-        return Valores(_texto(dados) or None, None, None)
+        return Valores(_texto(dados.removeprefix(_BOM)) or None, None, None)
     linhas = dados.split(b"\n")
 
     def pegar(chave):
         if not chave:
             return None
         _, i = _procurar(linhas, secao, chave)
-        return (_valor(linhas[i], _chave_valor(linhas[i])[1]) or None) if i is not None else None
+        return (_valor(linhas[i]) or None) if i is not None else None
 
     return Valores(pegar(k_appid), pegar(k_nome), pegar(k_idioma))
 
@@ -144,7 +161,7 @@ def _decodificar(valor: bytes) -> str:
 def dlcs(caminho: Path, formato: Optional[str] = None) -> list[tuple[str, str]]:
     """(appID, nome) de cada linha `appID=nome` da seção [DLC], na ordem do arquivo, sem repetir o appID. [] se não há."""
     fmt = _formato(caminho, formato)
-    if fmt is None or fmt[0].casefold() != "settings" or (dados := _ler_bytes(caminho)) is None:
+    if fmt is None or fmt[0].casefold() != "settings" or (dados := _ler_ou_none(caminho)) is None:
         return []
     achados: dict[str, str] = {}
     atual = None
@@ -180,7 +197,9 @@ def aplicar(caminho: Path, nome: Optional[str], idioma: Optional[str], formato: 
     if not pedidos:
         return False
 
-    if not caminho.exists():
+    try:
+        dados = _ler_bytes(caminho)
+    except FileNotFoundError:
         # GSE sem configs.user.ini: só cria dentro de uma pasta steam_settings
         if caminho.parent.name.casefold() != "steam_settings" or caminho.name.casefold() != "configs.user.ini":
             return False
@@ -188,8 +207,7 @@ def aplicar(caminho: Path, nome: Optional[str], idioma: Optional[str], formato: 
         _gravar(caminho, corpo.encode("ascii"))
         return True
 
-    dados = _ler_bytes(caminho)
-    if dados is None:  # ilegível ou grande demais: melhor não tocar
+    if dados is None:
         return False
     linhas = dados.split(b"\n")
     fim = b"\r" if linhas[0].endswith(b"\r") else b""
@@ -198,10 +216,10 @@ def aplicar(caminho: Path, nome: Optional[str], idioma: Optional[str], formato: 
         cabecalho, i = _procurar(linhas, secao, chave)
         novo = valor.encode("ascii")
         if i is not None:
-            ini_valor = _chave_valor(linhas[i])[1]
-            if _valor(linhas[i], ini_valor) == valor:
+            if _valor(linhas[i]) == valor:
                 continue
-            linhas[i] = linhas[i][:ini_valor] + novo + (b"\r" if linhas[i].endswith(b"\r") else b"")
+            _chave, inicio, final = _chave_valor(linhas[i])
+            linhas[i] = linhas[i][:inicio] + novo + linhas[i][final:]
         elif cabecalho is not None:
             linhas.insert(cabecalho + 1, chave.encode("ascii") + b"=" + novo + fim)
         else:

@@ -24,14 +24,13 @@ Roda numa thread: toca o disco. A pasta do jogo é entrada não confiável: não
 
 import logging
 import os
-import re
 import stat
 from pathlib import Path
 from typing import Iterable, Optional
 
 from kyron.conquistas import arquivos
 from kyron.emuladores import ini
-from kyron.utils.game_folder import game_folder
+from kyron.utils.game_folder import eh_cliente_de_loja, game_folder, pasta_do_jogo, tem_desinstalador
 from kyron.utils.run_executable import aumid_from_command
 
 _PROFUNDIDADE = 8
@@ -39,24 +38,20 @@ _LIMITE_DE_ENTRADAS = 50_000
 _CHANGER = "language.changer.ini"
 _GSE_USER = "configs.user.ini"
 _DO_APPID = frozenset({"steam_emu.ini", "codex.ini", "ali213.ini"})
-_UNINS = re.compile(r"unins\d*\.exe", re.IGNORECASE)
-# Quanto subir do exe atrás do desinstalador: o mesmo tanto que a busca desce da raiz.
-_SUBIDAS_ATE_O_UNINS = _PROFUNDIDADE
-_LAUNCHERS = frozenset(
-    {
-        "steam.exe", "epicgameslauncher.exe", "upc.exe", "ubisoftconnect.exe", "eadesktop.exe", "origin.exe",
-        "galaxyclient.exe", "battle.net.exe", "xboxpcapp.exe",
-    }
-)
-_PRIMEIRO_CAMINHO = re.compile(r'"([^"]+)"|(\S+)')
 # Os URIs com que as lojas abrem um jogo: um comando que começa por um deles é de loja.
 _URIS_DE_LOJA = (
     "steam://", "epicgames://", "com.epicgames.launcher://", "goggalaxy://", "gog://", "battlenet://", "origin://",
     "ea://", "uplay://", "ubisoftconnect://", "rockstar://", "ms-windows-store://", "ms-xbl://", "psremoteplay://",
     "geforcenow://", "amazon://", "itch://", "humble://", "zoom://", "indiegala://",
 )
-# O launcher sem aspas: o caminho tem espaços ("C:\Program Files (x86)\Steam\steam.exe -applaunch 440").
-_LAUNCHER_SEM_ASPAS = re.compile(r'^[A-Za-z]:[\\/][^"]*?[\\/]([^\\/"]+\.exe)(?:\s|$)', re.IGNORECASE)
+
+
+class BuscaIncompleta(OSError):
+    """A busca não foi até o fim (uma pasta que não pôde ser lida agora, ou o limite de entradas): não achar não quer dizer que não há."""
+
+    def __init__(self, achados: list[Path]) -> None:
+        super().__init__("busca de .ini incompleta")
+        self.achados = achados
 
 
 def _chave(caminho: object) -> str:
@@ -82,25 +77,7 @@ def eh_de_loja(executavel: str) -> bool:
     comando = (executavel or "").strip()
     if comando.strip('"').casefold().startswith(_URIS_DE_LOJA) or aumid_from_command(comando):
         return True
-    primeiro = _PRIMEIRO_CAMINHO.match(comando)
-    if primeiro and Path(primeiro.group(1) or primeiro.group(2)).name.casefold() in _LAUNCHERS:
-        return True
-    sem_aspas = _LAUNCHER_SEM_ASPAS.match(comando)
-    return bool(sem_aspas) and sem_aspas.group(1).casefold() in _LAUNCHERS
-
-
-def _pasta_do_unins(pasta: Path) -> Optional[Path]:
-    """A pasta do exe, ou a mais próxima acima dela, que tem o desinstalador (unins000.exe): a raiz que o instalador criou."""
-    for candidata in [pasta, *pasta.parents][: _SUBIDAS_ATE_O_UNINS + 1]:
-        if candidata.parent == candidata:
-            return None
-        try:
-            with os.scandir(candidata) as it:
-                if any(_UNINS.fullmatch(e.name) and e.is_file(follow_symlinks=False) for e in it):
-                    return candidata
-        except OSError:
-            continue
-    return None
+    return eh_cliente_de_loja(comando)
 
 
 def raiz_do_jogo(executavel: str, executaveis_dos_outros: Iterable[str]) -> Optional[Path]:
@@ -109,9 +86,10 @@ def raiz_do_jogo(executavel: str, executaveis_dos_outros: Iterable[str]) -> Opti
     pasta = game_folder(executavel or "")
     if not pasta:
         return None
-    raiz = _pasta_do_unins(Path(pasta))
-    if raiz is None:
-        bases = arquivos.bases_da_pasta(Path(pasta))
+    # Sem raiz certa vale a pasta do exe, fora das de binários: aqui só se procuram arquivos.
+    raiz = Path(pasta_do_jogo(executavel) or pasta)
+    if not tem_desinstalador(str(raiz)):
+        bases = arquivos.bases_da_pasta(raiz)
         raiz = bases[-1]
         # Sem desinstalador, Unreal: Raiz\Projeto\Binaries\Win64\x.exe só sobe mais um nível se a pasta acima tem `Engine`
         if any(b.name.casefold() == "binaries" for b in bases[:-1]) and _tem_engine(raiz.parent):
@@ -143,12 +121,9 @@ def _eh_link(entrada: os.DirEntry) -> bool:
 
 
 def _prefixo_do_changer(caminho: Path) -> Optional[str]:
-    """O valor de `LanguageFileTemplate`, só se for um nome simples (sem caminho)."""
-    try:
-        with open(caminho, "rb") as f:
-            dados = f.read(ini.LIMITE)
-    except OSError:
-        return None
+    """O valor de `LanguageFileTemplate`, só se for um nome simples (sem caminho). Levanta `OSError`."""
+    with open(caminho, "rb") as f:
+        dados = f.read(ini.LIMITE)
     if dados.startswith(b"\xef\xbb\xbf"):
         dados = dados[3:]
     for linha in dados.decode("latin-1").splitlines():
@@ -165,7 +140,9 @@ def _prefixo_do_changer(caminho: Path) -> Optional[str]:
 
 
 def procurar(raiz: Path) -> list[Path]:
+    """Os .ini dentro de ``raiz``. Levanta `BuscaIncompleta`, com os que achou, se não pôde olhar tudo."""
     achados: set[Path] = set()
+    completa = True
     visitadas = 0
     pilha = [(raiz, 0)]
     while pilha:
@@ -173,14 +150,16 @@ def procurar(raiz: Path) -> list[Path]:
         try:
             with os.scandir(pasta) as it:
                 entradas = list(it)
-        except OSError:
+        except OSError as erro:
+            logging.debug("Busca de .ini sem a pasta `%s`: %s", pasta, erro)
+            completa = False
             continue
         nomes_de_arquivo = []
         for e in entradas:
             visitadas += 1
             if visitadas > _LIMITE_DE_ENTRADAS:
                 logging.debug("Busca de .ini parou no limite de entradas em `%s`", raiz)
-                return sorted(achados)
+                raise BuscaIncompleta(sorted(achados))
             try:
                 if _eh_link(e):
                     continue
@@ -190,7 +169,7 @@ def procurar(raiz: Path) -> list[Path]:
                 elif e.is_file(follow_symlinks=False):
                     nomes_de_arquivo.append(e.name)
             except OSError:
-                continue
+                completa = False
         for nome in nomes_de_arquivo:
             if nome.casefold() in ini.FORMATOS:
                 achados.add(pasta / nome)
@@ -198,12 +177,21 @@ def procurar(raiz: Path) -> list[Path]:
         if pasta.name.casefold() == "steam_settings" and not any(n.casefold() == _GSE_USER for n in nomes_de_arquivo):
             achados.add(pasta / _GSE_USER)
         for nome in nomes_de_arquivo:
-            if nome.casefold() == _CHANGER and (prefixo := _prefixo_do_changer(pasta / nome)):
+            if nome.casefold() != _CHANGER:
+                continue
+            try:
+                prefixo = _prefixo_do_changer(pasta / nome)
+            except OSError:
+                completa = False
+                continue
+            if prefixo:
                 achados.update(
                     pasta / n for n in nomes_de_arquivo if n.casefold().startswith(prefixo.casefold())
                     and n.casefold().endswith(".ini")
                     and n.casefold() != _CHANGER
                 )
+    if not completa:
+        raise BuscaIncompleta(sorted(achados))
     return sorted(achados)
 
 

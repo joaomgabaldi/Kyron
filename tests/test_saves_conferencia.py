@@ -318,9 +318,6 @@ def test_raizes():
         Path("C:/ProgramData/Microsoft"),
         Path("C:/Users/João/Documents/WindowsPowerShell"),
         Path("C:/Users/João/Documents/PowerShell"),
-        Path("C:/Users/João/.ssh"),
-        Path("C:/Users/João/.local"),
-        Path("C:/Users/João/.config/git"),
         shared.app_dir,
     )
     assert r.casa == CASA
@@ -600,3 +597,41 @@ def test_chaves_recusadas(chave):
 def test_cada_chave_proibida(prefixo):
     for chave in (prefixo + "x", prefixo.upper() + "X", prefixo.replace("/", "\\") + "x"):
         assert _chave_recusada(chave) == chave
+
+
+@pytest.mark.parametrize("nome", [
+        ".kube/config", ".aws/config", ".gradle/init", ".ssh/config", ".SSH/config", ".gitconfig", ".local/x", ".local/bin/x",
+        ".local/lib/python3/site-packages/a.txt", ".config/git/config", ".vscode/tasks.json", ".vscode/extensions/x/package.json",
+        "Documents/projeto/.git/hooks/pre-commit", "Documents/projeto/.vscode/tasks.json",
+    ])
+def test_recusa_pasta_de_outros_programas(nome):
+    """É onde as ferramentas guardam credenciais e o que rodam ao abrir."""
+    assert _recusado(f"C:/Users/João/{nome}") is not None
+
+
+@pytest.mark.parametrize("nome", [
+        ".minecraft/saves/a.dat", ".config/jogo/save.dat", ".config/unity3d/estudio/jogo/save.dat", ".local/share/jogo/save.dat",
+        ".renpy/jogo-123/1-1-LT1.save", ".jogo/a.sav", "AppData/Roaming/.minecraft/saves/a.dat",
+    ])
+def test_aceita_pasta_de_jogo_que_comeca_com_ponto(nome):
+    assert _recusado(f"C:/Users/João/{nome}") is None
+
+
+@pytest.mark.parametrize("nome", ["a.mjs", "a.cjs", "a.ahk", "a.sh", "a.gradle"])
+def test_recusa_script_de_outros_programas(nome):
+    assert _recusado(f"C:/Users/João/AppData/Local/Jogo/{nome}") is not None
+
+
+@pytest.mark.parametrize("fim", ["", "/State"])
+def test_recusa_a_chave_de_registro_do_kyron(monkeypatch, fim):
+    monkeypatch.setattr(shared, "chave_do_registro", r"Software\GSettings\io\github\joaomgabaldi\Cartridges")
+    chave = f"HKEY_CURRENT_USER/Software/GSettings/io/github/joaomgabaldi/Cartridges{fim}"
+    assert _recusado(chaves=(chave,)) == chave
+    assert _recusado(chaves=("HKEY_CURRENT_USER/Software/GSettings/io/github/outro/Jogo",)) is None
+
+
+def test_chave_de_registro_que_a_copia_nao_guardou():
+    chave = "HKEY_CURRENT_USER/Software/Jogo"
+    previa = Previa((), (chave,), (chave,))
+    assert conferencia.fora_da_copia(previa, ()) == chave
+    assert conferencia.fora_da_copia(previa, (chave.lower(),)) is None

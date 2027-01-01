@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from kyron import shared
-from kyron.utils.na_tela import entregar_na_tela
+from kyron.utils.thread_principal import na_thread_principal
 
 _CHAVE = "pasta-dos-saves"
 
@@ -156,7 +156,7 @@ def _gravar_escolha(valor: str) -> None:
             gravada.set()
         return False
 
-    entregar_na_tela(gravar)
+    na_thread_principal(gravar)
     gravada.wait()
 
 

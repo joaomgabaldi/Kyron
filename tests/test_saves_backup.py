@@ -65,9 +65,9 @@ class LudusaviFalso:
         self._zipadas: set[tuple[str, str]] = set()
 
     def __call__(self, args, **kwargs):
-        # O `backups edit` não leva `--api`; os outros, sempre no fim.
-        fim = -1 if args[-1] == "--api" else len(args)
-        comando = args[args.index("--try-manifest-update") + 1 : fim]
+        comando = [item for item in args[args.index("--try-manifest-update") + 1 :] if item not in ("--api", "--")]
+        if "--" in args:  # o nome vem por último; aqui ele fica depois do comando, onde as conferências o leem
+            comando.insert(2 if comando[:2] == ["backups", "edit"] else 1, comando.pop())
         pasta_config = Path(args[args.index("--config") + 1])
         with self._trava:
             self.comandos.append(comando)
@@ -105,7 +105,7 @@ class LudusaviFalso:
             codigo = self.codigo_de.get("restore --preview", 0)
         elif "--preview" in comando:
             jogo = comando[1]
-            arquivos = self.previas.get(jogo, {})
+            arquivos = self.previas.get(jogo, {(Path.home() / "AppData/Local/Jogo/s.sav").as_posix(): {"change": "New"}})
             saida = {"games": {jogo: {"files": arquivos, "registry": self.registros.get(jogo, {})}}}
             codigo = 0
         elif nome in self.falhas:
@@ -1219,7 +1219,7 @@ def test_restaurar_todos_aborta_o_jogo_cujo_nome_mudou_no_meio(
         resultado = falso(args, **kwargs)
         if "backup" in args and not limpados:
             # A cópia do primeiro acabou de rodar: o nome do outro some antes da vez dele.
-            feito = args[args.index("backup") + 1]
+            feito = args[-1]
             limpados.extend(j for j in (a, b) if j.ludusavi_nome != feito)
             limpados[0].ludusavi_nome = ""
         return resultado
@@ -1811,7 +1811,7 @@ def test_restaurar_todos_com_uma_falha_mostra_o_aviso_dela(
     na_biblioteca(store, make_game, game_id="b", name="CONTROL Resonant", steam_appid="2", ludusavi_nome="B")
 
     def copia_de_b_falha(args, **kwargs):
-        if args[args.index("--try-manifest-update") + 1 : -1] == ["backup", "B", "--force", "--full-limit", "2"]:
+        if "backup" in args and args[-1] == "B":
             return subprocess.CompletedProcess(args, 0, json.dumps(FALHOU), "")
         return falso(args, **kwargs)
 
@@ -1867,3 +1867,17 @@ def test_aviso_de_saves_nao_depende_do_endereco(store, make_game, monkeypatch):
         _aviso_sem_backup("Um")[1],
         _aviso_sem_backup("Outro")[1],
     ]
+
+
+@pytest.mark.parametrize("registro", [{}, {"HKEY_CURRENT_USER/Software/Jogo": {"change": "Different"}}])
+def test_previa_vazia_ou_registro_sem_copia_nao_restaura(store, make_game, falso, esperar, registro):
+    """Nada conferido não é tudo conferido; e a chave que a cópia dos saves atuais não guardou se perderia."""
+    jogo = _jogo_x(store, make_game, ["v2", "v1"], falso)
+    falso.previas["X"] = {}
+    falso.registros["X"] = registro
+
+    backup_de_saves.restaurar(jogo, "v2")
+    esperar()
+
+    assert falso.restauracoes() == []
+    assert titulos() == ["Não foi possível restaurar o save de Meu Jogo."]

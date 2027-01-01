@@ -38,8 +38,8 @@ class Versao:
 @dataclass(frozen=True)
 class Previa:
     """O que uma restauração tocaria: caminhos finais dos arquivos e chaves do registro.
-    ``sobrescritos``: os arquivos que já existem (`change` diferente de "New"), que a
-    restauração grava por cima."""
+    ``sobrescritos``: os arquivos e chaves que já existem (`change` diferente de "New"), que
+    a restauração grava por cima."""
 
     arquivos: tuple[str, ...]
     chaves: tuple[str, ...]
@@ -59,9 +59,11 @@ def rodar(  # pylint: disable=too-many-arguments
     codigos_ok: tuple[int, ...] = (0,),
     limite_de_tempo: float = LIMITE_DE_TEMPO,
     api: bool = True,
+    nome: str | None = None,
 ) -> dict:
-    """Roda `ludusavi --config <pasta> --try-manifest-update <argumentos> --api`.
+    """Roda `ludusavi --config <pasta> --try-manifest-update <argumentos> --api -- <nome>`.
 
+    ``nome`` (do jogo) vai depois do `--`: um que começa com `-` seria lido como opção.
     ``codigos_ok`` existe porque o `find` sai com 1 quando não conhece o jogo e,
     mesmo assim, entrega um JSON válido: ali "não achado" não é defeito.
     ``api=False`` é para o que não aceita `--api` (o `backups edit`): sem a opção e
@@ -74,6 +76,8 @@ def rodar(  # pylint: disable=too-many-arguments
     comando = [str(exe), "--config", str(pasta_config), "--try-manifest-update", *argumentos]
     if api:
         comando.append("--api")
+    if nome is not None:
+        comando += ["--", nome]
     try:
         processo = executor(
             comando,
@@ -165,6 +169,12 @@ def _do_jogo(saida: dict, nome: str) -> dict:
     return jogo if isinstance(jogo, dict) else {}
 
 
+def _existentes(jogo: dict, mudanca: str) -> tuple[str, ...]:
+    """Os arquivos e as chaves de registro do jogo, menos os de `change` igual a ``mudanca``."""
+    itens = {**(jogo.get("files") or {}), **(jogo.get("registry") or {})}
+    return tuple(item for item, dados in itens.items() if (dados or {}).get("change") != mudanca)
+
+
 def fazer_backup(
     nome: str,
     pasta_config: Path,
@@ -173,16 +183,15 @@ def fazer_backup(
 ) -> tuple[str, ...]:
     """Guarda uma versão nova; ``limite`` é quantas cópias completas o Ludusavi mantém.
 
-    Devolve os arquivos que o backup conferiu, mudados ou não (sem mudança, o Ludusavi
-    não cria versão, mas a última já os tem). Fica de fora o "Removed": arquivo da versão
-    anterior que o backup de agora não achou."""
-    argumentos = ["backup", nome, "--force"]
+    Devolve os arquivos e as chaves de registro que o backup conferiu, mudados ou não (sem
+    mudança, o Ludusavi não cria versão, mas a última já os tem). Fica de fora o "Removed": o
+    da versão anterior que o backup de agora não achou."""
+    argumentos = ["backup", "--force"]
     if limite is not None:
         argumentos += ["--full-limit", str(limite)]
-    saida = rodar(argumentos, pasta_config, executor)
+    saida = rodar(argumentos, pasta_config, executor, nome=nome)
     _verificar(saida)
-    arquivos = _do_jogo(saida, nome).get("files") or {}
-    return tuple(c for c, dados in arquivos.items() if (dados or {}).get("change") != "Removed")
+    return _existentes(_do_jogo(saida, nome), "Removed")
 
 
 def marcar(
@@ -193,10 +202,11 @@ def marcar(
     executor: Executor = subprocess.run,
 ) -> None:
     rodar(
-        ["backups", "edit", nome, "--backup", versao, "--comment", comentario],
+        ["backups", "edit", "--backup", versao, "--comment", comentario],
         pasta_config,
         executor,
         api=False,
+        nome=nome,
     )
 
 
@@ -231,10 +241,10 @@ def restaurar(
     versao: Optional[str] = None,
     executor: Executor = subprocess.run,
 ) -> None:
-    argumentos = ["restore", nome, "--force"]
+    argumentos = ["restore", "--force"]
     if versao:
         argumentos += ["--backup", versao]
-    _verificar(rodar(argumentos, pasta_config, executor, limite_de_tempo=LIMITE_DA_RESTAURACAO))
+    _verificar(rodar(argumentos, pasta_config, executor, limite_de_tempo=LIMITE_DA_RESTAURACAO, nome=nome))
 
 
 def previa(
@@ -243,15 +253,14 @@ def previa(
     versao: str | None = None,
     executor: Executor = subprocess.run,
 ) -> Previa:
-    """O que `restaurar` tocaria, sem copiar nada; sem ``versao``, a mais recente."""
-    argumentos = ["restore", nome, "--force", "--preview"]
+    """O que `restaurar` tocaria, sem copiar nada; sem ``versao``, a mais recente.
+    Levanta `LudusaviFalhou` se a resposta não traz o jogo: nada teria sido conferido."""
+    argumentos = ["restore", "--force", "--preview"]
     if versao:
         argumentos += ["--backup", versao]
-    saida = rodar(argumentos, pasta_config, executor)
+    saida = rodar(argumentos, pasta_config, executor, nome=nome)
     _verificar(saida)
     jogo = _do_jogo(saida, nome)
-    arquivos = jogo.get("files") or {}
-    sobrescritos = (
-        caminho for caminho, dados in arquivos.items() if (dados or {}).get("change") != "New"
-    )
-    return Previa(tuple(arquivos), tuple(jogo.get("registry") or {}), tuple(sobrescritos))
+    if not jogo:
+        raise LudusaviFalhou("a prévia do Ludusavi não trouxe o jogo pedido")
+    return Previa(tuple(jogo.get("files") or {}), tuple(jogo.get("registry") or {}), _existentes(jogo, "New"))

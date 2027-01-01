@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """A janela da abertura enquanto um backup agendado é restaurado: mostra o andamento e não fecha (um backup grande deixava o
-app minutos sem janela); no fim o app abre sozinho (`app.main`)."""
+app minutos sem janela); no fim o app abre sozinho (`app.main`). Se os dados de uma restauração interrompida não puderam voltar ao
+lugar, avisa e oferece tentar de novo, em vez de abrir a biblioteca vazia."""
 
 from collections.abc import Callable
 from typing import Any
@@ -27,14 +28,16 @@ def entregar_so_ao_mudar(entregar: Callable[[float], Any]) -> Callable[[float], 
 
 
 class Restaurando(QObject):
-    """O contexto `restaurando` do motor da janela: o andamento e se ela já pode fechar."""
+    """O contexto `restaurando` do motor da janela: o andamento, se a biblioteca está presa fora do lugar e se a janela já pode fechar."""
 
     alterado = Signal()
+    tentar = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._porcentagem = 0
         self._pode_fechar = False
+        self._presa = False
 
     @Property(float, notify=alterado)
     def fracao(self) -> float:
@@ -47,6 +50,23 @@ class Restaurando(QObject):
     @Property(bool, notify=alterado)
     def podeFechar(self) -> bool:  # noqa: N802
         return self._pode_fechar
+
+    @Property(bool, notify=alterado)
+    def presa(self) -> bool:
+        return self._presa
+
+    @Slot()
+    def prender(self) -> None:
+        """A biblioteca não pode abrir agora: resta tentar de novo ou fechar."""
+        self._presa = self._pode_fechar = True
+        self.alterado.emit()
+
+    @Slot()
+    def tentarDeNovo(self) -> None:  # noqa: N802
+        if self._presa:
+            self._presa = self._pode_fechar = False
+            self.alterado.emit()
+            self.tentar.emit()
 
     @Slot(float)
     def avancar(self, fracao: float) -> None:

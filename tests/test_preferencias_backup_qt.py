@@ -22,10 +22,11 @@ from kyron.modelos import tarefas
 from kyron.modelos.backup_da_biblioteca import BackupDasPreferencias
 from kyron.modelos.preferencias import Preferencias
 from kyron.saves import backup_de_saves, pasta
-from kyron.utils import backup, redefinir
+from kyron.utils import backup, copias_da_importacao, redefinir
 from tests import apoio_aplicativo
 
 QML = Path(__file__).resolve().parent.parent / "kyron" / "qml"
+CHAVES = "O arquivo contém chaves de acesso a serviços e aos dispositivos de iluminação. Não o compartilhe."
 AGUARDE = "Aguarde o fim do backup ou da restauração dos saves e tente novamente."
 URL = QUrl.fromLocalFile("X:/backup.zip")
 
@@ -164,12 +165,12 @@ def test_descricao_do_backup_menciona_os_saves_so_com_ludusavi(montar):
         "Salve em um arquivo .zip a biblioteca completa, as cópias dos saves dos jogos e "
         "todas as configurações. A restauração substitui a biblioteca, as configurações e as "
         "cópias dos saves pelas do backup. Para devolver os saves aos jogos, use "
-        "“Restaurar saves de todos os jogos”."
+        "“Restaurar saves de todos os jogos”.\n" + CHAVES
     )
     _p, pagina = montar(disponivel=False)
     assert pagina.achar("grupoDaBibliotecaNoBackup").property("descricao") == (
         "Salve em um arquivo .zip a biblioteca completa e todas as configurações. "
-        "A restauração substitui a biblioteca e as configurações atuais pelas do backup."
+        "A restauração substitui a biblioteca e as configurações atuais pelas do backup.\n" + CHAVES
     )
 
 
@@ -550,7 +551,10 @@ def test_importar_pede_a_confirmacao_e_cancelar_nao_prepara_nada(monkeypatch, mo
     agendado = _importar(monkeypatch, modelo, aplicativo, tmp_path, lambda: False)
     (pedido,) = aplicativo.confirmacoes
     assert pedido["titulo"] == "Restaurar este backup?"
-    assert pedido["corpo"] == "Tem certeza que deseja restaurar este backup? Esta ação é irreversível."
+    assert pedido["corpo"] == (
+        "Tem certeza que deseja restaurar este backup? A biblioteca, as configurações e as cópias dos saves incluídas "
+        "nele substituirão as atuais. Esta ação é irreversível."
+    )
     assert pedido["rotulo"] == "Restaurar" and pedido["destrutivo"] is True
     aplicativo.responder(0, False)
     flush_idle()
@@ -612,6 +616,10 @@ def test_restaurar_backup_que_ganha_saves_em_andamento_na_preparacao_nao_sai(
     [
         (backup.BackupInvalido("x"), "Backup inválido", "O arquivo não é um backup válido do Kyron."),
         (OSError("disco cheio"), "Não foi possível restaurar", "Não foi possível restaurar o backup. Tente novamente."),
+        (
+            backup.SemEspaco("x"), "Não foi possível restaurar",
+            "Não há espaço livre em disco suficiente para restaurar este backup.",
+        ),
     ],
 )
 def test_backup_invalido_ou_que_falha_ao_agendar_mostra_o_dialogo(
@@ -845,6 +853,12 @@ def _fechar_exportando(fechando, monkeypatch, modelo, erro=None, resultado=None,
     return gate, avancos
 
 
+def _soltar(gate, modelo, flush_idle):
+    """Solta a exportação presa e espera o fim dela: acabando no teste seguinte, descontaria da contagem dele."""
+    gate.set()
+    assert _drenar(flush_idle, lambda: modelo._exportando is False)  # noqa: SLF001
+
+
 def _esperar_saida(flush_idle, fechando, limite=1.0):
     fim = time.monotonic() + limite
     while not fechando.saidas and time.monotonic() < fim:
@@ -917,10 +931,10 @@ def test_exportacao_presa_ao_fechar_volta_a_principal_e_avisa(monkeypatch, model
         assert not modelo._relogio_exportacao.isActive()  # noqa: SLF001
         assert QGuiApplication.quitOnLastWindowClosed()
     finally:
-        gate.set()
+        _soltar(gate, modelo, flush_idle)
 
 
-def test_exportacao_lenta_com_progresso_nao_vence_o_prazo(monkeypatch, modelo, aplicativo, fechando):
+def test_exportacao_lenta_com_progresso_nao_vence_o_prazo(monkeypatch, modelo, aplicativo, flush_idle, fechando):
     gate, avancos = _fechar_exportando(fechando, monkeypatch, modelo)
     try:
         fechando.relogio[0] = 100
@@ -930,7 +944,7 @@ def test_exportacao_lenta_com_progresso_nao_vence_o_prazo(monkeypatch, modelo, a
         assert aplicativo.dialogos == [] and backup_de_saves.em_andamento()
         assert not fechando.principal.isVisible()
     finally:
-        gate.set()
+        _soltar(gate, modelo, flush_idle)
 
 
 def test_exportacao_presa_com_o_app_aberto_nao_avisa(monkeypatch, modelo, aplicativo, flush_idle, fechando):
@@ -945,7 +959,7 @@ def test_exportacao_presa_com_o_app_aberto_nao_avisa(monkeypatch, modelo, aplica
         flush_idle()
         assert tarefas.lista.rowCount() == 1
     finally:
-        gate.set()
+        _soltar(gate, modelo, flush_idle)
 
 
 def _presa_vencida(monkeypatch, modelo, fechando):
@@ -966,21 +980,145 @@ def test_exportacao_presa_que_volta_depois_nao_avisa_de_novo(monkeypatch, modelo
     assert modelo._exportando is False  # noqa: SLF001
 
 
-def test_outra_exportacao_com_a_presa_ainda_viva_pede_para_aguardar(monkeypatch, modelo, aplicativo, fechando):
+def test_outra_exportacao_com_a_presa_ainda_viva_pede_para_aguardar(monkeypatch, modelo, aplicativo, flush_idle, fechando):
     gate = _presa_vencida(monkeypatch, modelo, fechando)
     try:
         modelo.exportar(URL)
         assert aplicativo.avisos.textos[-1] == AGUARDE
     finally:
-        gate.set()
+        _soltar(gate, modelo, flush_idle)
 
 
-def test_fechar_de_novo_com_a_presa_sai(monkeypatch, modelo, fechando):
+def test_fechar_de_novo_com_a_presa_sai(monkeypatch, modelo, flush_idle, fechando):
     gate = _presa_vencida(monkeypatch, modelo, fechando)
     try:
         assert fechando.painel.principalFechando() is True
     finally:
-        gate.set()
+        _soltar(gate, modelo, flush_idle)
+
+
+# endregion
+
+
+# region A troca da pasta dos saves conta como trabalho em andamento
+
+
+@pytest.mark.parametrize("erro", [None, OSError("disco cheio")])
+def test_troca_da_pasta_segura_o_fechamento_e_o_redefinir(monkeypatch, modelo, aplicativo, flush_idle, erro):
+    monkeypatch.setattr(redefinir, "agendar", lambda: pytest.fail("agendou durante a cópia dos saves"))
+    gate, _chamadas = _preso(monkeypatch, backup_de_saves, "trocar_pasta", erro=erro)
+    modelo.escolherPastaDosSaves(QUrl.fromLocalFile("X:/nova"))
+    assert backup_de_saves.em_andamento() is True
+    assert tarefas.acao_ao_fechar(backup_de_saves.em_andamento(), False, 0) == "mostrar_e_esconder"
+    modelo.redefinir()
+    aplicativo.responder(0, True)
+    assert aplicativo.avisos.textos == [AGUARDE]
+    gate.set()
+    assert _drenar(flush_idle, lambda: not modelo.trocandoPasta)
+    assert backup_de_saves.em_andamento() is False and tarefas.lista.rowCount() == 0
+
+
+def test_troca_da_pasta_durante_o_preparo_da_restauracao_pede_para_aguardar(monkeypatch, modelo, aplicativo, flush_idle, tmp_path):
+    monkeypatch.setattr(backup, "validar", lambda _caminho: None)
+    monkeypatch.setattr(backup_de_saves, "trocar_pasta", lambda _nova: pytest.fail("trocou a pasta"))
+    gate, _chamadas = _preso(monkeypatch, backup, "agendar")
+    modelo._preparar(tmp_path / "a.zip")  # noqa: SLF001
+    modelo.usarPastaPadrao()
+    assert aplicativo.avisos.textos[-1] == AGUARDE and modelo.trocandoPasta is False
+    gate.set()
+    assert _drenar(flush_idle, lambda: aplicativo.reinicios)
+
+
+# endregion
+# region As cópias de antes de importar
+
+
+def _copia_com(jogos):
+    import json  # noqa: PLC0415
+
+    for numero in range(jogos):
+        (shared.games_dir / f"imported_{numero}.json").write_text(json.dumps({"game_id": f"imported_{numero}"}), "utf-8")
+    return copias_da_importacao.guardar().name
+
+
+def test_copias_abrem_com_data_hora_e_numero_de_jogos(montar):
+    nome = _copia_com(2)
+    p, pagina = montar()
+    assert p.backup.copiasAbertas is False and p.backup.copias == []
+    linha = pagina.achar("linhaDasCopias")
+    assert linha.property("titulo") == "Cópias da biblioteca" and linha.property("buscavel") is True
+    pagina.avaliar(linha, "acionada()")
+    (copia,) = p.backup.copias
+    assert copia["nome"] == nome and copia["jogos"] == "2 jogos"
+    quando = copias_da_importacao.listar()[0].quando
+    assert copia["quando"] == f"{quando:%d/%m/%Y} às {quando:%H:%M}"
+    item = pagina.achar("copia-" + nome)
+    assert item.property("titulo") == copia["quando"] and item.property("subtitulo") == "2 jogos"
+    assert pagina.visivel("semCopias") is False
+    pagina.avaliar(linha, "acionada()")
+    assert p.backup.copiasAbertas is False and p.backup.copias == []
+
+
+def test_sem_copias_mostra_o_estado_vazio(montar):
+    _p, pagina = montar()
+    assert pagina.visivel("semCopias") is False
+    pagina.avaliar(pagina.achar("linhaDasCopias"), "acionada()")
+    vazio = pagina.achar("semCopias")
+    assert pagina.visivel("semCopias") is True and vazio.property("titulo") == "Nenhuma cópia disponível."
+
+
+def test_restaurar_uma_copia_confirma_agenda_e_reinicia(montar, aplicativo, flush_idle):
+    nome = _copia_com(1)
+    (shared.games_dir / "imported_0.json").write_text("{}", "utf-8")
+    p, pagina = montar()
+    pagina.avaliar(pagina.achar("linhaDasCopias"), "acionada()")
+    pagina.avaliar(pagina.achar("botaoRestaurarCopia"), "clicked()")
+    (pedido,) = aplicativo.confirmacoes
+    assert pedido["titulo"] == "Restaurar esta cópia?"
+    assert pedido["corpo"] == "Tem certeza que deseja restaurar esta cópia? Os dados atuais dos jogos serão substituídos."
+    assert pedido["rotulo"] == "Restaurar" and pedido["destrutivo"] is True
+    aplicativo.responder(0, True)
+    assert _drenar(flush_idle, lambda: aplicativo.reinicios)
+    # Com o app aberto nada muda: a troca é na abertura seguinte.
+    assert (shared.games_dir / "imported_0.json").read_text("utf-8") == "{}"
+    assert copias_da_importacao.aplicar_agendada() is True
+    assert "imported_0" in (shared.games_dir / "imported_0.json").read_text("utf-8")
+    assert p.backup.copias[0]["nome"] == nome
+
+
+@pytest.mark.parametrize(
+    ("erro", "dialogo"),
+    [
+        (ValueError("CRC"), ("Cópia danificada", "Esta cópia está danificada e não pode ser restaurada.")),
+        (OSError("preso"), ("Não foi possível restaurar", "Não foi possível restaurar a cópia. Tente novamente.")),
+    ],
+)
+def test_copia_que_nao_pode_ser_restaurada_avisa_e_nao_reinicia(monkeypatch, modelo, aplicativo, flush_idle, erro, dialogo):
+    def restaurar(_nome):
+        raise erro
+
+    monkeypatch.setattr(copias_da_importacao, "restaurar", restaurar)
+    modelo.restaurarCopia("2027-01-01_10-00-00.zip")
+    aplicativo.responder(0, True)
+    assert _drenar(flush_idle, lambda: aplicativo.dialogos)
+    assert aplicativo.dialogos == [dialogo] and aplicativo.reinicios == 0
+
+
+def test_copia_com_saves_em_andamento_pede_para_aguardar(monkeypatch, modelo, aplicativo):
+    monkeypatch.setattr(backup_de_saves, "em_andamento", lambda: True)
+    modelo.restaurarCopia("2027-01-01_10-00-00.zip")
+    assert aplicativo.confirmacoes == [] and aplicativo.avisos.textos == [AGUARDE]
+
+
+def test_copia_que_ganha_saves_em_andamento_no_preparo_e_desagendada(monkeypatch, modelo, aplicativo, flush_idle):
+    nome, ligado = _copia_com(1), []
+    monkeypatch.setattr(backup_de_saves, "em_andamento", lambda: bool(ligado))
+    restaurar = copias_da_importacao.restaurar
+    monkeypatch.setattr(copias_da_importacao, "restaurar", lambda n: (restaurar(n), ligado.append(1)))
+    modelo.restaurarCopia(nome)
+    aplicativo.responder(0, True)
+    assert _drenar(flush_idle, lambda: AGUARDE in aplicativo.avisos.textos)
+    assert aplicativo.reinicios == 0 and copias_da_importacao.aplicar_agendada() is None
 
 
 # endregion
