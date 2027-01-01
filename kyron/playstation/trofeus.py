@@ -7,7 +7,7 @@
 São um extra da sincronização: nenhuma falha daqui chega ao tempo de jogo, aos jogos ou às capas, e o que já foi guardado
 nunca é apagado (o histórico só soma). Cada título leva até três pedidos: o conjunto dele (``npCommunicationId``), o
 catálogo e os desbloqueados, que também trazem a raridade. Só se pergunta por quem mudou desde a última leitura, anotada em
-``playstation.json`` depois de cada título: uma leitura interrompida continua de onde parou.
+``playstation.json`` a cada `_LOTE` títulos e no fim: uma leitura interrompida continua quase de onde parou.
 
 Roda na thread da sincronização; a store e o histórico, só na principal. O que vem da Sony é validado campo a campo.
 """
@@ -21,21 +21,22 @@ from typing import Any, Callable
 import requests
 
 from kyron import shared
-from kyron.conquistas import catalogo, fontes, historico, saneamento
+from kyron.conquistas import catalogo, fontes, historico
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.fontes import Fonte
 from kyron.conquistas.formatos import Desbloqueio
+from kyron.conquistas.saneamento import limpo, url_https
 from kyron.playstation import api, biblioteca, conta, dados
 from kyron.playstation.api import Titulo
 from kyron.utils.thread_principal import na_thread_principal
 
 _BASE = "https://m.np.playstation.com/api/trophy/v1"
 _TIPOS = {"bronze": "bronze", "silver": "prata", "gold": "ouro", "platinum": "platina"}
-_TEXTO_MAXIMO = 300
 _ID_MAXIMO = 9999
 _DIA = 86400
 _SEMANA = 7 * _DIA
 _PAUSA = 0.5  # entre um título e outro
+_LOTE = 20  # títulos lidos entre uma gravação e outra: cada uma regrava o arquivo inteiro
 _FALHAS_SEGUIDAS = 3  # daí em diante o problema é do serviço, não do título
 
 # Uma leitura por vez: a de uma conta recém-trocada espera a anterior, que para no título seguinte.
@@ -58,24 +59,18 @@ def _trofeus(corpo: Any, conjunto: str) -> list[tuple[str, dict]]:
     ]
 
 
-def _texto(valor: Any) -> str:
-    # As quebras de linha viram espaço antes: o `_limpo` as tiraria e colaria as palavras.
-    valor = " ".join(valor.split()) if isinstance(valor, str) else ""
-    return saneamento.limpo(api._limpo(valor))[:_TEXTO_MAXIMO]  # noqa: SLF001
-
-
 def ler_catalogo(corpo: Any, conjunto: str) -> list[ConquistaInfo]:
     """Os troféus do conjunto, sem a raridade (que só vem com os desbloqueados)."""
     infos = {}
     for nome, bruto in _trofeus(corpo, conjunto):
-        titulo, tipo = _texto(bruto.get("trophyName")), bruto.get("trophyType")
+        titulo, tipo = limpo(bruto.get("trophyName")), bruto.get("trophyType")
         if not titulo or not isinstance(tipo, str) or tipo not in _TIPOS:
             continue
         infos[nome] = ConquistaInfo(
             nome=nome,
             titulo=titulo,
-            descricao=_texto(bruto.get("trophyDetail")),
-            icone=api._url(bruto.get("trophyIconUrl")),  # noqa: SLF001
+            descricao=limpo(bruto.get("trophyDetail")),
+            icone=url_https(bruto.get("trophyIconUrl")),
             icone_cinza="",
             oculta=bruto.get("trophyHidden") is True,
             tipo=_TIPOS[tipo],
@@ -257,6 +252,7 @@ def atualizar(acesso: str, titulos: list[Titulo], conta_id: str) -> None:
         faltam.sort(key=lambda titulo: vez.get(titulo.title_id, -1))
         na_thread_principal(biblioteca.somar, len(faltam))
         feitos = seguidas = 0
+        por_anotar: dict[str, dict[str, Any]] = {}
         renovou = False
         try:
             for titulo in faltam:
@@ -294,7 +290,10 @@ def atualizar(acesso: str, titulos: list[Titulo], conta_id: str) -> None:
                             "ultima": titulo.ultima, "conferido_em": int(time.time()), "conjunto": "", "atualizado": None,
                         }  # fmt: skip
                 if leitura is not None:
-                    dados.anotar_trofeus(conta_id, titulo.title_id, leitura)
+                    por_anotar[titulo.title_id] = leitura
+                    if len(por_anotar) >= _LOTE:
+                        dados.anotar_trofeus(conta_id, por_anotar)
+                        por_anotar = {}
                 feitos += 1
                 na_thread_principal(biblioteca.avancar)
                 _falharam.pop(titulo.title_id, None)
@@ -304,4 +303,6 @@ def atualizar(acesso: str, titulos: list[Titulo], conta_id: str) -> None:
                 if seguidas >= _FALHAS_SEGUIDAS:
                     return
         finally:
+            if por_anotar:
+                dados.anotar_trofeus(conta_id, por_anotar)
             na_thread_principal(biblioteca.avancar, len(faltam) - feitos)

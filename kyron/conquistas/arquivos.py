@@ -98,9 +98,9 @@ def pasta_da_steam() -> Optional[Path]:
 
 
 def eh_caminho_de_rede(caminho: object) -> bool:
-    """Se ``caminho`` começa como UNC (``\\\\servidor\\…``, ``//servidor/…``, ``\\\\?\\UNC\\…``, ``\\\\.\\…``). Só olha o texto: checar o arquivo faria o Windows conectar na máquina e mandar as credenciais do usuário."""
+    """Se ``caminho`` começa como UNC (``\\\\servidor\\…``, ``//servidor/…``, ``\\\\?\\UNC\\…``, ``\\\\.\\…``) ou no formato interno do Windows (``\\??\\UNC\\…``), que as funções de arquivo também aceitam. Só olha o texto: checar o arquivo faria o Windows conectar na máquina e mandar as credenciais do usuário."""
     texto = str(caminho or "").lstrip()
-    return len(texto) >= 2 and texto[0] in "\\/" and texto[1] in "\\/"
+    return len(texto) >= 2 and texto[0] in "\\/" and (texto[1] in "\\/" or texto[1:3] == "??")
 
 
 def eh_jogo_da_steam(executavel: str) -> bool:

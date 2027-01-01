@@ -9,15 +9,16 @@ import pytest
 import requests
 
 from kyron import shared
-from kyron.conquistas.xbox import conta
+from kyron.conquistas.xbox import api, conta
 from tests.apoio_xbox import Resposta, RespostaSemFim, rede_falsa, respostas_de_login
 
 
 @pytest.fixture(autouse=True)
 def conta_limpa(monkeypatch):
-    monkeypatch.setattr(conta, "_sessao", None)
-    monkeypatch.setattr(conta, "_avisou", False)
-    monkeypatch.setattr(conta, "_ouvintes", [])
+    monkeypatch.setattr(conta._conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_ouvintes", [])
+    monkeypatch.setattr(api._cliente, "_acesso_forcado", None)
     yield
 
 
@@ -28,8 +29,8 @@ def _conectar(monkeypatch, **kw):
 
 def _vencer_os_tokens():
     """Faz a próxima `autorizacao()` ir à rede, como depois de uma hora parado."""
-    conta._sessao.msa = None
-    conta._sessao.xsts = None
+    conta._conta._sessao.msa = None
+    conta._conta._sessao.acesso = None
 
 
 def test_conectar_guarda_cifrado_e_conecta(monkeypatch):
@@ -44,7 +45,7 @@ def test_conectar_guarda_cifrado_e_conecta(monkeypatch):
 
 def test_carregar_le_o_que_foi_guardado(monkeypatch):
     _conectar(monkeypatch)
-    monkeypatch.setattr(conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
     assert conta.conectada() and conta.gamertag() == "Jogador"
 
@@ -67,9 +68,9 @@ def test_autorizacao_renova_e_entrega(monkeypatch):
     _vencer_os_tokens()
     rede_falsa(monkeypatch, conta, respostas_de_login(renovacao="R2"))
     assert conta.autorizacao() == ("UHS", "X1")
-    monkeypatch.setattr(conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
-    assert conta._sessao.renovacao == "R2"  # a renovação nova foi guardada
+    assert conta._conta._sessao.renovacao == "R2"  # a renovação nova foi guardada
 
 
 def test_autorizacao_valida_nao_vai_a_rede(monkeypatch):
@@ -86,9 +87,9 @@ def test_autorizacao_sem_conta_e_none():
 def _reconectar_sem_login():
     """Uma conta conectada de novo sem passar por `conectar` (que zera o aviso):
     é o que a abertura seguinte do app faria com o arquivo guardado."""
-    sessao = conta._Sessao("R1", "Jogador", "2535400000000000")
-    conta._salvar(sessao)
-    conta._sessao = sessao
+    sessao = conta._Sessao("Jogador", "2535400000000000", renovacao="R1")
+    conta._conta._salvar(sessao)
+    conta._conta._sessao = sessao
 
 
 def _renovacao_recusada(monkeypatch, flush_idle):
@@ -162,21 +163,15 @@ def test_resposta_fora_do_formato_nao_levanta_e_nao_desconecta(monkeypatch, resp
     assert conta.conectada()
 
 
-def test_validade_nao_finita_vira_uma_hora():
-    for estranho in (float("inf"), float("nan"), "x", None):
-        assert 3000 < conta._vence_em(estranho) - time.time() <= 3600
-
-
 def test_validade_com_inteiro_enorme_vira_uma_hora(monkeypatch):
     """`float(10**400)` levanta OverflowError: cai no padrão de 1 h e a conta conecta."""
-    assert 3000 < conta._vence_em(10**400) - time.time() <= 3600
     respostas = respostas_de_login()
     respostas[conta.TOKEN] = [
         Resposta(200, {"access_token": "A1", "refresh_token": "R1", "expires_in": 10**400})
     ]
     rede_falsa(monkeypatch, conta, respostas)
     conta.conectar("codigo", "verificador", "http://localhost:1")
-    assert conta.conectada()
+    assert conta.conectada() and 3000 < conta._conta._sessao.msa.vence - time.time() <= 3600
 
 
 @pytest.mark.parametrize("xerr, erro", [(2148916233, conta.SemPerfilXbox), (2148916238, conta.ContaInfantil)])
@@ -259,24 +254,17 @@ def test_login_durante_renovacao_lenta_descarta_a_renovacao_velha(monkeypatch, f
     try:
         assert na_rede.wait(5)
         # Um novo login (outra conta) entra enquanto a renovação espera a rede.
-        sessao_nova = conta._Sessao("R9", "Novo", "1")
-        conta._salvar(sessao_nova)
-        conta._sessao = sessao_nova
+        sessao_nova = conta._Sessao("Novo", "1", renovacao="R9")
+        conta._conta._salvar(sessao_nova)
+        conta._conta._sessao = sessao_nova
     finally:
         liberar.set()
         renovacao.join(10)
     assert resultado == [None]
-    assert conta._sessao is sessao_nova and conta.gamertag() == "Novo"
-    monkeypatch.setattr(conta, "_sessao", None)
+    assert conta._conta._sessao is sessao_nova and conta.gamertag() == "Novo"
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
-    assert conta._sessao.renovacao == "R9"
-
-
-def test_recusada_desconecta(monkeypatch, flush_idle):
-    _conectar(monkeypatch)
-    conta.recusada()
-    flush_idle()
-    assert not conta.conectada()
+    assert conta._conta._sessao.renovacao == "R9"
 
 
 def test_ouvinte_que_levanta_nao_cala_os_outros(monkeypatch, flush_idle):
@@ -309,3 +297,62 @@ def test_corpo_sem_fim_no_login_levanta_erro_de_rede(monkeypatch):
     with pytest.raises(requests.RequestException):
         conta.conectar("codigo", "verificador", "http://localhost:1")
     assert sem_fim.fechada and not conta.conectada()
+
+
+def test_erro_da_loja_nao_quebra_a_linha_do_log(monkeypatch, caplog):
+    rede_falsa(monkeypatch, conta, {
+        "https://user.auth.xboxlive.com": [Resposta(200, {"Token": "U1"})],
+        "https://xsts.auth.xboxlive.com": [Resposta(401, {"XErr": "x\nlinha falsa" + "y" * 5000})],
+    })
+    caplog.set_level("INFO")
+    with pytest.raises(requests.HTTPError):
+        conta._xbox("A")
+    assert "\n" not in caplog.messages[-1] and len(caplog.messages[-1]) < 500
+
+
+@pytest.mark.parametrize("onde", ["https://user.auth.xboxlive.com", "https://xsts.auth.xboxlive.com"])
+def test_401_do_xbox_sem_motivo_com_a_chave_aceita_nao_desconecta(monkeypatch, onde):
+    _conectar(monkeypatch)
+    rede_falsa(monkeypatch, conta, {**respostas_de_login(renovacao="R2"), onde: [Resposta(401, {})]})
+    assert conta.autorizacao(forcar=True) is None
+    assert conta.conectada() and conta._conta._sessao.renovacao == "R2"
+
+
+def test_validade_do_xbox_e_a_duracao_e_nao_a_data(monkeypatch):
+    respostas = respostas_de_login()
+    corpo = respostas["https://xsts.auth.xboxlive.com"][0].json()
+    corpo.update(IssueInstant="2020-01-01T00:00:00.0000000Z", NotAfter="2020-01-01T16:00:00.0000000Z")
+    rede_falsa(monkeypatch, conta, respostas)
+    conta.conectar("c", "v", "r")
+    assert 57590 < conta._conta._sessao.acesso.vence - time.time() <= 57600
+
+
+def test_401_repetido_da_api_nao_desconecta(monkeypatch):
+    import contextlib  # noqa: PLC0415
+
+    _conectar(monkeypatch)
+    rede_falsa(monkeypatch, conta, respostas_de_login(renovacao="R2"))
+    monkeypatch.setattr(api._cliente, "limite", contextlib.nullcontext)
+    monkeypatch.setattr(api._cliente, "requisitar", lambda *_a, **_k: Resposta(401))
+    assert api.desbloqueadas("7") is None
+    assert conta.conectada()
+
+
+def test_recusa_da_conta_antiga_nao_desconecta_a_nova(monkeypatch):
+    import contextlib  # noqa: PLC0415
+
+    _conectar(monkeypatch)
+    rede_falsa(monkeypatch, conta, respostas_de_login(renovacao="R2"))
+    monkeypatch.setattr(api._cliente, "limite", contextlib.nullcontext)
+    vezes = []
+
+    def pedir(*_a, **_k):
+        vezes.append(1)
+        if len(vezes) == 2:  # durante o segundo pedido, a pessoa sai e entra com outra conta
+            conta.sair()
+            _conectar(monkeypatch, gamertag="Outra", xuid="222", renovacao="RB")
+        return Resposta(401)
+
+    monkeypatch.setattr(api._cliente, "requisitar", pedir)
+    api.desbloqueadas("7")
+    assert conta.conectada() and conta.gamertag() == "Outra"

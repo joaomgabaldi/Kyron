@@ -16,8 +16,6 @@ import datetime
 import json
 import logging
 import re
-import time
-import unicodedata
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -25,7 +23,9 @@ from typing import Any, NamedTuple
 import requests
 
 from kyron import idioma
+from kyron.conquistas.saneamento import limpo, no_log, url_https, vence_em
 from kyron.utils import download
+from kyron.utils.constantes import INSTANTE_MAXIMO
 
 CLIENT_ID = "09515159-7237-4370-9b40-3806e67c0891"
 # `CLIENT_ID:ucPjka5tntB2KqsP` em base64 (segredo público do app móvel; psn-api).
@@ -44,10 +44,9 @@ _TAMANHO_MAXIMO_COLADO = 64 * 1024
 _POR_PAGINA = 200
 _MAXIMO_DE_PAGINAS = 50
 _NOME_MAXIMO = 300
-_URL_MAXIMA = 2048
 _DURACAO_MAXIMA = 100 * 365 * 86400
-# Ano 3000, como em `session_log`: além disso o fromtimestamp do Windows recusa.
-INSTANTE_MAXIMO = 32503680000
+# A validade da chave de renovação se a Sony não a disser.
+_VALIDADE_DA_RENOVACAO = 60 * 86400
 _PLATAFORMAS = {"ps4_game": "ps4", "ps5_native_game": "ps5"}
 _NPSSO = re.compile(r"[A-Za-z0-9]{16,256}")
 _TITLE_ID = re.compile(r"[A-Za-z0-9_]{1,32}")
@@ -55,7 +54,6 @@ _CONJUNTO = re.compile(r"NPWR[0-9]{5}_[0-9]{2}")  # o `npCommunicationId`: um co
 _ACCOUNT_ID = re.compile(r"[0-9]{1,32}")
 # Até 9 dígitos por parte: nada de número gigante virando segundos.
 _DURACAO = re.compile(r"P(?:(\d{1,9})D)?(?:T(?:(\d{1,9})H)?(?:(\d{1,9})M)?(?:(\d{1,9})(?:\.\d{1,9})?S)?)?")
-_SEGURO_NO_LOG = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
 class NpssoRecusado(Exception):
@@ -98,11 +96,6 @@ def _pedir(endpoint: str, metodo: str, url: str, **kwargs: Any) -> requests.Resp
         raise
 
 
-def _no_log(valor: Any) -> str:
-    """Um valor da Sony pronto para o log: sem quebra de linha nem caractere estranho, com teto."""
-    return _SEGURO_NO_LOG.sub("?", str(valor))[:120]
-
-
 def _corpo(resposta: Any) -> Any:
     try:
         return resposta.json()
@@ -121,7 +114,7 @@ def _codigo_da_sony(corpo: Any) -> Any:
 
 
 def _falhou(endpoint: str, status: Any, codigo: Any) -> None:
-    logging.info("PSN: %s recusado (HTTP %s, código %s)", endpoint, _no_log(status), _no_log(codigo))
+    logging.info("PSN: %s recusado (HTTP %s, código %s)", endpoint, no_log(status), no_log(codigo))
 
 
 def _conferir(endpoint: str, resposta: requests.Response) -> Any:
@@ -178,38 +171,14 @@ def _instante(texto: Any) -> int | None:
     return instante if 0 <= instante < INSTANTE_MAXIMO else None
 
 
-def _invisivel(caractere: str) -> bool:
-    """Controle (Cc) ou formatação, como os de direção do texto (Cf)."""
-    return unicodedata.category(caractere) in ("Cc", "Cf")
-
-
-def _limpo(valor: Any) -> str:
-    """O texto sem caracteres de controle nem de formatação, inclusive no meio; ``""`` se não for texto."""
-    if not isinstance(valor, str):
-        return ""
-    return "".join(caractere for caractere in valor if not _invisivel(caractere)).strip()
-
-
 def _nome(bruto: dict) -> str:
     """O ``localizedName`` (no idioma do app, pelo ``Accept-Language``) ou, sem ele, o ``name``."""
-    return (_limpo(bruto.get("localizedName")) or _limpo(bruto.get("name")))[:_NOME_MAXIMO]
-
-
-def _url(valor: Any) -> str:
-    """A URL, se for https, com teto, sem espaço nem controle; senão ``""``."""
-    if (
-        isinstance(valor, str)
-        and len(valor) <= _URL_MAXIMA
-        and valor.startswith("https://")
-        and not any(caractere.isspace() or _invisivel(caractere) for caractere in valor)
-    ):
-        return valor
-    return ""
+    return limpo(bruto.get("localizedName"), _NOME_MAXIMO) or limpo(bruto.get("name"), _NOME_MAXIMO)
 
 
 def _imagem(bruto: dict) -> str:
     """A ``localizedImageUrl`` ou, se ela não servir, a ``imageUrl``."""
-    return _url(bruto.get("localizedImageUrl")) or _url(bruto.get("imageUrl"))
+    return url_https(bruto.get("localizedImageUrl")) or url_https(bruto.get("imageUrl"))
 
 
 def ler_titulo(bruto: Any) -> Titulo | None:
@@ -231,7 +200,7 @@ def ler_titulo(bruto: Any) -> Titulo | None:
         nome=nome,
         plataforma=plataforma,
         imagem=_imagem(bruto),
-        vezes=vezes if type(vezes) is int and vezes >= 0 else 0,
+        vezes=vezes if type(vezes) is int and 0 <= vezes < INSTANTE_MAXIMO else 0,
         primeira=_instante(bruto.get("firstPlayedDateTime")),
         ultima=_instante(bruto.get("lastPlayedDateTime")),
         segundos=segundos,
@@ -239,7 +208,8 @@ def ler_titulo(bruto: Any) -> Titulo | None:
 
 
 def codigo_do_npsso(npsso: str) -> str:
-    """Troca o NPSSO por um código de autorização (vem no ``Location`` do 302). Levanta ``NpssoRecusado``."""
+    """Troca o NPSSO por um código de autorização (vem no ``Location`` do 302). Levanta ``NpssoRecusado`` ou, com a Sony
+    fora do ar, ``requests.RequestException``: o NPSSO pode estar bom."""
     resposta = _pedir(
         "authorize",
         "GET",
@@ -263,6 +233,8 @@ def codigo_do_npsso(npsso: str) -> str:
         resposta.status_code,
         consulta.get("error_code", consulta.get("error", [None]))[0] or _codigo_da_sony(_corpo(resposta)),
     )
+    if resposta.status_code == 429 or resposta.status_code >= 500:
+        resposta.raise_for_status()
     raise NpssoRecusado()
 
 
@@ -275,19 +247,21 @@ def _tokens(endpoint: str, dados: dict[str, str], recusa: type[Exception]) -> To
         headers={"Authorization": _BASICO, "Content-Type": "application/x-www-form-urlencoded"},
     )
     if resposta.status_code in (400, 401):
-        _falhou(endpoint, resposta.status_code, _codigo_da_sony(_corpo(resposta)))
-        raise recusa()
+        corpo = _corpo(resposta)
+        # Só o código do OAuth diz que a chave não vale; um 400 também pode ser o pedido, ou a Sony instável.
+        if isinstance(corpo, dict) and corpo.get("error") == "invalid_grant":
+            _falhou(endpoint, resposta.status_code, _codigo_da_sony(corpo))
+            raise recusa()
     corpo = _conferir(endpoint, resposta)
     if not isinstance(corpo, dict):
         raise ValueError("resposta do token fora do formato")
     acesso, renovacao = corpo.get("access_token"), corpo.get("refresh_token")
-    vence, renovacao_vence = corpo.get("expires_in"), corpo.get("refresh_token_expires_in")
     if not isinstance(acesso, str) or not isinstance(renovacao, str) or not acesso or not renovacao:
         raise ValueError("resposta do token fora do formato")
-    if type(vence) is not int or type(renovacao_vence) is not int:
-        raise ValueError("resposta do token sem validade")
-    agora = time.time()
-    return Tokens(acesso, renovacao, agora + vence, agora + renovacao_vence)
+    # Sem validade que preste, vale a padrão: a chave antiga já foi trocada, e perder esta desconectaria a conta.
+    return Tokens(
+        acesso, renovacao, vence_em(corpo.get("expires_in")), vence_em(corpo.get("refresh_token_expires_in"), _VALIDADE_DA_RENOVACAO)
+    )
 
 
 def tokens_do_codigo(codigo: str) -> Tokens:
@@ -320,7 +294,7 @@ def id_e_nome(acesso: str) -> tuple[str, str]:
     )
     perfil = corpo.get("profile") if isinstance(corpo, dict) else None
     conta = perfil.get("accountId") if isinstance(perfil, dict) else None
-    nome = _limpo(perfil.get("onlineId") if isinstance(perfil, dict) else None)[:64]
+    nome = limpo(perfil.get("onlineId") if isinstance(perfil, dict) else None, 64)
     if not isinstance(conta, str) or not _ACCOUNT_ID.fullmatch(conta):
         raise ValueError("perfil sem id da conta")
     if not nome:
@@ -354,10 +328,12 @@ def listar_titulos(acesso: str) -> list[Titulo]:
         pagina = _pagina(acesso, offset)
         titulos.extend(titulo for titulo in map(ler_titulo, pagina["titles"]) if titulo is not None)
         proximo = pagina.get("nextOffset")
+        if proximo is not None and type(proximo) is not int:
+            raise ValueError("próxima página fora do formato")
         # Só segue se o offset avança: uma resposta que repete a página não prende o laço.
-        if type(proximo) is not int or proximo <= offset:
-            break
+        if proximo is None or proximo <= offset:
+            return titulos
         offset = proximo
-    else:
-        logging.info("PSN: gamelist parou no teto de %s páginas", _MAXIMO_DE_PAGINAS)
-    return titulos
+    # Cortada, a lista não vale como inteira: um título novo que ficou de fora perderia a data do primeiro dia.
+    logging.warning("PSN: gamelist passou do teto de %s páginas", _MAXIMO_DE_PAGINAS)
+    raise ValueError("lista de títulos longa demais")

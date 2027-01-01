@@ -12,7 +12,6 @@ import json
 import logging
 import math
 import re
-import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -23,6 +22,8 @@ from requests.exceptions import RequestException
 
 from kyron import idioma, shared
 from kyron.conquistas import arquivos, keyvalues, schema_da_steam
+from kyron.conquistas.cliente_da_loja import FalhaDeRede, RespostaRuim, falha_do_pedido, limitador_unico
+from kyron.conquistas.saneamento import chave_valida, codifica, ler_com_teto, limpo
 from kyron.utils.download import get_capped
 from kyron.utils.gravar_atomico import gravar_atomico
 from kyron.utils.ler_json import ler_json
@@ -32,6 +33,8 @@ VALIDADE = 7 * 24 * 3600
 # Catálogo feito sem a raridade (sem rede, ou o pedido falhou): refeito mais cedo.
 VALIDADE_SEM_RARIDADE = 24 * 3600
 _FUTURO_TOLERADO = 24 * 3600
+# Milhares de conquistas em todas as línguas passam de 4 MB; só é lido em thread.
+_TETO_DO_ARQUIVO = 16 * 1024 * 1024
 RARA_ABAIXO_DE = 10.0
 TIPOS = ("", "bronze", "prata", "ouro", "platina")
 _API = "https://api.steampowered.com/ISteamUserStats"
@@ -80,9 +83,8 @@ class Catalogo:
 class Renovacao:
     catalogo: Optional[Catalogo]
     chave_recusada: bool = False
-    # Um pedido à Steam falhou por rede (conexão, tempo esgotado, erro HTTP):
-    # quem varre vários jogos para de pedir pelo resto da passada.
-    rede_falhou: bool = False
+    # O pedido à Steam falhou: sem conexão, ou ela respondeu mal. Um 404 não é falha (é deste jogo).
+    falha: Optional[FalhaDeRede] = None
 
 
 class SteamWebApiLimiter(RateLimiter):
@@ -93,16 +95,7 @@ class SteamWebApiLimiter(RateLimiter):
     burst_tokens = 10
 
 
-_limitador: Optional[SteamWebApiLimiter] = None
-_trava_do_limitador = threading.Lock()
-
-
-def _limite() -> SteamWebApiLimiter:
-    global _limitador  # pylint: disable=global-statement
-    with _trava_do_limitador:
-        if _limitador is None:
-            _limitador = SteamWebApiLimiter()
-        return _limitador
+_limite = limitador_unico(SteamWebApiLimiter)
 
 
 def _pedir(url: str) -> Any:
@@ -118,6 +111,15 @@ def _sim(valor: Any) -> bool:
     return str(valor).strip().lower() in ("1", "true")
 
 
+def _info(nome: str, titulo: str, descricao: str, icone: str, icone_cinza: str, oculta: bool) -> Optional[ConquistaInfo]:
+    """A conquista pronta para gravar e mostrar; ``None`` se o nome interno não serve."""
+    nome = nome.strip()
+    if not chave_valida(nome):
+        return None
+    icone, icone_cinza = (origem if codifica(origem) else "" for origem in (icone, icone_cinza))
+    return ConquistaInfo(nome, limpo(titulo) or limpo(nome), limpo(descricao), icone, icone_cinza, oculta)
+
+
 def ler_schema_da_steam(payload: Any) -> list[ConquistaInfo]:
     try:
         lista = payload["game"]["availableGameStats"]["achievements"]
@@ -125,20 +127,19 @@ def ler_schema_da_steam(payload: Any) -> list[ConquistaInfo]:
         return []
     infos = []
     for item in lista if isinstance(lista, list) else []:
-        if not isinstance(item, dict) or not str(item.get("name", "")).strip():
+        if not isinstance(item, dict):
             continue
-        nome = str(item["name"]).strip()
         infos.append(
-            ConquistaInfo(
-                nome=nome,
-                titulo=str(item.get("displayName") or nome),
+            _info(
+                nome=str(item.get("name", "")),
+                titulo=str(item.get("displayName") or ""),
                 descricao=str(item.get("description") or ""),
                 icone=str(item.get("icon") or ""),
                 icone_cinza=str(item.get("icongray") or item.get("icon") or ""),
                 oculta=_sim(item.get("hidden", 0)),
             )
         )
-    return infos
+    return [info for info in infos if info is not None]
 
 
 def _no_idioma(valor: Any) -> str:
@@ -152,7 +153,7 @@ def _no_idioma(valor: Any) -> str:
 
 def ler_steam_settings(arquivo: Path) -> list[ConquistaInfo]:
     try:
-        dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+        dados = json.loads(ler_com_teto(arquivo, _TETO_DO_ARQUIVO).decode("utf-8-sig"))
     except (OSError, ValueError, RecursionError) as erro:
         logging.info("Catálogo local ilegível (%s): %s", arquivo, erro)
         return []
@@ -167,24 +168,26 @@ def ler_steam_settings(arquivo: Path) -> list[ConquistaInfo]:
         if arquivos.eh_caminho_de_rede(valor):
             return ""
         local = arquivo.parent / valor
-        return str(local) if local.is_file() else ""
+        try:
+            return str(local) if local.is_file() else ""
+        except (OSError, ValueError):
+            return ""
 
     infos = []
     for item in dados:
-        if not isinstance(item, dict) or not str(item.get("name", "")).strip():
+        if not isinstance(item, dict):
             continue
-        nome = str(item["name"]).strip()
         infos.append(
-            ConquistaInfo(
-                nome=nome,
-                titulo=_no_idioma(item.get("displayName")) or nome,
+            _info(
+                nome=str(item.get("name", "")),
+                titulo=_no_idioma(item.get("displayName")),
                 descricao=_no_idioma(item.get("description")),
                 icone=icone(item.get("icon")),
                 icone_cinza=icone(item.get("icon_gray") or item.get("icongray") or item.get("icon")),
                 oculta=_sim(item.get("hidden", "0")),
             )
         )
-    return infos
+    return [info for info in infos if info is not None]
 
 
 def _sem_token(valor: Any) -> Any:
@@ -222,16 +225,16 @@ def ler_schema_local(arquivo: Path, appid: str) -> list[ConquistaInfo]:
         exibicao = conquista.display
         colorido = icone(exibicao.get("icon"))
         infos.append(
-            ConquistaInfo(
+            _info(
                 nome=conquista.nome,
-                titulo=_no_idioma(_sem_token(exibicao.get("name"))) or conquista.nome,
+                titulo=_no_idioma(_sem_token(exibicao.get("name"))),
                 descricao=_no_idioma(_sem_token(exibicao.get("desc"))),
                 icone=colorido,
                 icone_cinza=icone(exibicao.get("icon_gray")) or colorido,
                 oculta=_sim(exibicao.get("hidden", 0)),
             )
         )
-    return infos
+    return [info for info in infos if info is not None]
 
 
 def _do_schema_local(appid: str) -> list[ConquistaInfo]:
@@ -318,6 +321,15 @@ def _sem_raridade_do_cache(valor: Any) -> bool:
 
 def em_cache(appid: str) -> Optional[Catalogo]:
     try:
+        return _ler_do_cache(appid)
+    except OSError as erro:
+        logging.info("Catálogo de conquistas em cache não lido (%s): %s", appid, type(erro).__name__)
+        return None
+
+
+def _ler_do_cache(appid: str) -> Optional[Catalogo]:
+    """Levanta ``OSError`` se existe e não deu para ler agora; estragado é ``None``."""
+    try:
         dados = ler_json(_arquivo_do_cache(appid))
         return Catalogo(
             tuple(_info_do_cache(item) for item in dados["conquistas"]),
@@ -328,14 +340,19 @@ def em_cache(appid: str) -> Optional[Catalogo]:
         )
     except FileNotFoundError:
         return None
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as erro:
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as erro:
         logging.info("Catálogo de conquistas em cache ilegível (%s): %s", appid, erro)
         return None
 
 
 def guardar(appid: str, cat: Catalogo) -> None:
     """Grava o catálogo no cache. A chave é o appID da Steam, `xbox-<titleId>`,
-    `epic-<namespace>`, `ea-<conjunto>` ou `playstation-<conjunto>`."""
+    `epic-<namespace>`, `ea-<conjunto>` ou `playstation-<conjunto>`.
+
+    Um vazio nunca troca um com conquistas: é a loja que respondeu sem a lista, ou com outro formato. Levanta ``OSError`` ou ``ValueError``."""
+    if not cat.conquistas and (guardado := _ler_do_cache(appid)) is not None and guardado.conquistas:
+        logging.info("Catálogo de conquistas vazio; fica o guardado (%s)", appid)
+        return
     # A varredura e a varredura de um jogo podem gravar o mesmo appID ao mesmo tempo.
     gravar_atomico(
         _arquivo_do_cache(appid),
@@ -350,6 +367,24 @@ def guardar(appid: str, cat: Catalogo) -> None:
             ensure_ascii=False,
         ),
     )
+
+
+def guardar_da_loja(chave: str, infos: Iterable[ConquistaInfo]) -> Catalogo:
+    """O catálogo que a conta de uma loja acabou de trazer, já no cache (falhar ao gravar só vai para o log)."""
+    infos = tuple(infos)
+    sem_raridade = bool(infos) and all(info.porcentagem is None for info in infos)
+    cat = Catalogo(infos, int(time.time()), False, sem_raridade=sem_raridade)
+    try:
+        guardar(chave, cat)
+    except (OSError, ValueError) as erro:
+        logging.warning("Catálogo de conquistas não gravado (%s): %s", chave, type(erro).__name__)
+    return cat
+
+
+def em_dia(chave: str) -> Optional[Catalogo]:
+    """O catálogo guardado de uma loja com conta, se ainda vale (`VALIDADE`); senão ``None``."""
+    cat = em_cache(chave)
+    return cat if cat is not None and not vencido(cat, int(time.time()), cat.impressao_da_chave) else None
 
 
 def _impressao(chave: str) -> str:
@@ -387,6 +422,12 @@ def _chave() -> str:
     return shared.schema.get_string("conquistas-chave-steam").strip()
 
 
+def _falha(erro: Exception) -> Optional[FalhaDeRede]:
+    if isinstance(erro, ChaveRecusada):
+        return None
+    return falha_do_pedido(erro) if isinstance(erro, RequestException) else RespostaRuim()
+
+
 def renovar(
     appid: str,
     executavel: str,
@@ -404,7 +445,7 @@ def renovar(
     chave = _chave()
     anterior = em_cache(appid)
     recusada = False
-    rede_falhou = False
+    falha: Optional[FalhaDeRede] = None
     schema_respondeu = False
     com_chave = False
     impressao = _impressao(chave)
@@ -432,13 +473,13 @@ def renovar(
             except ChaveRecusada:
                 recusada = True
             except (RequestException, ValueError, RecursionError) as erro:
-                rede_falhou = isinstance(erro, RequestException)
+                falha = _falha(erro)
                 # Só o tipo: a mensagem do requests traz a URL, e a URL traz a chave.
                 logging.info(
                     "Catálogo de conquistas indisponível para %s: %s", appid, type(erro).__name__
                 )
                 if anterior is not None:
-                    return Renovacao(anterior, rede_falhou=rede_falhou)
+                    return Renovacao(anterior, falha=falha)
                 # Falha de rede não é veredito sobre a chave: sem impressão, a próxima abertura tenta de novo.
                 impressao = ""
 
@@ -450,10 +491,10 @@ def renovar(
             vazio = Catalogo((), agora, schema_respondeu, impressao)
             try:
                 guardar(appid, vazio)
-            except OSError as erro:
+            except (OSError, ValueError) as erro:
                 logging.warning("Catálogo de conquistas de %s não gravado: %s", appid, erro)
             return Renovacao(vazio, recusada)
-        return Renovacao(anterior, recusada, rede_falhou)
+        return Renovacao(anterior, recusada, falha)
 
     porcentagens = {
         info.nome.upper(): info.porcentagem
@@ -461,7 +502,7 @@ def renovar(
         if info.porcentagem is not None
     }
     buscou_a_raridade = False
-    if rede and not rede_falhou:
+    if rede and falha is None:
         try:
             porcentagens.update(
                 ler_porcentagens(
@@ -470,8 +511,8 @@ def renovar(
             )
             buscou_a_raridade = True
         except (ChaveRecusada, RequestException, ValueError, RecursionError) as erro:
-            rede_falhou = isinstance(erro, RequestException)
-            logging.info("Raridade das conquistas indisponível para %s: %s", appid, erro)
+            falha = _falha(erro)
+            logging.info("Raridade das conquistas indisponível para %s: %s", appid, type(erro).__name__)
 
     conquistas = tuple(com_porcentagens(infos, porcentagens))
     sem_raridade = not buscou_a_raridade and not any(
@@ -480,9 +521,9 @@ def renovar(
     cat = Catalogo(conquistas, agora, com_chave, impressao, sem_raridade)
     try:
         guardar(appid, cat)
-    except OSError as erro:
+    except (OSError, ValueError) as erro:
         logging.warning("Catálogo de conquistas de %s não gravado: %s", appid, erro)
-    return Renovacao(cat, recusada, rede_falhou)
+    return Renovacao(cat, recusada, falha)
 
 
 def obter(

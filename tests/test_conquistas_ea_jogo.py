@@ -42,6 +42,12 @@ def test_normalizar(titulo, esperado):
     assert normalizar(titulo) == esperado
 
 
+def test_normalizar_mantem_alfabetos_nao_latinos():
+    assert normalizar("ペルソナ5") != normalizar("ドラゴン5")
+    assert normalizar("Ведьмак 3") == "ведьмак3"
+    assert normalizar("™ ...") == ""
+
+
 def test_candidato_pela_chave(tmp_path):
     _xml(tmp_path, _titulos(pt="Battlefield™ 6", en="Battlefield 6 EN"))
     achado = candidato([tmp_path], _chaves(("DisplayName", str(tmp_path))))
@@ -145,3 +151,14 @@ def test_chaves_do_registro_sem_winreg_nao_levanta(monkeypatch):
 
     monkeypatch.setattr(jogo.winreg, "OpenKey", falha)
     assert _CHAVES_REAL() == []
+
+
+def test_executavel_em_subpasta_de_qualquer_profundidade(tmp_path):
+    raiz = tmp_path / "Jedi Survivor"
+    fundo = raiz / "SwGame" / "Binaries" / "Win64"
+    fundo.mkdir(parents=True)
+    _xml(raiz, _titulos(pt="Jedi"))
+    chaves = _chaves(("Fora", str(tmp_path / "Jedi")), ("DN", str(raiz)), ("Relativa", "SwGame"))
+    achado = candidato([fundo, fundo.parent, raiz / "SwGame"], chaves)
+    # A chave do `ea-jogos.json` continua sendo a pasta de instalação.
+    assert achado == Candidato(os.path.normcase(str(raiz.resolve())), "Jedi", ("Jedi", "DN"))

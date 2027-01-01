@@ -390,3 +390,13 @@ def test_eh_jogo_da_steam():
     assert arquivos.eh_jogo_da_steam("steam://rungameid/570")
     assert not arquivos.eh_jogo_da_steam('"C:\\Jogos\\x.exe"')
     assert not arquivos.eh_jogo_da_steam("")
+
+
+@pytest.mark.parametrize("caminho", [r"\\srv\x", "//srv/x", r"\\?\UNC\srv\x", r"\??\UNC\srv\x", r" \??\UNC\srv\x", "/??/UNC/srv/x"])
+def test_caminho_de_rede_em_todas_as_formas(caminho):
+    assert arquivos.eh_caminho_de_rede(caminho)
+
+
+@pytest.mark.parametrize("caminho", [r"C:\Jogos\a.lnk", "C:/Jogos", r"\Jogos", "", None])
+def test_caminho_que_nao_e_de_rede(caminho):
+    assert not arquivos.eh_caminho_de_rede(caminho)

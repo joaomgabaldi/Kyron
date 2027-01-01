@@ -13,6 +13,7 @@ import http.server
 import logging
 import os
 import secrets
+import socket
 import threading
 import time
 import urllib.parse
@@ -40,6 +41,7 @@ class Resultado(enum.Enum):
     FALHOU = enum.auto()
     SEM_NAVEGADOR = enum.auto()
     PRAZO_ESGOTADO = enum.auto()
+    SEM_PORTA = enum.auto()
 
 
 def _abrir_navegador(url: str) -> None:
@@ -54,6 +56,18 @@ def _pagina(texto: str) -> bytes:
         f'<!doctype html><html lang="{idioma.atual()}"><meta charset="utf-8"><title>Kyron</title>'
         f'<body style="font-family:sans-serif;margin:3em"><p>{html.escape(texto)}</p></body></html>'
     ).encode("utf-8")
+
+
+class _Servidor(http.server.ThreadingHTTPServer):
+    # Uma thread por conexão: a conexão ociosa não segura a volta real nem o laço do prazo, e fechar o servidor não espera por elas.
+    daemon_threads = True
+    block_on_close = False
+    # No Windows, o `SO_REUSEADDR` do `HTTPServer` deixa outro programa escutar na mesma porta e ficar com a volta do login.
+    allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class Pedido:
@@ -77,10 +91,7 @@ class Pedido:
             def log_message(self, *_args) -> None:
                 pass
 
-        # Uma thread por conexão (daemon): a conexão ociosa não segura a volta real nem o laço do prazo, e fechar o servidor não espera por elas.
-        self._servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Volta)
-        self._servidor.daemon_threads = True
-        self._servidor.block_on_close = False
+        self._servidor = _Servidor(("127.0.0.1", 0), _Volta)
         self._servidor.timeout = 0.2
         self._trocando = False
         self.porta: int = self._servidor.server_port
@@ -212,7 +223,7 @@ def entrar(
     abrir: Callable[[str], None] = _abrir_navegador,
     prazo: float = 300,
 ) -> Pedido:
-    """Abre o login no navegador. Thread principal; `ao_terminar` roda nela."""
+    """Abre o login no navegador. Thread principal; `ao_terminar` roda nela. Levanta ``OSError`` se a porta local não abriu."""
     global _pendente  # pylint: disable=global-statement
     cancelar_pendente()
     pedido = Pedido(ao_terminar, prazo)

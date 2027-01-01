@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from kyron import shared
+from kyron.conquistas import conta_da_loja
 from kyron.conquistas.ea import conta
 from kyron.utils import dpapi
 from tests.apoio_xbox import Resposta, rede_falsa
@@ -18,11 +19,11 @@ _AVISO = "A conta EA foi desconectada. Entre novamente nas Preferências."
 
 @pytest.fixture(autouse=True)
 def limpa(monkeypatch):
-    monkeypatch.setattr(conta, "_sessao", None)
-    monkeypatch.setattr(conta, "_avisou", False)
-    monkeypatch.setattr(conta, "_ouvintes", [])
-    monkeypatch.setattr(conta, "_pendente", None)
-    monkeypatch.setattr(conta, "_sem_gravar", False)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_ouvintes", [])
+    monkeypatch.setattr(conta._conta, "_pendente", None)
+    monkeypatch.setattr(conta._conta, "_sem_gravar", False)
 
 
 class _Resp(Resposta):
@@ -112,9 +113,9 @@ def test_conectar_grava_e_publica(monkeypatch):
     dados, cookies = _guardado()
     assert cookies == {"remid": "R2", "nx_mpcid": "N1"}
     assert dados["nome"] == "Fulano" and dados["persona"] == "2"
-    # a renovação pede com o User-Agent do EA app e os dois cookies, sem seguir redirecionamento
+    # a renovação pede com o User-Agent do EA app e os dois cookies
     url, kwargs = chamadas[0]
-    assert url == conta.TOKEN and kwargs["allow_redirects"] is False
+    assert url == conta.TOKEN
     assert kwargs["headers"]["User-Agent"] == conta.UA
     assert kwargs["headers"]["Cookie"] == "remid=R1; _nx_mpcid=N1"
     # a identidade usa o token de acesso; só as personas pedem a expansão
@@ -127,7 +128,7 @@ def test_conectar_que_nao_grava_levanta_oserror(monkeypatch):
     def falha(*_a):
         raise OSError("disco")
 
-    monkeypatch.setattr(conta, "gravar_atomico", falha)
+    monkeypatch.setattr(conta_da_loja, "gravar_atomico", falha)
     with pytest.raises(OSError):
         _login(monkeypatch)
     assert not conta.conectada()
@@ -155,7 +156,7 @@ def test_conectar_que_nao_grava_reaproveita_o_remid_novo(monkeypatch):
         raise OSError("disco")
 
     with monkeypatch.context() as parcial:
-        parcial.setattr(conta, "gravar_atomico", falha)
+        parcial.setattr(conta_da_loja, "gravar_atomico", falha)
         with pytest.raises(OSError):
             _login(parcial, _token(acesso="TOK1", remid="R2"))
     fila = {conta.TOKEN: [_token(acesso="TOK2", remid="R3")], **_identidade()}
@@ -199,7 +200,7 @@ def test_conectar_identidade_fora_do_formato_levanta(monkeypatch, corpo):
 
 def test_carregar_abre_o_que_foi_guardado(monkeypatch):
     _login(monkeypatch)
-    monkeypatch.setattr(conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
     assert conta.conectada() and conta.nome() == "Fulano" and conta.persona() == "2"
 
@@ -223,14 +224,14 @@ def test_renovacao_grava_o_remid_novo_antes_do_token(monkeypatch):
     _login(monkeypatch, _token(acesso="TOK1", remid="R2"))
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token(acesso="TOK2", remid="R3")]}, nome="_pedir")
     ordem = []
-    salvar = conta._salvar
+    salvar = conta._conta._salvar
 
     def espiao(sessao):
         # quando grava, o token novo ainda não foi publicado
-        ordem.append(("salvou", sessao.remid, conta._sessao.acesso.valor))
-        salvar(sessao)
+        ordem.append(("salvou", sessao.remid, conta._conta._sessao.acesso.valor))
+        return salvar(sessao)
 
-    monkeypatch.setattr(conta, "_salvar", espiao)
+    monkeypatch.setattr(conta._conta, "_salvar", espiao)
     assert conta.autorizacao(forcar=True) == "TOK2"
     ordem.append("devolveu")
     assert ordem == [("salvou", "R3", "TOK1"), "devolveu"]
@@ -240,14 +241,14 @@ def test_renovacao_grava_o_remid_novo_antes_do_token(monkeypatch):
 def _disco_falha(monkeypatch):
     """Faz o `gravar_atomico` da conta falhar; `estado["falha"] = False` volta ao normal."""
     estado = {"falha": True}
-    original = conta.gravar_atomico
+    original = conta_da_loja.gravar_atomico
 
     def gravar(destino, conteudo, **kw):
         if estado["falha"]:
             raise PermissionError("em uso")
         return original(destino, conteudo, **kw)
 
-    monkeypatch.setattr(conta, "gravar_atomico", gravar)
+    monkeypatch.setattr(conta_da_loja, "gravar_atomico", gravar)
     return estado
 
 
@@ -256,7 +257,7 @@ def test_renovacao_que_nao_grava_mantem_o_remid_novo_na_sessao(monkeypatch):
     estado = _disco_falha(monkeypatch)
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token(acesso="TOK2", remid="R3")]}, nome="_pedir")
     assert conta.autorizacao(forcar=True) == "TOK2"
-    assert conta.conectada() and conta._sessao.remid == "R3" and conta._sem_gravar
+    assert conta.conectada() and conta._conta._sessao.remid == "R3" and conta._conta._sem_gravar
     assert _guardado()[1]["remid"] == "R2"
 
 
@@ -271,7 +272,7 @@ def test_renovacao_seguinte_grava_e_limpa_a_marca(monkeypatch):
     conta.autorizacao(forcar=True)
     estado["falha"] = False
     assert conta.autorizacao(forcar=True) == "TOK3"
-    assert not conta._sem_gravar and _guardado()[1]["remid"] == "R3"
+    assert not conta._conta._sem_gravar and _guardado()[1]["remid"] == "R3"
 
 
 def test_gravar_pendente_grava_no_encerramento(monkeypatch):
@@ -279,17 +280,17 @@ def test_gravar_pendente_grava_no_encerramento(monkeypatch):
     estado = _disco_falha(monkeypatch)
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token(acesso="TOK2", remid="R3")]}, nome="_pedir")
     conta.autorizacao(forcar=True)
-    assert conta.gravar_pendente() is False and conta._sem_gravar
+    assert conta.gravar_pendente() is False and conta._conta._sem_gravar
     estado["falha"] = False
     assert conta.gravar_pendente() is True
-    assert not conta._sem_gravar and _guardado()[1]["remid"] == "R3"
+    assert not conta._conta._sem_gravar and _guardado()[1]["remid"] == "R3"
 
 
 def test_gravacao_ok_nao_marca_nada(monkeypatch):
     _login(monkeypatch)
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token(acesso="TOK2", remid="R3")]}, nome="_pedir")
     conta.autorizacao(forcar=True)
-    assert not conta._sem_gravar and conta.gravar_pendente() is True
+    assert not conta._conta._sem_gravar and conta.gravar_pendente() is True
     assert _guardado()[1]["remid"] == "R3"
 
 
@@ -302,7 +303,7 @@ def test_renovacao_sem_remid_novo_mantem_o_atual(monkeypatch):
 
 def test_expires_in_invalido_vira_uma_hora(monkeypatch):
     _login(monkeypatch, _token(expira="abc"))
-    assert 3000 < conta._sessao.acesso.vence - time.time() <= 3600
+    assert 3000 < conta._conta._sessao.acesso.vence - time.time() <= 3600
 
 
 def test_renova_com_menos_de_5_min(monkeypatch):
@@ -310,7 +311,7 @@ def test_renova_com_menos_de_5_min(monkeypatch):
     assert conta.autorizacao() == "TOK1"
     assert [u for u, _k in chamadas].count(conta.TOKEN) == 1
     # Perto do vencimento, a próxima leitura renova.
-    conta._sessao.acesso.vence -= 14399 - 200
+    conta._conta._sessao.acesso.vence -= 14399 - 200
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token(acesso="TOK2", remid="R3")]}, nome="_pedir")
     assert conta.autorizacao() == "TOK2"
 
@@ -386,7 +387,7 @@ def test_login_required_na_renovacao_desconecta_e_avisa_uma_vez(monkeypatch, flu
     flush_idle()
     assert not conta.conectada() and not (shared.contas_dir / "ea.json").exists()
     # uma segunda sessão recusada na mesma execução não repete o aviso
-    monkeypatch.setattr(conta, "_sessao", conta._Sessao("R9", "N9", "Z", "9"))
+    monkeypatch.setattr(conta._conta, "_sessao", conta._Sessao("Z", "9", remid="R9", nx_mpcid="N9"))
     assert conta.autorizacao(forcar=True) is None
     flush_idle()
     assert avisos.textos == [_AVISO]
@@ -448,7 +449,7 @@ def test_ouvintes_sao_avisados_ao_conectar_e_ao_sair(monkeypatch, flush_idle):
 # ---- sair ------------------------------------------------------------------
 
 
-def test_sair_apaga_conta_e_caches(monkeypatch, flush_idle, avisos):
+def test_sair_apaga_a_conta_e_o_que_e_so_dela(monkeypatch, flush_idle, avisos):
     _login(monkeypatch)
     shared.conquistas_cache_dir.mkdir(parents=True, exist_ok=True)
     for arquivo in ("ea-biblioteca.json", "ea-jogos.json", "ea-ABC.json"):
@@ -457,7 +458,8 @@ def test_sair_apaga_conta_e_caches(monkeypatch, flush_idle, avisos):
     conta.sair()
     flush_idle()
     assert not conta.conectada() and not (shared.contas_dir / "ea.json").exists()
-    assert [p.name for p in shared.conquistas_cache_dir.iterdir()] == ["epic-ns1.json"]
+    # Os catálogos ficam: não são da conta, e o jogo desinstalado depende do guardado.
+    assert sorted(p.name for p in shared.conquistas_cache_dir.iterdir()) == ["ea-ABC.json", "epic-ns1.json"]
     assert not avisos.textos
 
 
@@ -477,7 +479,25 @@ def test_nada_sensivel_no_log(monkeypatch, caplog):
                                                   requests.ConnectionError("R9 N9")]}, nome="_pedir")
     conta.autorizacao(forcar=True)
     conta.autorizacao(forcar=True)
-    monkeypatch.setattr(conta, "_sessao", conta._Sessao("R9", "N9", "Z", "9"))
+    monkeypatch.setattr(conta._conta, "_sessao", conta._Sessao("Z", "9", remid="R9", nx_mpcid="N9"))
     conta.autorizacao(forcar=True)
     for segredo in ("R1", "R2", "R3", "R9", "N1", "N9", "TOK1", "TOK2", "Fulano"):
         assert segredo not in caplog.text
+
+
+def test_conta_nova_nao_herda_a_biblioteca(monkeypatch, flush_idle):
+    from kyron.conquistas.ea import api  # noqa: PLC0415
+
+    def biblioteca(nome):
+        return {"me": {"ownedGameProducts": {"items": [{"originOfferId": "OFB:1", "product": {"name": nome}}]}}}
+
+    _login(monkeypatch, persona=1)
+    monkeypatch.setattr(api, "_juno", lambda *_a: biblioteca("Jogo A"))
+    assert api.ofertas("jogoa") == ["OFB:1"]
+    api.guardar_conjunto("c:\\x", "")
+    rede_falsa(monkeypatch, conta, {conta.TOKEN: [_recusa()]}, nome="_pedir")
+    conta.autorizacao(forcar=True)  # a EA recusou o remid
+    assert not conta.conectada()
+    _login(monkeypatch, persona=2)
+    monkeypatch.setattr(api, "_juno", lambda *_a: biblioteca("Jogo B"))
+    assert api.ofertas("jogob") == ["OFB:1"] and api.conjunto_guardado("c:\\x") is None

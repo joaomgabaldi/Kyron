@@ -229,3 +229,18 @@ def test_servidor_de_retorno_que_quebra_falha_em_vez_de_cancelar(monkeypatch, na
     resultados = []
     pedido = login.entrar(resultados.append, abrir=navegador.append)
     assert _esperar(pedido, resultados, flush_idle) == [login.Resultado.FALHOU]
+
+
+def test_outro_programa_nao_escuta_na_porta_do_login():
+    import socket  # noqa: PLC0415
+
+    servidor = login._Servidor(("127.0.0.1", 0), None)  # noqa: SLF001
+    try:
+        with socket.socket() as intruso:
+            intruso.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with pytest.raises(OSError):
+                intruso.bind(("127.0.0.1", servidor.server_port))
+        with pytest.raises(OSError):
+            login._Servidor(("127.0.0.1", servidor.server_port), None)  # noqa: SLF001
+    finally:
+        servidor.server_close()

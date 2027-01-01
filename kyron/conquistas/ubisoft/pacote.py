@@ -7,7 +7,6 @@ Só disco: roda em thread (varredura). O vigia, na thread principal, só lê o c
 
 import logging
 import re
-import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -18,10 +17,13 @@ from kyron.conquistas import catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 from kyron.conquistas.ubisoft import locais
 from kyron.conquistas.ubisoft.spool import PREFIXO
+from kyron.conquistas.saneamento import limpo
 from kyron.utils.gravar_atomico import gravar_atomico
 
 _ZIP_MAXIMO = 20 * 1024 * 1024
 _ENTRADAS_MAXIMAS = 2000
+# O que se lê de um ZIP, já expandido: 180 KB adulterados viram centenas de MB.
+_EXPANDIDO_MAXIMO = 64 * 1024 * 1024
 _LOC_MAXIMO = 1024 * 1024
 # O mesmo teto dos ícones baixados (`icones._MAX_BYTES`).
 _PNG_MAXIMO = 512 * 1024
@@ -69,7 +71,7 @@ def _linhas_do_loc(dados: bytes) -> dict[int, tuple[str, str]]:
             continue
         id_ = int(partes[0].strip())
         if 0 < id_ <= _ID_MAXIMO and id_ not in conquistas:
-            conquistas[id_] = (partes[1].strip(), partes[2].strip())
+            conquistas[id_] = (limpo(partes[1]), limpo(partes[2]))
     return conquistas
 
 
@@ -84,38 +86,6 @@ def _escolher(idiomas: dict[str, dict[int, tuple[str, str]]]) -> dict[int, tuple
     return {}
 
 
-def _ler_zip(caminho: Path) -> tuple[dict[int, tuple[str, str]], dict[int, bytes]]:
-    if caminho.stat().st_size > _ZIP_MAXIMO:
-        raise _Ilegivel("ZIP grande demais")
-    idiomas: dict[str, dict[int, tuple[str, str]]] = {}
-    icones: dict[int, bytes] = {}
-    with zipfile.ZipFile(caminho) as arquivo:
-        infos = arquivo.infolist()
-        if len(infos) > _ENTRADAS_MAXIMAS:
-            raise _Ilegivel("entradas demais")
-        for info in infos:
-            nome = info.filename
-            # Só nomes simples: nada de pasta, `..` ou barra (nada sai da pasta do produto).
-            if info.is_dir() or "/" in nome or "\\" in nome or ".." in nome:
-                continue
-            if achado := _LOC.fullmatch(nome):
-                dados = _ler_entrada(arquivo, info, _LOC_MAXIMO)
-                if dados is None:
-                    logging.info("Catálogo de conquistas da Ubisoft: idioma grande demais; ignorado")
-                    continue
-                idiomas[achado.group(1)] = _linhas_do_loc(dados)
-            elif achado := _PNG.fullmatch(nome):
-                dados = _ler_entrada(arquivo, info, _PNG_MAXIMO)
-                if dados is None:
-                    logging.info("Catálogo de conquistas da Ubisoft: ícone grande demais; ignorado")
-                    continue
-                icones[int(achado.group(1))] = dados
-    conquistas = _escolher(idiomas)
-    if not conquistas:
-        raise _Ilegivel("sem idioma legível")
-    return conquistas, icones
-
-
 def _gravar_icone(destino: Path, dados: bytes) -> bool:
     """Grava como `icones._resolver`: duas varreduras podem gravar o mesmo ícone."""
     try:
@@ -126,32 +96,60 @@ def _gravar_icone(destino: Path, dados: bytes) -> bool:
     return True
 
 
-def _montar(produto: str, caminho: Path) -> Catalogo:
-    conquistas, icones = _ler_zip(caminho)
-    pasta = pasta_dos_icones(produto)
-    pasta.mkdir(parents=True, exist_ok=True)
-    infos = []
-    for id_ in sorted(conquistas):
-        titulo, descricao = conquistas[id_]
-        icone = ""
-        if id_ in icones:
-            destino = pasta / f"{id_}.png"
-            if _gravar_icone(destino, icones[id_]):
-                icone = str(destino)
-        infos.append(ConquistaInfo(f"{PREFIXO}{id_}", titulo, descricao, icone, "", False))
-    return Catalogo(tuple(infos), int(time.time()), False)
+def _montar(produto: str, caminho: Path, gravado_em: int) -> Catalogo:
+    if caminho.stat().st_size > _ZIP_MAXIMO:
+        raise _Ilegivel("ZIP grande demais")
+    idiomas: dict[str, dict[int, tuple[str, str]]] = {}
+    pngs: dict[int, zipfile.ZipInfo] = {}
+    icones: dict[int, str] = {}
+    restam = _EXPANDIDO_MAXIMO
+    with zipfile.ZipFile(caminho) as arquivo:
+        entradas = arquivo.infolist()
+        if len(entradas) > _ENTRADAS_MAXIMAS:
+            raise _Ilegivel("entradas demais")
+        for entrada in entradas:
+            # Só nomes simples: nada de pasta, `..` ou barra casa com os dois padrões.
+            if achado := _LOC.fullmatch(entrada.filename):
+                dados = _ler_entrada(arquivo, entrada, min(_LOC_MAXIMO, restam))
+                if dados is None:
+                    logging.info("Catálogo de conquistas da Ubisoft: idioma grande demais; ignorado")
+                    continue
+                restam -= len(dados)
+                idiomas[achado.group(1)] = _linhas_do_loc(dados)
+            elif achado := _PNG.fullmatch(entrada.filename):
+                pngs[int(achado.group(1))] = entrada
+        conquistas = _escolher(idiomas)
+        if not conquistas:
+            raise _Ilegivel("sem idioma legível")
+        # Um ícone por vez, só os das conquistas do idioma escolhido, direto para o disco.
+        for id_ in sorted(conquistas.keys() & pngs.keys()):
+            dados = _ler_entrada(arquivo, pngs[id_], min(_PNG_MAXIMO, restam))
+            if dados is None:
+                logging.info("Catálogo de conquistas da Ubisoft: ícone grande demais; ignorado")
+                continue
+            restam -= len(dados)
+            destino = pasta_dos_icones(produto) / f"{id_}.png"
+            if _gravar_icone(destino, dados):
+                icones[id_] = str(destino)
+    infos = (
+        ConquistaInfo(f"{PREFIXO}{id_}", titulo or str(id_), descricao, icones.get(id_, ""), "", False)
+        for id_, (titulo, descricao) in sorted(conquistas.items())
+    )
+    # A data do ZIP, não a de agora: é ela que diz se ele mudou, mesmo com o relógio errado.
+    return Catalogo(tuple(infos), gravado_em, False)
 
 
 def obter(produto: str) -> tuple[Optional[Catalogo], bool]:
-    """O catálogo do produto e se foi refeito agora. Nunca levanta. Refaz só quando o ZIP é mais novo que o guardado (o Ubisoft Connect o regrava ao fechar o jogo); sem ZIP, ou com ZIP ruim, vale o guardado."""
+    """O catálogo do produto e se foi refeito agora. Nunca levanta. Refaz só quando a data do ZIP não é a do guardado (o Ubisoft Connect o regrava ao fechar o jogo); sem ZIP, ou com ZIP ruim, vale o guardado."""
     guardado = catalogo.em_cache(chave(produto))
     try:
         caminho = locais.pacote(produto)
         if caminho is None:
             return guardado, False
-        if guardado is not None and guardado.obtido_em >= int(caminho.stat().st_mtime):
+        gravado_em = int(caminho.stat().st_mtime)
+        if guardado is not None and guardado.obtido_em == gravado_em:
             return guardado, False
-        novo = _montar(produto, caminho)
+        novo = _montar(produto, caminho, gravado_em)
         catalogo.guardar(chave(produto), novo)
         return novo, True
     except (_Ilegivel, *_ERROS_DO_ZIP) as erro:

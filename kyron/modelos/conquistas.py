@@ -24,6 +24,7 @@ from kyron.conquistas.progresso import Linha, Progresso
 from kyron.modelos.ordem import _url_da_capa  # noqa: PLC2701
 from kyron.playstation import versoes
 from kyron.utils import game_logo
+from kyron.utils.constantes import INSTANTE_MAXIMO
 from kyron.utils.relative_date import relative_date
 from kyron.utils.thread_principal import eh_thread_principal, na_thread_principal
 
@@ -41,14 +42,11 @@ def _agora() -> float:
 
 
 def data_por_extenso(quando: int) -> Optional[str]:
-    """A data por extenso; ``None`` se o carimbo não couber num calendário: o histórico aceita qualquer inteiro de 64 bits, e
-    ``datetime.fromtimestamp`` levanta OverflowError, OSError ou ValueError para os absurdos (no Windows, qualquer negativo).
-    """
-    try:
-        texto = str(relative_date(quando))
-    except (OverflowError, OSError, ValueError):
-        logging.getLogger(__name__).debug("Carimbo fora do calendário: %r", quando)
+    """A data por extenso; ``None`` se o carimbo não couber num calendário: o histórico aceita qualquer inteiro de 64 bits, e o
+    ``relative_date`` mostraria os absurdos como "hoje" ou 1970."""
+    if not 0 <= quando < INSTANTE_MAXIMO:
         return None
+    texto = str(relative_date(quando))
     # `relative_date` devolve minúsculas, para seguir um rótulo com dois-pontos; aqui a data aparece sozinha.
     return texto[:1].upper() + texto[1:]
 

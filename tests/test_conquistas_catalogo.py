@@ -13,6 +13,7 @@ from requests.exceptions import ConnectionError as ErroDeConexao
 from kyron import shared
 from kyron.conquistas import arquivos, catalogo
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
+from kyron.conquistas.cliente_da_loja import FalhaDeRede, LojaIndisponivel, RespostaRuim, limitador_unico
 from tests.apoio_conquistas import kv_bytes, schema_de_teste
 
 SCHEMA = {
@@ -270,8 +271,7 @@ def test_com_chave_sem_rede_e_sem_cache_usa_o_arquivo_do_jogo(monkeypatch, schem
     assert catalogo.vencido(cat, 11, catalogo._impressao("abc"))
 
 
-def test_criacao_do_limitador_e_uma_so(monkeypatch):
-    monkeypatch.setattr(catalogo, "_limitador", None)
+def test_criacao_do_limitador_e_uma_so():
     criados = []
 
     class Falso:
@@ -279,9 +279,9 @@ def test_criacao_do_limitador_e_uma_so(monkeypatch):
             time.sleep(0.02)  # alarga a janela da corrida
             criados.append(self)
 
-    monkeypatch.setattr(catalogo, "SteamWebApiLimiter", Falso)
+    limite = limitador_unico(Falso)
     achados = []
-    fios = [threading.Thread(target=lambda: achados.append(catalogo._limite())) for _ in range(8)]
+    fios = [threading.Thread(target=lambda: achados.append(limite())) for _ in range(8)]
     for fio in fios:
         fio.start()
     for fio in fios:
@@ -445,7 +445,7 @@ def _sem_pedidos(monkeypatch):
     return chamadas
 
 
-def test_falha_de_rede_no_schema_marca_rede_falhou(monkeypatch, schema):
+def test_falha_de_rede_no_schema_e_devolvida(monkeypatch, schema):
     schema.set_string("conquistas-chave-steam", "abc")
     monkeypatch.setattr(catalogo, "_local", lambda _exe: [INFO])
     monkeypatch.setattr(
@@ -453,21 +453,21 @@ def test_falha_de_rede_no_schema_marca_rede_falhou(monkeypatch, schema):
         "_pedir",
         _pedidos({"GetSchemaForGame": ErroDeConexao(), "GetGlobal": ErroDeConexao()}),
     )
-    assert catalogo.renovar("570", "", agora=10).rede_falhou
+    assert type(catalogo.renovar("570", "", agora=10).falha) is FalhaDeRede
 
 
-def test_falha_de_rede_nas_porcentagens_marca_rede_falhou(monkeypatch):
+def test_falha_de_rede_nas_porcentagens_e_devolvida(monkeypatch):
     monkeypatch.setattr(catalogo, "_local", lambda _exe: [INFO])
     monkeypatch.setattr(catalogo, "_pedir", _pedidos({"GetGlobal": ErroDeConexao()}))
     renovacao = catalogo.renovar("570", "", agora=10)
-    assert renovacao.rede_falhou
+    assert type(renovacao.falha) is FalhaDeRede
     assert renovacao.catalogo.conquistas == (INFO,)  # o arquivo do jogo vale
 
 
-def test_sucesso_nao_marca_rede_falhou(monkeypatch):
+def test_sucesso_nao_tem_falha(monkeypatch):
     monkeypatch.setattr(catalogo, "_local", lambda _exe: [INFO])
     monkeypatch.setattr(catalogo, "_pedir", _pedidos({"GetGlobal": PORCENTAGENS}))
-    assert not catalogo.renovar("570", "", agora=10).rede_falhou
+    assert catalogo.renovar("570", "", agora=10).falha is None
 
 
 def test_resposta_ilegivel_nao_conta_como_rede_fora(monkeypatch, schema):
@@ -476,7 +476,7 @@ def test_resposta_ilegivel_nao_conta_como_rede_fora(monkeypatch, schema):
     monkeypatch.setattr(
         catalogo, "_pedir", _pedidos({"GetSchemaForGame": ValueError(), "GetGlobal": {}})
     )
-    assert not catalogo.renovar("570", "", agora=10).rede_falhou
+    assert type(catalogo.renovar("570", "", agora=10).falha) is RespostaRuim
 
 
 def test_sem_rede_usa_o_cache_vencido_sem_pedir(monkeypatch, schema):
@@ -486,7 +486,7 @@ def test_sem_rede_usa_o_cache_vencido_sem_pedir(monkeypatch, schema):
     pedidos = _sem_pedidos(monkeypatch)
     renovacao = catalogo.obter("570", "", agora=10**9, rede=False)
     assert renovacao.catalogo == anterior
-    assert not renovacao.rede_falhou
+    assert renovacao.falha is None
     assert pedidos == []
 
 
@@ -542,7 +542,7 @@ def test_falha_de_rede_nao_vira_cache_negativo(monkeypatch, schema):
     monkeypatch.setattr(catalogo, "_local", lambda _exe: [])
     monkeypatch.setattr(catalogo, "_pedir", _pedidos({"GetSchemaForGame": ErroDeConexao()}))
     renovacao = catalogo.obter("570", "", agora=10)
-    assert renovacao.catalogo is None and renovacao.rede_falhou
+    assert renovacao.catalogo is None and renovacao.falha is not None
     assert catalogo.em_cache("570") is None
 
 
@@ -649,13 +649,13 @@ def test_guardar_nao_deixa_temporario_para_tras(monkeypatch):
 
 def test_guardar_tem_um_temporario_por_gravacao(monkeypatch):
     nomes = []
-    original = Path.write_text
+    original = Path.replace
 
-    def espiar(self, *args, **kwargs):
+    def espiar(self, alvo):
         nomes.append(self.name)
-        return original(self, *args, **kwargs)
+        return original(self, alvo)
 
-    monkeypatch.setattr(Path, "write_text", espiar)
+    monkeypatch.setattr(Path, "replace", espiar)
     catalogo.guardar("570", Catalogo((INFO,), 1, False))
     catalogo.guardar("570", Catalogo((INFO,), 2, False))
     assert len(set(nomes)) == 2 and all(n.endswith(".tmp") for n in nomes)
@@ -897,3 +897,64 @@ def test_sem_raridade_de_tipo_errado_no_cache_e_ilegivel(valor):
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(_cache_com(sem_raridade=valor), encoding="utf-8")
     assert catalogo.em_cache("570") is None
+
+
+def _http(status):
+    import requests  # noqa: PLC0415
+
+    def pedir(_url):
+        resposta = requests.Response()
+        resposta.status_code = status
+        resposta.raise_for_status()
+
+    return pedir
+
+
+@pytest.mark.parametrize(("status", "falha"), [(404, type(None)), (500, RespostaRuim), (429, LojaIndisponivel)])
+def test_erro_da_raridade_da_steam_nao_vira_rede_fora(monkeypatch, status, falha):
+    monkeypatch.setattr(catalogo, "_pedir", _http(status))
+    monkeypatch.setattr(catalogo, "_do_schema_local", lambda _appid: [INFO])
+    assert type(catalogo.renovar("570", "").falha) is falha
+
+
+def test_surrogate_no_arquivo_do_jogo_nao_perde_as_outras(tmp_path):
+    arquivo = tmp_path / "achievements.json"
+    arquivo.write_text(
+        '[{"name": "A", "displayName": "\\ud800", "icon": "\\ud800.png"}, {"name": "\\ud801"}, {"name": "B"}]', encoding="utf-8"
+    )
+    infos = catalogo.ler_steam_settings(arquivo)
+    assert [(i.nome, i.titulo, i.icone) for i in infos] == [("A", "?", ""), ("B", "B", "")]
+    catalogo.guardar("570", Catalogo(tuple(infos), 1, False))
+    assert len(catalogo.em_cache("570").conquistas) == 2
+
+
+def test_arquivo_do_jogo_grande_demais_e_ignorado(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogo, "_TETO_DO_ARQUIVO", 10)
+    arquivo = tmp_path / "achievements.json"
+    arquivo.write_text('[{"name": "A"}]', encoding="utf-8")
+    assert catalogo.ler_steam_settings(arquivo) == []
+
+
+def test_vazio_nao_troca_um_catalogo_com_conquistas(monkeypatch):
+    cheio, vazio = Catalogo((INFO,), 1, False), Catalogo((), 2, False)
+    catalogo.guardar("xbox-1", vazio)
+    assert catalogo.em_cache("xbox-1") == vazio
+    catalogo.guardar("xbox-1", cheio)
+    catalogo.guardar("xbox-1", vazio)
+    assert catalogo.em_cache("xbox-1") == cheio
+
+    def preso(_caminho):
+        raise PermissionError("em uso")
+
+    with monkeypatch.context() as parcial:
+        parcial.setattr(catalogo, "ler_json", preso)
+        with pytest.raises(OSError):
+            catalogo.guardar("xbox-1", vazio)
+    assert catalogo.em_cache("xbox-1") == cheio
+
+
+def test_em_dia_vale_sete_dias_e_um_sem_raridade():
+    agora = int(time.time())
+    for idade, sem_raridade, vale in ((6, False, True), (8, False, False), (2, True, False), (0, True, True)):
+        catalogo.guardar("xbox-1", Catalogo((INFO,), agora - idade * 86400, False, "", sem_raridade))
+        assert (catalogo.em_dia("xbox-1") is not None) is vale

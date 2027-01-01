@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 from xml.sax.saxutils import escape as _escapar
 
+from kyron import idioma
 from kyron.conquistas import catalogo, fontes, historico
 from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
 
@@ -88,7 +89,7 @@ def do_jogo(game: Any, dono_da_chave: Any = None) -> Optional[Progresso]:
 
 
 def porcentagem_em_texto(valor: float) -> str:
-    return f"{valor:.1f}%".replace(".", ",")
+    return f"{idioma.decimal(valor)}%"
 
 
 class Aparencia(NamedTuple):

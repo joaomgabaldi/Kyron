@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from kyron.conquistas.formatos import Desbloqueio
+from kyron.conquistas.saneamento import ler_com_teto
 
 PREFIXO = "UBI:"
 _TAMANHO_MAXIMO = 1024 * 1024
@@ -103,14 +104,13 @@ def _registro(dados: bytes, inicio: int, fim: int) -> Optional[Desbloqueio]:
 def ler_ou_none(caminho: Path) -> Optional[list[Desbloqueio]]:
     """As conquistas do `.spool`, ou None se ele não pôde ser lido agora (arquivo ausente é o caso normal: jogo nunca aberto neste PC, None sem log)."""
     try:
-        with open(caminho, "rb") as arquivo:
-            dados = arquivo.read(_TAMANHO_MAXIMO + 1)
+        dados = ler_com_teto(caminho, _TAMANHO_MAXIMO)
     except FileNotFoundError:
         return None
     except OSError as erro:
         logging.info("Progresso de conquistas da Ubisoft ilegível: %s", type(erro).__name__)
         return None
-    if len(dados) > _TAMANHO_MAXIMO:
+    except ValueError:
         logging.info("Progresso de conquistas da Ubisoft grande demais; ignorado")
         return None
     try:

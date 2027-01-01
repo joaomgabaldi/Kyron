@@ -57,6 +57,8 @@ class Vigia:
         self._fonte_glib: Optional[Any] = None
         # O titleId (Xbox), namespace (Epic) ou conjunto (EA) da fonte gravada.
         self._id = ""
+        # A conta do começo da sessão: o que vier depois de trocá-la é de outra pessoa.
+        self._conta: Optional[str] = None
         self._base_feita = False
         self._pedindo = False
         # Muda a cada iniciar/parar: a resposta de um pedido de antes é descartada.
@@ -80,6 +82,7 @@ class Vigia:
                 return
             self._loja = loja
             self._id = fonte.id
+            self._conta = loja.id_da_conta()
             self._inicio = self._relogio()
             self._base_feita = False
             self._pedindo = False
@@ -129,6 +132,10 @@ class Vigia:
             if geracao != self._geracao or not self.ativo:
                 return
             self._pedindo = False
+            if self._loja.id_da_conta() != self._conta:
+                # A varredura do fim da sessão lê a conta nova.
+                self.parar()
+                return
             if lidos is None:
                 # Sem resposta: rede fora (tenta no próximo tique) ou conta desconectada (fim).
                 if self._loja is None or not self._loja.conectada():

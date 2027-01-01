@@ -79,16 +79,16 @@ def test_epic_xbox_e_ea_enviam_o_idioma(lingua, monkeypatch):
 
     corpo = {}
 
-    monkeypatch.setattr(ea, "_autorizado", lambda _m, _u, _c, **kw: corpo.update(kw) or {"achievements": {}})
+    monkeypatch.setattr(ea._cliente, "autorizado", lambda _m, _u, _c, **kw: corpo.update(kw) or {"achievements": {}})
     monkeypatch.setattr(ea.conta, "persona", lambda: "1234567890123")
     ea._antiga("75158_193864_50844")
     assert corpo["params"]["lang"] == _par(lingua, "pt_BR", "en_US")
 
     enviados = []
-    monkeypatch.setattr(xbox, "_requisitar", lambda *a, **kw: enviados.append(kw["headers"]) or Resposta(200, {}))
-    monkeypatch.setattr(xbox.conta, "autorizacao", lambda forcar=False: ("UHS", "XSTS"))
+    monkeypatch.setattr(xbox._cliente, "requisitar", lambda *a, **kw: enviados.append(kw["headers"]) or Resposta(200, {}))
+    monkeypatch.setattr(xbox.conta, "autorizacao", lambda forcar=False, recusado=None: ("UHS", "XSTS"))
     monkeypatch.setattr(xbox.conta, "xuid", lambda: "2535400000000000")
-    monkeypatch.setattr(xbox, "_limite", lambda: contextlib.nullcontext())
+    monkeypatch.setattr(xbox._cliente, "limite", lambda: contextlib.nullcontext())
     xbox.ler("123")
     assert enviados[0]["Accept-Language"] == idioma.para_loja("xbox")
 
@@ -109,12 +109,11 @@ def test_cache_de_um_idioma_nao_vale_no_outro(monkeypatch):
 
 
 def test_biblioteca_da_ea_tem_um_cache_so(lingua):
-    nome = ea._arquivo_da_biblioteca().name
-    assert nome == "ea-biblioteca.json"
+    assert ea.conta.BIBLIOTECA == "ea-biblioteca.json"
     # Só guardam ids e progresso, sem texto de conquista: o nome não muda.
-    assert ea._arquivo_dos_jogos().name == "ea-jogos.json"
-    assert epic._arquivo_dos_produtos().name == "epic.produtos.json"
-    assert xbox._arquivo_dos_titulos().name == "xbox-titulos.json"
+    assert ea.conta.JOGOS == "ea-jogos.json"
+    assert epic._PRODUTOS == "epic.produtos.json"
+    assert xbox._INDICE == "xbox-titulos.json"
 
 
 def test_conquista_escondida_da_ea_usa_o_texto_traduzivel():

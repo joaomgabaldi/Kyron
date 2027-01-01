@@ -56,9 +56,9 @@ def rede(monkeypatch):
     estado = {"respostas": [], "pedidos": []}
     monkeypatch.setattr(conta, "conectada", lambda: True)
     monkeypatch.setattr(conta, "account_id", lambda: "c" * 32)
-    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False: "A2" if forcar else "A1")
-    monkeypatch.setattr(api, "_limite", lambda: _SemLimite())
-    monkeypatch.setattr(api, "_acesso_ja_renovado", None)
+    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False, recusado=None: "A2" if forcar else "A1")
+    monkeypatch.setattr(api._cliente, "limite", lambda: _SemLimite())
+    monkeypatch.setattr(api._cliente, "_acesso_forcado", None)
 
     def requisitar(metodo, url, **kwargs):
         estado["pedidos"].append((metodo, url, kwargs))
@@ -67,7 +67,7 @@ def rede(monkeypatch):
             raise resposta
         return resposta
 
-    monkeypatch.setattr(api, "_requisitar", requisitar)
+    monkeypatch.setattr(api._cliente, "requisitar", requisitar)
     return estado
 
 
@@ -170,19 +170,16 @@ def test_conta_nao_reconhecida_renova_uma_vez(rede):
 
 
 def test_conta_nao_reconhecida_duas_vezes_e_none_sem_desconectar(rede, monkeypatch):
-    recusas = []
-    monkeypatch.setattr(conta, "recusada", lambda: recusas.append(1))
     sem = _dado("progresso-sem-reconhecer.json")
     rede["respostas"] = [Resposta(200, _catalogo(_conquista())), Resposta(200, sem), Resposta(200, sem)]
     assert api.ler("ns1") is None
-    assert recusas == []
 
 
 def test_loja_que_nao_reconhece_a_conta_forca_a_renovacao_uma_vez_por_acesso(rede, monkeypatch):
     """O vigia consulta a cada 15 s: sem este teto seriam ~240 renovações por hora."""
     estado = {"acesso": "A1", "forcadas": 0}
 
-    def autorizacao(forcar=False):
+    def autorizacao(forcar=False, recusado=None):
         if forcar:
             estado["forcadas"] += 1
             estado["acesso"] = f"F{estado['forcadas']}"
@@ -222,14 +219,14 @@ def test_outro_4xx_e_none(rede):
 
 
 def test_sem_conta_e_none(rede, monkeypatch):
-    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False: None)
+    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False, recusado=None: None)
     monkeypatch.setattr(conta, "conectada", lambda: False)
     rede["respostas"] = [Resposta(200, _catalogo(_conquista()))]
     assert api.ler("ns1") is None
 
 
 def test_renovacao_que_falha_com_a_conta_conectada_e_falha_de_rede(rede, monkeypatch):
-    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False: None)
+    monkeypatch.setattr(conta, "autorizacao", lambda forcar=False, recusado=None: None)
     rede["respostas"] = [Resposta(200, _catalogo(_conquista()))]
     with pytest.raises(api.FalhaDeRede):
         api.ler("ns1")
@@ -366,11 +363,50 @@ def test_biblioteca_real_da_prova(rede):
 
 def test_corpo_sem_fim_e_falha_de_rede_e_fecha_a_resposta(monkeypatch, caplog):
     sem_fim = RespostaSemFim()
-    monkeypatch.setattr(api, "_limite", lambda: _SemLimite())
+    monkeypatch.setattr(api._cliente, "limite", lambda: _SemLimite())
     monkeypatch.setattr(requests, "request", lambda *_a, **_k: sem_fim)
     with caplog.at_level("DEBUG"):
         with pytest.raises(api.FalhaDeRede):
-            api._pedir("GET", "https://graphql.epic/segredo?token=ABC")
+            api._cliente.pedir("GET", "https://graphql.epic/segredo?token=ABC")
     assert sem_fim.fechada
     assert "segredo" not in caplog.text and "ABC" not in caplog.text
     assert "ResponseTooLargeError" in caplog.text
+
+
+def test_401_repetido_da_biblioteca_nao_desconecta(rede):
+    rede["respostas"] = [Resposta(401), Resposta(401)]
+    assert api.namespace_do_app("Sugar") is None
+
+
+def _sem_fim(rede, monkeypatch, cursor):
+    monkeypatch.setattr(api, "_PAGINAS_DA_BIBLIOTECA", 3)
+    rede["respostas"] = [Resposta(200, _biblioteca((f"app{n}", f"ns{n}"), cursor=cursor(n))) for n in range(5)]
+
+
+@pytest.mark.parametrize("cursor", [lambda n: f"c{n}", lambda _n: "igual"], ids=["teto", "pagina-repetida"])
+def test_biblioteca_cortada_nao_vira_completa(rede, monkeypatch, cursor):
+    _sem_fim(rede, monkeypatch, cursor)
+    assert api.namespace_do_app("app4") is None  # não se sabe, em vez de "fora da biblioteca"
+    pedidos = len(rede["pedidos"])
+    assert pedidos <= 3
+    assert api.namespace_do_app("app0") == "ns0"
+    assert api.namespace_do_app("app4") is None
+    assert len(rede["pedidos"]) == pedidos  # o que veio vale o dia inteiro
+
+
+def test_resposta_sem_lista_nao_apaga_o_catalogo(rede):
+    cheio = catalogo.Catalogo((catalogo.ConquistaInfo("EPIC:A", "T", "", "", "", False),), 1, False)
+    catalogo.guardar("epic-ns1", cheio)
+    rede["respostas"] = [Resposta(200, {"data": {"Achievement": {"productAchievementsRecordBySandbox": {
+        "productId": "p", "achievements": None}}}})]
+    api.ler("ns1")
+    assert catalogo.em_cache("epic-ns1") == cheio
+
+
+def test_textos_longos_ou_invisiveis_sao_limpos(rede):
+    rede["respostas"] = [
+        Resposta(200, _catalogo(_conquista(unlockedDisplayName="A\u202eB" + "x" * 5000, unlockedDescription="u\nm"))),
+        Resposta(200, _progresso()),
+    ]
+    (info,) = api.ler("ns1").catalogo.conquistas
+    assert info.titulo.startswith("ABx") and len(info.titulo) == 300 and info.descricao == "u m"

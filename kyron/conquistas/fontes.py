@@ -19,9 +19,11 @@ from kyron.conquistas import arquivos, contas, historico
 from kyron.conquistas.cache_de_leitura import CacheDeLeitura, assinatura
 from kyron.conquistas.ea import api as ea_api, conta as ea_conta, jogo as ea_jogo
 from kyron.conquistas.epic import api as epic_api, conta as epic_conta
+from kyron.conquistas.saneamento import ler_com_teto
 from kyron.conquistas.ubisoft import loja as ubisoft_loja, pacote as ubisoft_pacote
 from kyron.conquistas.xbox import api, conta
 from kyron.playstation import api as psn_api
+from kyron.utils.game_folder import game_folder
 from kyron.utils.run_executable import aumid_from_command
 
 XBOX = "xbox"
@@ -34,6 +36,8 @@ _NAMESPACE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # `com.epicgames.launcher://apps/<ns>%3A<item>%3A<AppName>?action=launch` (Playnite
 # `EpicLauncher.cs`) ou, nos atalhos antigos, `.../apps/<AppName>?...`.
 _URL_DA_EPIC = re.compile(r"com\.epicgames\.launcher://apps/([^?\"\s]+)", re.IGNORECASE)
+# Um caminho do Windows no comando; o `m:/` de `steam://` não conta.
+_CAMINHO = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 _TAMANHO_DO_MANIFEST = 1024 * 1024
 _MANIFESTS = 500
 SINAIS_DE_EMULADOR = frozenset(
@@ -151,7 +155,7 @@ def _ler_manifests(itens: tuple[Path, ...]) -> tuple[dict, ...]:
     lidos = []
     for item in itens:
         try:
-            dados = json.loads(item.read_text(encoding="utf-8-sig"))
+            dados = json.loads(ler_com_teto(item, _TAMANHO_DO_MANIFEST).decode("utf-8-sig"))
         except (OSError, ValueError, RecursionError):
             continue
         namespace = dados.get("CatalogNamespace") if isinstance(dados, dict) else None
@@ -171,7 +175,7 @@ def _manifests() -> tuple[dict, ...]:
     assinaturas = []
     for item in itens:
         marca = assinatura(item)
-        if marca is None or marca[2] > _TAMANHO_DO_MANIFEST:
+        if marca is None:
             continue
         validos.append(item)
         assinaturas.append(marca)
@@ -286,6 +290,12 @@ def do_jogo(game: Any) -> Optional[Fonte]:
             "Falha ao decidir a fonte das conquistas de %s", getattr(game, "name", "?"), exc_info=True
         )
         return None
+
+
+def desinstalado(game: Any) -> bool:
+    """Se o comando aponta para um arquivo ou pacote que não está mais no disco (ou o disco está fora). Um endereço (`steam://`) não diz. Olha o disco: só em thread."""
+    executavel = getattr(game, "executable", "") or ""
+    return bool(pfn(game) or _CAMINHO.search(executavel)) and game_folder(executavel) is None
 
 
 def gravada(game: Any) -> Optional[Fonte]:

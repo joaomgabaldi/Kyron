@@ -14,6 +14,8 @@ import struct
 from pathlib import Path
 from typing import Any, Optional
 
+from kyron.conquistas.saneamento import ler_com_teto
+
 LIMITE_DE_BYTES = 16 * 1024 * 1024
 LIMITE_DE_NIVEIS = 32
 
@@ -72,11 +74,10 @@ def ler_bytes(dados: bytes) -> Optional[dict[str, Any]]:
         return None
 
 
-def ler(caminho: Path) -> Optional[dict[str, Any]]:
+def ler(caminho: Path, teto: int = LIMITE_DE_BYTES) -> Optional[dict[str, Any]]:
     try:
-        with open(caminho, "rb") as arquivo:
-            dados = arquivo.read(LIMITE_DE_BYTES + 1)
-    except (OSError, ValueError) as erro:  # ValueError: caminho com NUL embutido
+        dados = ler_com_teto(caminho, teto)
+    except (OSError, ValueError) as erro:  # ValueError: grande demais, ou caminho com NUL embutido
         logging.info("KeyValues ilegível em %s: %s", caminho, type(erro).__name__)
         return None
     return ler_bytes(dados)

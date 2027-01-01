@@ -447,8 +447,8 @@ def test_desconectar_avisa_uma_vez_e_some_o_cartao_aberto(avisos, flush_idle, mo
     jogo = _jogo()
     catalogo.guardar("xbox-7", CAT)
     com_fonte(jogo, "xbox:7")
-    monkeypatch.setattr(conta, "_sessao", conta._Sessao("R1", "Jogador", "1"))  # noqa: SLF001
-    monkeypatch.setattr(conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_sessao", conta._Sessao("Jogador", "1", renovacao="R1"))  # noqa: SLF001
+    monkeypatch.setattr(conta._conta, "_avisou", False)
     detalhes = _Detalhes(jogo)
     sessao = _Detalhes(jogo)  # a sessão também só expõe `jogoId` e `alterado`
     modelo = ConquistasDoJogo(detalhes, sessao)
@@ -460,8 +460,8 @@ def test_desconectar_avisa_uma_vez_e_some_o_cartao_aberto(avisos, flush_idle, mo
     assert modelo.aberto is True
     assert modelo.sessao["visivel"] is True
 
-    conta.recusada()
-    conta.recusada()  # a segunda não acha mais conta
+    with conta._conta._trava:  # noqa: SLF001
+        conta._conta._desconectar(avisar=True)  # noqa: SLF001
     flush_idle()
 
     assert avisos.textos == ["A conta Microsoft foi desconectada. Entre novamente nas Preferências."]

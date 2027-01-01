@@ -5,28 +5,21 @@ Os endpoints são os do GDK (``achievements.xboxlive.com``, contrato 2; o 4 traz
 Roda só em thread (faz rede e pode esperar o limitador). Dado da rede, do jogo ou do cache é não confiável: o que não serve vira log e é descartado. Nada de token nem cabeçalho ``Authorization`` vai para o log, nem a mensagem de exceção do ``requests`` (pode trazer a URL): só o tipo e o status.
 """
 
-import json
 import logging
 import re
-import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
 from xml.etree import ElementTree
 
-import requests
-
-from kyron import idioma, shared
+from kyron import idioma
 from kyron.conquistas import arquivos, catalogo
-from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
+from kyron.conquistas.catalogo import ConquistaInfo
+from kyron.conquistas.cliente_da_loja import Cliente, FalhaDeRede  # noqa: F401  (`loja.py` a reexporta)
 from kyron.conquistas.contas import Leitura
 from kyron.conquistas.formatos import Desbloqueio
-from kyron.conquistas.saneamento import codifica, limpo, numero_finito, segundos_iso
+from kyron.conquistas.saneamento import chave_valida, ler_com_teto, limpo, numero_finito, segundos_iso, url_https
 from kyron.conquistas.xbox import conta
-from kyron.utils import download
-from kyron.utils.ler_json import ler_json
-from kyron.utils.gravar_atomico import gravar_atomico
-from kyron.utils.rate_limiter import RateLimiter
 
 # O contrato 4: as mesmas chaves do contrato 2, mais a raridade.
 CONTRATO = "4"
@@ -36,102 +29,35 @@ _TITULOS = "https://titlehub.xboxlive.com/titles/batch/decoration/detail"
 _PAGINAS = 10
 _SEM_XBOX_LIVE_VALE = 7 * 24 * 3600
 _TAMANHO_DO_CONFIG = 1024 * 1024
-_TEMPO = 15
 # Sem o tamanho, o serviço devolve a imagem inteira (1920x1080, alguns MB), acima
 # do limite de download de ícones em icones.py.
 _LADO_DO_ICONE = 128
 _TITULO_EM_HEX = re.compile(r"[0-9A-Fa-f]{1,8}")
 
 
-class FalhaDeRede(Exception):
-    """A Microsoft não respondeu como devia (rede, 5xx, 429, não-JSON)."""
+# O titleId de cada pacote, no cache.
+_INDICE = "xbox-titulos.json"
 
-
-class XboxLimiter(RateLimiter):
-    """Bem abaixo do limite por usuário que o Xbox Live aplica."""
-
-    refill_period_seconds = 60
-    refill_period_tokens = 30
-    burst_tokens = 10
-
-
-_limitador: Optional[XboxLimiter] = None
-_trava_do_limitador = threading.Lock()
-_trava_dos_titulos = threading.Lock()
-
-
-def _limite() -> XboxLimiter:
-    global _limitador  # pylint: disable=global-statement
-    with _trava_do_limitador:
-        if _limitador is None:
-            _limitador = XboxLimiter()
-        return _limitador
+_cliente = Cliente("Xbox", conta)
 
 
 def chave_do_catalogo(titulo: str) -> str:
     return f"xbox-{titulo}"
 
 
-def _requisitar(metodo: str, url: str, **kwargs: Any) -> requests.Response:
-    return download.request_capped(metodo, url, timeout=_TEMPO, **kwargs)
-
-
-def _pedir(metodo: str, url: str, contrato: str, aut: tuple[str, str], kwargs: dict) -> requests.Response:
-    uhs, xsts = aut
-    cabecalhos = {
-        "Authorization": f"XBL3.0 x={uhs};{xsts}",
-        "x-xbl-contract-version": contrato,
-        "Accept-Language": idioma.para_loja("xbox"),
-        "Accept": "application/json",
-    }
-    try:
-        with _limite():
-            return _requisitar(metodo, url, headers=cabecalhos, **kwargs)
-    except requests.RequestException as erro:
-        # Só o tipo: a mensagem do requests pode trazer a URL.
-        logging.info("Xbox: pedido falhou (%s)", type(erro).__name__)
-        raise FalhaDeRede() from None
-
-
-def _sem_autorizacao() -> None:
-    """`conta.autorizacao` devolveu None: sem conta (ou recusada e já desconectada) é None; conta ainda conectada é a renovação que falhou por rede, e quem varre precisa saber para parar de esperar o tempo limite de cada jogo."""
-    if conta.conectada():
-        logging.info("Xbox: a renovação do acesso falhou")
-        raise FalhaDeRede()
-    return None
-
-
 def _chamar(metodo: str, url: str, contrato: str, **kwargs: Any) -> Optional[Any]:
-    """O JSON da resposta. ``None``: sem conta, conta recusada ou resposta 4xx.
+    """O JSON da resposta. ``None``: sem conta, acesso recusado ou resposta 4xx. Levanta ``FalhaDeRede``."""
 
-    Levanta ``FalhaDeRede`` para rede, 5xx, 429, resposta que não é JSON e
-    renovação do acesso que falhou com a conta ainda conectada.
-    """
-    aut = conta.autorizacao()
-    if aut is None:
-        return _sem_autorizacao()
-    resposta = _pedir(metodo, url, contrato, aut, kwargs)
-    if resposta.status_code == 401:
-        aut = conta.autorizacao(forcar=True)
-        if aut is None:
-            return _sem_autorizacao()
-        resposta = _pedir(metodo, url, contrato, aut, kwargs)
-        if resposta.status_code == 401:
-            logging.info("Xbox: acesso recusado duas vezes; desconectando a conta")
-            conta.recusada()
-            return None
-    status = resposta.status_code
-    if status == 429 or status >= 500:
-        logging.info("Xbox: a Microsoft respondeu %s", status)
-        raise FalhaDeRede()
-    if status >= 400:
-        logging.info("Xbox: pedido recusado (%s)", status)
-        return None
-    try:
-        return resposta.json()
-    except (ValueError, RecursionError):
-        logging.info("Xbox: resposta que não é JSON")
-        raise FalhaDeRede() from None
+    def cabecalhos(acesso: tuple[str, str]) -> dict[str, str]:
+        uhs, xsts = acesso
+        return {
+            "Authorization": f"XBL3.0 x={uhs};{xsts}",
+            "x-xbl-contract-version": contrato,
+            "Accept-Language": idioma.para_loja("xbox"),
+            "Accept": "application/json",
+        }
+
+    return _cliente.autorizado(metodo, url, cabecalhos, **kwargs)
 
 
 def _titulo_valido(valor: Any) -> bool:
@@ -143,9 +69,9 @@ def _do_config(bases: list[Path]) -> Optional[str]:
     for base in bases:
         try:
             arquivo = Path(base) / "MicrosoftGame.config"
-            if not arquivo.is_file() or arquivo.stat().st_size > _TAMANHO_DO_CONFIG:
+            if not arquivo.is_file():
                 continue
-            raiz = ElementTree.parse(arquivo).getroot()
+            raiz = ElementTree.fromstring(ler_com_teto(arquivo, _TAMANHO_DO_CONFIG))
             elemento = next(
                 (e for e in raiz.iter() if isinstance(e.tag, str) and e.tag.endswith("TitleId")),
                 None,
@@ -161,29 +87,8 @@ def _do_config(bases: list[Path]) -> Optional[str]:
     return None
 
 
-def _arquivo_dos_titulos() -> Path:
-    return shared.conquistas_cache_dir / "xbox-titulos.json"
-
-
-def _ler_titulos() -> dict[str, Any]:
-    try:
-        dados = ler_json(_arquivo_dos_titulos())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError, RecursionError) as erro:
-        logging.info("Cache de títulos do Xbox ilegível (%s)", type(erro).__name__)
-        return {}
-    return dados if isinstance(dados, dict) else {}
-
-
 def _guardar_titulo(pfn: str, titulo: Optional[str]) -> None:
-    with _trava_dos_titulos:
-        dados = {chave: valor for chave, valor in _ler_titulos().items() if isinstance(valor, dict)}
-        dados[pfn] = {"titulo": titulo, "em": int(time.time())}
-        try:
-            gravar_atomico(_arquivo_dos_titulos(), json.dumps(dados, ensure_ascii=False))
-        except (OSError, ValueError) as erro:
-            logging.warning("Cache de títulos do Xbox não gravado: %s", type(erro).__name__)
+    _cliente.anotar_no_indice(_INDICE, pfn, {"titulo": titulo, "em": int(time.time())})
 
 
 def titulo_local(pfn: Optional[str], bases: list[Path]) -> Optional[str]:
@@ -197,7 +102,7 @@ def titulo_local(pfn: Optional[str], bases: list[Path]) -> Optional[str]:
         return do_config
     if not isinstance(pfn, str) or not pfn:
         return None
-    entrada = _ler_titulos().get(pfn)
+    entrada = _cliente.ler_indice(_INDICE).get(pfn)
     if not isinstance(entrada, dict):
         return None
     titulo = entrada.get("titulo")
@@ -256,8 +161,7 @@ def _icone(item: dict) -> str:
     for asset in assets if isinstance(assets, list) else []:
         if not isinstance(asset, dict) or asset.get("type") != "Icon":
             continue
-        url = asset.get("url")
-        if isinstance(url, str) and url.startswith("https://") and codifica(url):
+        if url := url_https(asset.get("url")):
             return _no_tamanho(url)
     return ""
 
@@ -276,17 +180,13 @@ def _info(item: Any) -> Optional[tuple[ConquistaInfo, Optional[Desbloqueio]]]:
     if not isinstance(item, dict):
         return None
     id_, nome = item.get("id"), item.get("name")
-    # O id vira a chave do histórico: um id que não grava em UTF-8 derruba a conquista.
-    if not isinstance(id_, str) or not id_.strip() or not codifica(id_) or not isinstance(nome, str):
+    if not chave_valida(id_) or not isinstance(nome, str):
         return None
-    descricao = item.get("description")
-    if not isinstance(descricao, str) or not descricao:
-        descricao = item.get("lockedDescription")
     chave = f"{PREFIXO}{id_}"
     info = ConquistaInfo(
         nome=chave,
-        titulo=limpo(nome).strip() or id_,
-        descricao=limpo(descricao) if isinstance(descricao, str) else "",
+        titulo=limpo(nome) or limpo(id_),
+        descricao=limpo(item.get("description")) or limpo(item.get("lockedDescription")),
         icone=_icone(item),
         icone_cinza="",
         oculta=item.get("isSecret") is True,
@@ -327,6 +227,8 @@ def _todas(titulo: str, extra: dict[str, str]) -> Optional[list[tuple[ConquistaI
         continuar = paginacao.get("continuationToken") if isinstance(paginacao, dict) else None
         if not isinstance(continuar, str) or not continuar:
             break
+    else:
+        logging.info("Xbox: conquistas de um título cortadas em %s páginas", _PAGINAS)
     return achadas
 
 
@@ -335,18 +237,7 @@ def ler(titulo: str) -> Optional[Leitura]:
     achadas = _todas(titulo, {})
     if achadas is None:
         return None
-    infos = tuple(info for info, _ in achadas)
-    cat = Catalogo(
-        infos,
-        int(time.time()),
-        False,
-        "",
-        sem_raridade=CONTRATO == "4" and bool(infos) and all(i.porcentagem is None for i in infos),
-    )
-    try:
-        catalogo.guardar(chave_do_catalogo(titulo), cat)
-    except (OSError, ValueError) as erro:
-        logging.warning("Catálogo de conquistas do Xbox não gravado: %s", type(erro).__name__)
+    cat = catalogo.guardar_da_loja(chave_do_catalogo(titulo), [info for info, _ in achadas])
     return Leitura(cat, [d for _, d in achadas if d is not None])
 
 

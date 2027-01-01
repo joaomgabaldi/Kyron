@@ -11,12 +11,15 @@ Só disco e registro: nunca levanta, só em thread. O teste de emulador fica em 
 import logging
 import os
 import re
-import unicodedata
 import winreg
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
+
+from kyron.conquistas import arquivos
+from kyron.conquistas.saneamento import ler_com_teto
+from kyron.utils.texto import sem_acento_nem_caixa
 
 _CHAVES = (
     r"SOFTWARE\EA Games",
@@ -34,9 +37,8 @@ class Candidato:
 
 
 def normalizar(titulo: str) -> str:
-    texto = unicodedata.normalize("NFKD", titulo.translate(_MARCAS))
-    texto = "".join(c for c in texto if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9]", "", texto.casefold())
+    """O título sem acento, caixa, espaço nem pontuação; letras e números de qualquer alfabeto ficam."""
+    return re.sub(r"[\W_]+", "", sem_acento_nem_caixa(titulo.translate(_MARCAS)))
 
 
 def _pasta_normalizada(texto: str) -> Optional[str]:
@@ -82,9 +84,7 @@ def _titulos_do_xml(pasta: Path) -> list[str]:
     """Os ``gameTitle`` pt_BR e en_US, nesta ordem; sem o arquivo (caso normal) ou ilegível, ``[]``."""
     arquivo = pasta / "__Installer" / "installerdata.xml"
     try:
-        if arquivo.stat().st_size > _TETO_XML:
-            return []
-        raiz = ET.parse(arquivo).getroot()
+        raiz = ET.fromstring(ler_com_teto(arquivo, _TETO_XML))
     except FileNotFoundError:
         return []
     except Exception as erro:  # pylint: disable=broad-exception-caught
@@ -117,21 +117,22 @@ def candidato(
     except Exception as erro:  # pylint: disable=broad-exception-caught
         logging.warning("Falha ao reconhecer o jogo da EA: %s", type(erro).__name__)
         return None
-    por_pasta = {}
+    raizes: list[tuple[Path, str]] = []
     for titulo, instalacao in lidas:
         # Uma chave estragada não derruba as outras.
         try:
-            normal = _pasta_normalizada(instalacao)
-            if normal is not None:
-                por_pasta.setdefault(normal, titulo)
+            if arquivos.raiz_de_instalacao(instalacao) is not None:
+                raizes.append((Path(_pasta_normalizada(instalacao)), titulo))
         except Exception as erro:  # pylint: disable=broad-exception-caught
             logging.warning("Chave da EA ignorada: %s", type(erro).__name__)
-    for pasta in pastas:
-        try:
-            normal = _pasta_normalizada(str(pasta))
-            if normal in por_pasta:
-                titulos = _sem_repetir([*_titulos_do_xml(pasta), por_pasta[normal].strip()])
-                return Candidato(pasta=normal, titulo=titulos[0], titulos=titulos) if titulos else None
-        except Exception as erro:  # pylint: disable=broad-exception-caught
-            logging.warning("Falha ao reconhecer o jogo da EA: %s", type(erro).__name__)
+    try:
+        # A mais funda que contém o executável, em qualquer profundidade (`SwGame\\Binaries\\Win64`).
+        normais = [Path(normal) for pasta in pastas if (normal := _pasta_normalizada(str(pasta))) is not None]
+        achada = arquivos.da_instalacao_mais_funda(normais, ((raiz, (raiz, titulo)) for raiz, titulo in raizes))
+        if achada is not None:
+            raiz, titulo = achada
+            titulos = _sem_repetir([*_titulos_do_xml(raiz), titulo.strip()])
+            return Candidato(pasta=str(raiz), titulo=titulos[0], titulos=titulos) if titulos else None
+    except Exception as erro:  # pylint: disable=broad-exception-caught
+        logging.warning("Falha ao reconhecer o jogo da EA: %s", type(erro).__name__)
     return None

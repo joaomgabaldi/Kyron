@@ -183,3 +183,14 @@ def test_tique_devolve_true_e_nao_levanta(ambiente):
     assert v._tique() is True
     assert not v._pedindo  # o pedido que não saiu não trava os seguintes
     v.parar()
+
+
+def test_vigia_para_quando_a_conta_e_trocada(ambiente, monkeypatch):
+    """As da conta nova não entram no histórico da antiga nem viram aviso."""
+    v, estado, avisos, game = ambiente
+    monkeypatch.setattr(conta, "xuid", lambda: "111")
+    v.iniciar()
+    monkeypatch.setattr(conta, "xuid", lambda: "222")
+    estado["lidos"] = [Desbloqueio("XBOX:1", _INICIO + 60)]
+    v._olhar()
+    assert not v.ativo and avisos == [] and not historico.ler(game.game_id)

@@ -7,6 +7,7 @@ import time
 import pytest
 
 from kyron import shared
+from kyron.conquistas import conta_da_loja
 from kyron.playstation import api, conta, dados
 
 _NPSSO = "NPSSOSECRETO" + "x" * 52
@@ -15,11 +16,11 @@ _ID = "1234567890123456789"
 
 @pytest.fixture(autouse=True)
 def limpa(monkeypatch):
-    monkeypatch.setattr(conta, "_sessao", None)
-    monkeypatch.setattr(conta, "_avisou", False)
-    monkeypatch.setattr(conta, "_sem_gravar", False)
-    monkeypatch.setattr(conta, "_ouvintes", [])
-    monkeypatch.setattr(conta, "na_thread_principal", lambda funcao, *args: funcao(*args))
+    monkeypatch.setattr(conta._conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_sem_gravar", False)
+    monkeypatch.setattr(conta._conta, "_ouvintes", [])
+    monkeypatch.setattr(conta_da_loja, "na_thread_principal", lambda funcao, *args: funcao(*args))
 
 
 def _tokens(renovacao="RENOVACAO-SECRETA", acesso="ACESSO-SECRETO", vence=3600, renovacao_vence=864000):
@@ -49,15 +50,15 @@ def test_conectar_grava_so_a_renovacao_cifrada(sony):
         assert segredo not in texto
     assert list(json.loads(texto)) == ["cifrado"]
     # Relida do disco, a conta volta com o que foi guardado (e sem o token de acesso).
-    conta._sessao = None
+    conta._conta._sessao = None
     conta.carregar()
     assert conta.conectada() and conta.nome() == "Jogador" and conta.id_da_conta() == _ID
-    assert conta._sessao.renovacao == "RENOVACAO-SECRETA" and conta._sessao.acesso is None
+    assert conta._conta._sessao.renovacao == "RENOVACAO-SECRETA" and conta._conta._sessao.acesso is None
 
 
 def test_conectar_marca_partida(sony, monkeypatch):
     marcadas = []
-    monkeypatch.setattr(conta.dados, "marcar_partida", lambda id_, nome: marcadas.append((id_, nome)))
+    monkeypatch.setattr(conta.dados, "marcar_partida", lambda id_, nome: marcadas.append((id_, nome)) or True)
     conta.conectar(_NPSSO)
     conta.conectar(_NPSSO)  # reconexão
     assert marcadas == [(_ID, "Jogador"), (_ID, "Jogador")]
@@ -66,9 +67,9 @@ def test_conectar_marca_partida(sony, monkeypatch):
 def test_a_partida_e_marcada_antes_de_gravar_a_conta(sony, monkeypatch):
     """O app pode morrer entre os dois: com a conta gravada e sem a marca, o tempo do intervalo viraria sessão."""
     ordem = []
-    salvar = conta._salvar
-    monkeypatch.setattr(conta.dados, "marcar_partida", lambda *_a: ordem.append("partida"))
-    monkeypatch.setattr(conta, "_salvar", lambda sessao: ordem.append("conta") or salvar(sessao))
+    salvar = conta._conta._salvar
+    monkeypatch.setattr(conta.dados, "marcar_partida", lambda *_a: ordem.append("partida") or True)
+    monkeypatch.setattr(conta._conta, "_salvar", lambda sessao: ordem.append("conta") or salvar(sessao))
     conta.conectar(_NPSSO)
     assert ordem == ["partida", "conta"]
 
@@ -84,7 +85,7 @@ def test_conectar_npsso_recusado(monkeypatch):
 
 
 def test_conectar_que_nao_grava_levanta(sony, monkeypatch):
-    monkeypatch.setattr(conta.dpapi, "proteger", lambda _dados: None)
+    monkeypatch.setattr(conta_da_loja.dpapi, "proteger", lambda _dados: None)
     with pytest.raises(OSError):
         conta.conectar(_NPSSO)
     assert not conta.conectada()
@@ -99,9 +100,9 @@ def test_autorizacao_usa_o_token_e_renova_gravando_a_chave_nova(sony, monkeypatc
     )
     assert conta.autorizacao(forcar=True) == "NOVO-ACESSO"
     assert renovadas == ["RENOVACAO-SECRETA"]
-    conta._sessao = None
+    conta._conta._sessao = None
     conta.carregar()
-    assert conta._sessao.renovacao == "NOVA-RENOVACAO"
+    assert conta._conta._sessao.renovacao == "NOVA-RENOVACAO"
 
 
 def test_autorizacao_perto_de_vencer_renova(sony, monkeypatch):
@@ -122,6 +123,29 @@ def test_falha_de_rede_na_renovacao_nao_desconecta(sony, monkeypatch):
     assert conta.conectada()
 
 
+def _negado():
+    resposta = api.requests.Response()
+    resposta.status_code = 400
+    raise api.requests.HTTPError(response=resposta)
+
+
+def test_relogio_adiantado_nao_desconecta_sem_perguntar_a_sony(sony, monkeypatch):
+    conta.conectar(_NPSSO)
+    monkeypatch.setattr(conta.api, "renovar", lambda _r: _tokens(acesso="NOVO-ACESSO"))
+    agora = time.time()
+    monkeypatch.setattr(time, "time", lambda: agora + 30 * 86400)
+    assert conta.autorizacao() == "NOVO-ACESSO"
+    assert conta.conectada() and _arquivo().exists()
+
+
+def test_sem_gravar_o_ponto_de_partida_nao_conecta(sony, monkeypatch):
+    """Conectada sem a marca, o tempo do período desconectado viraria uma sessão de hoje."""
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *_a: (_ for _ in ()).throw(PermissionError("preso")))
+    with pytest.raises(OSError):
+        conta.conectar(_NPSSO)
+    assert not conta.conectada() and not _arquivo().exists()
+
+
 @pytest.mark.parametrize("motivo", ["recusada", "vencida"])
 def test_renovacao_recusada_desconecta_e_mantem_dados(sony, monkeypatch, motivo):
     conta.conectar(_NPSSO)
@@ -137,8 +161,11 @@ def test_renovacao_recusada_desconecta_e_mantem_dados(sony, monkeypatch, motivo)
 
     monkeypatch.setattr(conta.api, "renovar", recusa)
     if motivo == "vencida":
-        conta._sessao.renovacao_vence = time.time() - 1
-        monkeypatch.setattr(conta.api, "renovar", lambda _r: pytest.fail("não devia ir à rede"))
+        # Um 400 sem o código da recusa: sozinho, não desconecta; com a chave já vencida, não há o que esperar.
+        monkeypatch.setattr(conta.api, "renovar", lambda _r: _negado())
+        assert conta.autorizacao(forcar=True) is None and conta.conectada()
+        avisos.clear()
+        conta._conta._sessao.renovacao_vence = time.time() - 1
     assert conta.autorizacao(forcar=True) is None
     assert not conta.conectada() and not _arquivo().exists()
     assert avisos == ["A conta PlayStation foi desconectada. Entre novamente para atualizar os jogos, o tempo de jogo e os troféus."]
@@ -180,9 +207,9 @@ def test_nada_secreto_no_log(sony, monkeypatch, caplog):
 
 
 def _disco_falha(monkeypatch):
-    proteger = conta.dpapi.proteger
+    proteger = conta_da_loja.dpapi.proteger
     falha = {"sim": True}
-    monkeypatch.setattr(conta.dpapi, "proteger", lambda d: None if falha["sim"] else proteger(d))
+    monkeypatch.setattr(conta_da_loja.dpapi, "proteger", lambda d: None if falha["sim"] else proteger(d))
     return falha
 
 
@@ -192,12 +219,12 @@ def test_chave_girada_que_nao_gravou_e_gravada_ao_fechar(sony, monkeypatch):
     falha = _disco_falha(monkeypatch)
     monkeypatch.setattr(conta.api, "renovar", lambda _r: _tokens(renovacao="R2", acesso="A2"))
     assert conta.autorizacao(forcar=True) == "A2"
-    assert conta._sem_gravar and conta.gravar_pendente() is False
+    assert conta._conta._sem_gravar and conta.gravar_pendente() is False
     falha["sim"] = False
-    assert conta.gravar_pendente() is True and not conta._sem_gravar
-    conta._sessao = None
+    assert conta.gravar_pendente() is True and not conta._conta._sem_gravar
+    conta._conta._sessao = None
     conta.carregar()
-    assert conta._sessao.renovacao == "R2"
+    assert conta._conta._sessao.renovacao == "R2"
 
 
 def test_renovacao_seguinte_regrava_a_chave_pendente(sony, monkeypatch):
@@ -207,20 +234,20 @@ def test_renovacao_seguinte_regrava_a_chave_pendente(sony, monkeypatch):
     monkeypatch.setattr(conta.api, "renovar", lambda _r: next(novas))
     conta.autorizacao(forcar=True)
     falha["sim"] = False
-    assert conta.autorizacao(forcar=True) == "A3" and not conta._sem_gravar
-    conta._sessao = None
+    assert conta.autorizacao(forcar=True) == "A3" and not conta._conta._sem_gravar
+    conta._conta._sessao = None
     conta.carregar()
-    assert conta._sessao.renovacao == "R3"
+    assert conta._conta._sessao.renovacao == "R3"
 
 
 def test_desconectar_e_conectar_zeram_a_gravacao_pendente(sony, monkeypatch):
     conta.conectar(_NPSSO)
-    monkeypatch.setattr(conta, "_sem_gravar", True)
+    monkeypatch.setattr(conta._conta, "_sem_gravar", True)
     conta.sair()
-    assert not conta._sem_gravar
-    monkeypatch.setattr(conta, "_sem_gravar", True)
+    assert not conta._conta._sem_gravar
+    monkeypatch.setattr(conta._conta, "_sem_gravar", True)
     conta.conectar(_NPSSO)
-    assert not conta._sem_gravar
+    assert not conta._conta._sem_gravar
 
 
 def test_recusado_ja_trocado_nao_gira_a_chave_de_novo(sony, monkeypatch):
@@ -235,5 +262,5 @@ def test_recusado_ja_trocado_nao_gira_a_chave_de_novo(sony, monkeypatch):
 
 def test_repr_nao_mostra_o_token(sony):
     conta.conectar(_NPSSO)
-    assert "ACESSO-SECRETO" not in repr(conta._sessao.acesso)
-    assert "RENOVACAO-SECRETA" not in repr(conta._sessao)
+    assert "ACESSO-SECRETO" not in repr(conta._conta._sessao.acesso)
+    assert "RENOVACAO-SECRETA" not in repr(conta._conta._sessao)

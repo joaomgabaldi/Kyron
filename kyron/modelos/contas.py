@@ -258,6 +258,9 @@ def _ao_entrar_xbox(
         xbox_login.Resultado.FALHOU: _("Não foi possível entrar na conta Microsoft."),
         xbox_login.Resultado.SEM_NAVEGADOR: _("Não foi possível abrir o navegador. Verifique o navegador padrão do Windows."),
         xbox_login.Resultado.PRAZO_ESGOTADO: _("O login da conta Microsoft expirou. Tente novamente."),
+        xbox_login.Resultado.SEM_PORTA: _(
+            "Não foi possível iniciar o login da conta Microsoft: outro programa está bloqueando a conexão local. Tente novamente."
+        ),
     }
     if resultado in textos:
         if vivo is not None and not vivo._fechado:  # noqa: SLF001
@@ -266,7 +269,24 @@ def _ao_entrar_xbox(
         _varrer_jogos_da_loja(fontes.eh_do_xbox, "Xbox")
 
 
-def _dados_da_loja(chave: str) -> SimpleNamespace:
+def mostrar_no_app(titulo: str, corpo: str) -> None:
+    shared.aplicativo.pedir_dialogo(titulo, corpo, [], lambda: None)
+
+
+def _conectou_playstation(mostrar: Callable[[str, str], None]) -> None:
+    """A primeira sincronização é o ponto de partida do tempo por período, e a pessoa precisa saber disso. A cada login:
+    reconectar também recomeça a contagem."""
+    playstation_sincronizacao.talvez(forcar=True)
+    mostrar(
+        _("Tempo de jogo do PlayStation"),
+        _(
+            "A PlayStation Network informa somente o tempo total de cada jogo. O tempo jogado a partir de agora será "
+            "registrado pelo Kyron e exibido por semana, mês e ano."
+        ),
+    )
+
+
+def _dados_da_loja(chave: str, mostrar: Callable[[str, str], None]) -> SimpleNamespace:
     """O que o grupo precisa de cada loja de colar-e-conectar. As janelas são importadas aqui (elas importam `Loja`)."""
     if chave == "epic":
         from kyron.conquistas.epic import janela  # noqa: PLC0415
@@ -284,8 +304,7 @@ def _dados_da_loja(chave: str) -> SimpleNamespace:
         return SimpleNamespace(
             conta=playstation_conta,
             loja=janela.LOJA,
-            # A conta PSN não tem conquistas a ler: a primeira sincronização do tempo de jogo é o ponto de partida.
-            ao_conectar=lambda: playstation_sincronizacao.talvez(forcar=True),
+            ao_conectar=lambda: _conectou_playstation(mostrar),
             erro_ao_sair=_("Não foi possível sair da conta PlayStation."),
             erro_ao_abrir=_("Não foi possível abrir a janela de login da PlayStation."),
         )
@@ -325,9 +344,12 @@ class ContasDasLojas(QObject):
         abrir: Callable[[str], None] | None = None,
         em_thread: Callable[..., None] = vigia_da_conta._em_thread,
         parent: QObject | None = None,
+        mostrar: Callable[[str, str], None] = mostrar_no_app,
     ) -> None:
+        """``mostrar(título, corpo)``: o diálogo de quem hospeda o grupo; por padrão, o do app."""
         super().__init__(parent)
         self._avisos = avisos
+        self._mostrar = mostrar
         self._abrir = abrir
         self._em_thread = em_thread
         self._fechado = False
@@ -401,14 +423,22 @@ class ContasDasLojas(QObject):
             self._pedido.cancelar()
             return
         if xbox_conta.conectada():
-            xbox_conta.sair()
+            try:
+                xbox_conta.sair()
+            except Exception as erro:  # pylint: disable=broad-exception-caught
+                logging.warning("Falha ao sair da conta Microsoft: %s", type(erro).__name__)
+                self._avisar(_("Não foi possível sair da conta Microsoft."))
             self._atualizar()
             return
         try:
             quem = self._quem_pediu = object()
             self._pedido = xbox_login.entrar(partial(_ao_entrar_xbox, weakref.ref(self), self._avisos, quem))
+        except OSError as erro:
+            logging.warning("Porta do login da conta Microsoft não abriu: %s", type(erro).__name__)
+            self._ao_entrar(xbox_login.Resultado.SEM_PORTA)
+            return
         except Exception as erro:  # pylint: disable=broad-exception-caught
-            # Porta local bloqueada, limite de handles, falha ao criar a thread: o clique não levanta e a pessoa vê o aviso.
+            # Limite de handles, falha ao criar a thread: o clique não levanta e a pessoa vê o aviso.
             logging.warning("Falha ao iniciar o login da conta Microsoft: %s", type(erro).__name__)
             self._ao_entrar(xbox_login.Resultado.FALHOU)
             return
@@ -430,7 +460,7 @@ class ContasDasLojas(QObject):
         self._clicar_loja("playstation")
 
     def _clicar_loja(self, chave: str) -> None:
-        dados = _dados_da_loja(chave)
+        dados = _dados_da_loja(chave, self._mostrar)
         if dados.conta.conectada():
             try:
                 dados.conta.sair()

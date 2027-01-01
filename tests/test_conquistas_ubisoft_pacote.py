@@ -45,7 +45,7 @@ def test_linhas_estranhas_e_zeros_a_esquerda(pastas):  # noqa: F811
     gravar_pacote(pastas, "65043", {}, pngs=[], extras={"pt-BR_loc.txt": texto.encode("utf-8")})
     cat, _refeito = pacote.obter("65043")
     assert [(i.nome, i.titulo, i.descricao, i.icone) for i in cat.conquistas] == [
-        ("UBI:7", "Sete", "Com\ttab", ""),
+        ("UBI:7", "Sete", "Com tab", ""),
         ("UBI:9", "Nove", "N", ""),
     ]
 
@@ -138,3 +138,26 @@ def test_falha_inesperada_nao_levanta(pastas, monkeypatch):  # noqa: F811
     gravar_pacote(pastas, "65043", {"pt-BR": PT})
     monkeypatch.setattr(pacote, "_montar", lambda *_argumentos: 1 / 0)
     assert pacote.obter("65043") == (None, False)
+
+
+def test_zip_com_data_no_futuro_nao_e_refeito_sempre(pastas):  # noqa: F811
+    caminho = gravar_pacote(pastas, "65043", {"pt-BR": PT})
+    os.utime(caminho, (4_000_000_000, 4_000_000_000))
+    assert pacote.obter("65043")[1] is True
+    assert pacote.obter("65043")[1] is False
+
+
+def test_zip_que_se_expande_demais_para_no_limite(pastas, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(pacote, "_EXPANDIDO_MAXIMO", 3000)
+    conquistas = {id_: (f"T{id_}", "D") for id_ in range(1, 11)}
+    gravar_pacote(pastas, "65043", {"pt-BR": conquistas}, pngs=[], extras={f"{id_}.png": bytes(1000) for id_ in range(1, 30)})
+    cat, _refeito = pacote.obter("65043")
+    assert len(cat.conquistas) == 10  # os textos valem; só os ícones além do limite ficam de fora
+    assert [bool(i.icone) for i in cat.conquistas] == [True] * 2 + [False] * 8
+    assert len(list(pacote.pasta_dos_icones("65043").iterdir())) == 2
+
+
+def test_so_saem_do_zip_os_icones_das_conquistas(pastas):  # noqa: F811
+    gravar_pacote(pastas, "65043", {"pt-BR": {1: ("A", "a")}}, pngs=[1, 2, 3])
+    pacote.obter("65043")
+    assert [p.name for p in pacote.pasta_dos_icones("65043").iterdir()] == ["1.png"]

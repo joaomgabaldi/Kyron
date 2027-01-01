@@ -36,10 +36,13 @@ def test_abertura_carrega_as_contas_antes_da_varredura(monkeypatch):
 def _fechar(monkeypatch, falhar=()):
     passos = []
     monkeypatch.setattr(app, "login", _Gravador(passos, "login", falhar))
+    monkeypatch.setattr(app, "conta", _Gravador(passos, "xbox", falhar))
+    monkeypatch.setattr(app, "epic_conta", _Gravador(passos, "epic", falhar))
     monkeypatch.setattr(app, "ea_conta", _Gravador(passos, "ea", falhar))
     monkeypatch.setattr(app, "playstation_conta", _Gravador(passos, "playstation", falhar))
     monkeypatch.setattr(app, "icones", _Gravador(passos, "icones", falhar))
     monkeypatch.setattr(app, "async_manager", _Gravador(passos, "async", falhar))
+    monkeypatch.setattr(app, "regra_da_edicao", _Gravador(passos, "imagens", falhar))
     monkeypatch.setattr(app, "copias_animadas", _Gravador(passos, "copias", falhar))
     monkeypatch.setattr(
         shared, "aplicativo", SimpleNamespace(varredura_conquistas=_Gravador(passos, "varredura", falhar)), raising=False
@@ -54,9 +57,10 @@ def _fechar(monkeypatch, falhar=()):
 
 
 _ORDEM = [
-    "bp.encerrar", "preferencias.fechar", "sessao.devolver", "login.cancelar_pendente", "ea.gravar_pendente", "playstation.gravar_pendente",
+    "bp.encerrar", "preferencias.fechar", "edicao.cancelar", "sessao.devolver", "login.cancelar_pendente",
+    "xbox.gravar_pendente", "epic.gravar_pendente", "ea.gravar_pendente", "playstation.gravar_pendente",
     "verificador.stop",
-    "hltb.stop", "tamanho.stop", "varredura.stop", "edicao.cancelar", "async.encerrar", "copias.encerrar",
+    "hltb.stop", "tamanho.stop", "imagens.encerrar", "varredura.stop", "async.encerrar", "copias.encerrar",
     "icones.encerrar",
 ]  # fmt: skip
 

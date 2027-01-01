@@ -6,29 +6,22 @@
 Roda só em thread (faz rede e pode esperar o limitador). Dado da rede ou do cache é não confiável; nada de token, persona, psd, consulta, corpo ou título vai para o log, só o tipo da exceção e o status.
 """
 
-import json
 import logging
 import re
 import threading
 import time
 from dataclasses import replace
-from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
-import requests
-
-from kyron import idioma, shared
+from kyron import idioma
 from kyron.conquistas import catalogo
-from kyron.conquistas.catalogo import Catalogo, ConquistaInfo
+from kyron.conquistas.catalogo import ConquistaInfo
+from kyron.conquistas.cliente_da_loja import Cliente, FalhaDeRede  # noqa: F401  (`loja.py` a reexporta)
 from kyron.conquistas.contas import Leitura
 from kyron.conquistas.ea import conta
 from kyron.conquistas.ea.jogo import normalizar
 from kyron.conquistas.formatos import Desbloqueio
-from kyron.conquistas.saneamento import codifica, limpo, numero_finito
-from kyron.utils import download
-from kyron.utils.gravar_atomico import gravar_atomico
-from kyron.utils.ler_json import ler_json
-from kyron.utils.rate_limiter import RateLimiter
+from kyron.conquistas.saneamento import chave_valida, codifica, limpo, numero_finito, url_https
 
 PREFIXO = "EA:"
 JUNO = "https://service-aggregation-layer.juno.ea.com/graphql"
@@ -54,39 +47,15 @@ def _conjunto() -> str:
 
 _UM_DIA = 24 * 3600
 _DESDE_1971 = 365 * 2 * 24 * 3600
-_TEMPO = 15
 _ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 
 
-class FalhaDeRede(Exception):
-    """A EA não respondeu como devia (rede, 5xx, 429, não-JSON)."""
-
-
-class EaLimiter(RateLimiter):
-    """Bem abaixo do que o EA app faz."""
-
-    refill_period_seconds = 60
-    refill_period_tokens = 30
-    burst_tokens = 10
-
-
-_limitador: Optional[EaLimiter] = None
-_trava_do_limitador = threading.Lock()
-_trava_dos_arquivos = threading.Lock()
 # (token com que foi pedido, psd): esquecido quando o token muda.
 _psd: Optional[tuple[str, str]] = None
 _trava_do_psd = threading.Lock()
-# O último token obtido à força: não se força de novo enquanto ele for o vigente.
-_acesso_ja_renovado: Optional[str] = None
-_trava_do_acesso = threading.Lock()
 
-
-def _limite() -> EaLimiter:
-    global _limitador  # pylint: disable=global-statement
-    with _trava_do_limitador:
-        if _limitador is None:
-            _limitador = EaLimiter()
-        return _limitador
+# 403 também: é como a API antiga recusa um token vencido.
+_cliente = Cliente("EA", conta, frozenset({401, 403}))
 
 
 def conjunto_valido(valor: Any) -> bool:
@@ -97,36 +66,6 @@ def chave_do_catalogo(conjunto: str) -> str:
     return f"ea-{conjunto}"
 
 
-def _requisitar(metodo: str, url: str, **kwargs: Any) -> requests.Response:
-    return download.request_capped(metodo, url, timeout=_TEMPO, **kwargs)
-
-
-def _pedir(metodo: str, url: str, **kwargs: Any) -> requests.Response:
-    try:
-        with _limite():
-            return _requisitar(metodo, url, **kwargs)
-    except requests.RequestException as erro:
-        # Só o tipo: a mensagem do requests pode trazer a URL.
-        logging.info("EA: pedido falhou (%s)", type(erro).__name__)
-        raise FalhaDeRede() from None
-
-
-def _json(resposta: requests.Response) -> Optional[Any]:
-    """O JSON da resposta; ``None`` para 4xx. Levanta ``FalhaDeRede`` para 429, 5xx e não-JSON."""
-    status = resposta.status_code
-    if status == 429 or status >= 500:
-        logging.info("EA: a EA respondeu %s", status)
-        raise FalhaDeRede()
-    if status >= 400:
-        logging.info("EA: pedido recusado (%s)", status)
-        return None
-    try:
-        return resposta.json()
-    except (ValueError, RecursionError):
-        logging.info("EA: resposta que não é JSON")
-        raise FalhaDeRede() from None
-
-
 def _caminho(dados: Any, *chaves: str) -> Any:
     for chave in chaves:
         if not isinstance(dados, dict):
@@ -135,42 +74,12 @@ def _caminho(dados: Any, *chaves: str) -> Any:
     return dados
 
 
-def _autorizado(metodo: str, url: str, cabecalhos: Callable[[str], dict], **kwargs: Any) -> Optional[Any]:
-    """O JSON de um pedido com o token; 401/403 renova uma vez. A segunda recusa só vai
-    para o log (``None``): a conta continua conectada, só a recusa do ``remid`` a desconecta."""
-    global _acesso_ja_renovado  # pylint: disable=global-statement
-    recusado = None
-    for forcar in (False, True):
-        acesso = conta.autorizacao(forcar=forcar, recusado=recusado)
-        if acesso is None:
-            # Sem conta é None; conta ainda conectada é a renovação que falhou por rede.
-            if conta.conectada():
-                logging.info("EA: a renovação do acesso falhou")
-                raise FalhaDeRede()
-            return None
-        if forcar:
-            with _trava_do_acesso:
-                _acesso_ja_renovado = acesso
-        resposta = _pedir(metodo, url, headers=cabecalhos(acesso), **kwargs)
-        if resposta.status_code not in (401, 403):
-            return _json(resposta)
-        recusado = acesso
-        with _trava_do_acesso:
-            ja_renovado = not forcar and acesso == _acesso_ja_renovado
-        if ja_renovado:
-            # No máximo uma renovação forçada por acesso: senão uma recusa persistente faria o vigia gastar um `remid` a cada 15 s.
-            logging.info("EA: este acesso já foi renovado à força; sem nova tentativa")
-            return None
-    logging.info("EA: acesso recusado duas vezes")
-    return None
-
-
 def _juno(consulta: str, variaveis: Optional[dict[str, str]] = None) -> Optional[dict]:
     """O ``data`` de uma consulta GraphQL; ``None`` = sem conta, recusa, ``errors`` ou fora do formato."""
     corpo = {"query": consulta}
     if variaveis:
         corpo["variables"] = variaveis
-    resposta = _autorizado(
+    resposta = _cliente.autorizado(
         "POST", JUNO, lambda token: {"Authorization": f"Bearer {token}", "User-Agent": conta.UA}, json=corpo
     )
     if resposta is None:
@@ -229,39 +138,13 @@ def conjunto_da_oferta(oferta: str) -> Optional[str]:
     return ""
 
 
-def _ler_dicionario(arquivo: Path) -> dict:
-    try:
-        dados = ler_json(arquivo)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError, RecursionError) as erro:
-        logging.info("Cache da EA ilegível (%s)", type(erro).__name__)
-        return {}
-    return dados if isinstance(dados, dict) else {}
-
-
-def _gravar(arquivo: Path, dados: dict) -> None:
-    try:
-        gravar_atomico(arquivo, json.dumps(dados, ensure_ascii=False))
-    except (OSError, ValueError) as erro:
-        logging.warning("Cache da EA não gravado: %s", type(erro).__name__)
-
-
-def _arquivo_da_biblioteca() -> Path:
-    return shared.conquistas_cache_dir / "ea-biblioteca.json"
-
-
-def _arquivo_dos_jogos() -> Path:
-    return shared.conquistas_cache_dir / "ea-jogos.json"
-
-
 def _oferta_valida(oferta: Any) -> bool:
     return isinstance(oferta, str) and 0 < len(oferta) <= 256 and codifica(oferta)
 
 
 def _ler_biblioteca() -> tuple[dict[str, list[str]], float]:
     """``(título normalizado → ofertas, quando foi buscada)``; ilegível = vazia e velha."""
-    dados = _ler_dicionario(_arquivo_da_biblioteca())
+    dados = _cliente.ler_indice(conta.BIBLIOTECA)
     titulos, em = dados.get("titulos"), dados.get("em")
     if not isinstance(titulos, dict):
         return {}, 0.0
@@ -289,8 +172,7 @@ def _buscar_biblioteca() -> Optional[dict[str, list[str]]]:
         ofertas_ = titulos.setdefault(chave, []) if chave else []
         if oferta not in ofertas_:
             ofertas_.append(oferta)
-    with _trava_dos_arquivos:
-        _gravar(_arquivo_da_biblioteca(), {"titulos": titulos, "em": int(time.time())})
+    _cliente.gravar_indice(conta.BIBLIOTECA, {"titulos": titulos, "em": int(time.time())})
     return titulos
 
 
@@ -312,7 +194,7 @@ def ofertas(titulo: str) -> Optional[list[str]]:
 def conjunto_guardado(pasta: str) -> Optional[str]:
     """O conjunto guardado para a pasta do jogo; ``""`` = sem conquistas (vale um dia);
     ``None`` = não se sabe."""
-    item = _ler_dicionario(_arquivo_dos_jogos()).get(pasta)
+    item = _cliente.ler_indice(conta.JOGOS).get(pasta)
     if not isinstance(item, dict):
         return None
     conjunto, em = item.get("conjunto"), item.get("em")
@@ -324,10 +206,7 @@ def conjunto_guardado(pasta: str) -> Optional[str]:
 def guardar_conjunto(pasta: str, conjunto: str) -> None:
     if conjunto != "" and not conjunto_valido(conjunto):
         return
-    with _trava_dos_arquivos:
-        dados = _ler_dicionario(_arquivo_dos_jogos())
-        dados[pasta] = {"conjunto": conjunto, "em": int(time.time())}
-        _gravar(_arquivo_dos_jogos(), dados)
+    _cliente.anotar_no_indice(conta.JOGOS, pasta, {"conjunto": conjunto, "em": int(time.time())})
 
 
 def _porcentagem(valor: Any) -> Optional[float]:
@@ -341,8 +220,7 @@ def _porcentagem(valor: Any) -> Optional[float]:
 
 
 def _icone(icones: Any) -> str:
-    valor = _caminho({"i": icones}, "i", "208")
-    return valor if isinstance(valor, str) and valor.startswith("https://") and codifica(valor) else ""
+    return url_https(icones.get("208")) if isinstance(icones, dict) else ""
 
 
 def _quando(valor: Any) -> int:
@@ -352,7 +230,7 @@ def _quando(valor: Any) -> int:
 
 
 def _conquista(chave: Any, item: Any) -> Optional[tuple[ConquistaInfo, Optional[Desbloqueio]]]:
-    if not isinstance(chave, str) or not chave.strip() or not codifica(chave) or not isinstance(item, dict):
+    if not chave_valida(chave) or not isinstance(item, dict):
         return None
     nome, desc = item.get("name"), item.get("desc")
     feita, oculta = item.get("complete"), item.get("hidden")
@@ -361,7 +239,7 @@ def _conquista(chave: Any, item: Any) -> Optional[tuple[ConquistaInfo, Optional[
     if oculta and not feita:
         titulo, descricao = _("Conquista Escondida"), ""
     else:
-        titulo, descricao = limpo(nome).strip() or chave, limpo(desc)
+        titulo, descricao = limpo(nome) or limpo(chave), limpo(desc)
     info = ConquistaInfo(
         nome=f"{PREFIXO}{chave}",
         titulo=titulo,
@@ -379,7 +257,7 @@ def _antiga(conjunto: str) -> Optional[tuple[list[ConquistaInfo], list[Desbloque
     persona = conta.persona()
     if not conjunto_valido(conjunto) or not persona:
         return None
-    corpo = _autorizado(
+    corpo = _cliente.autorizado(
         "GET", f"{ANTIGA}/{persona}/{conjunto}/all",
         lambda token: {
             "AuthToken": token, "X-Api-Version": "2", "X-Application-Key": "Origin", "User-Agent": conta.UA,
@@ -413,15 +291,7 @@ def ler(conjunto: str) -> Optional[Leitura]:
     if lido is None:
         return None
     infos, feitas = lido
-    cat = Catalogo(
-        tuple(infos), int(time.time()), False, "",
-        sem_raridade=bool(infos) and all(i.porcentagem is None for i in infos),
-    )
-    try:
-        catalogo.guardar(chave_do_catalogo(conjunto), cat)
-    except (OSError, ValueError) as erro:
-        logging.warning("Catálogo de conquistas da EA não gravado: %s", type(erro).__name__)
-    return Leitura(cat, feitas)
+    return Leitura(catalogo.guardar_da_loja(chave_do_catalogo(conjunto), infos), feitas)
 
 
 def desbloqueadas(conjunto: str) -> Optional[list[Desbloqueio]]:

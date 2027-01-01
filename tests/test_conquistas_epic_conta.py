@@ -15,9 +15,9 @@ _COD = "0123456789abcdef0123456789abcdef"
 
 @pytest.fixture(autouse=True)
 def limpa(monkeypatch):
-    monkeypatch.setattr(conta, "_sessao", None)
-    monkeypatch.setattr(conta, "_avisou", False)
-    monkeypatch.setattr(conta, "_ouvintes", [])
+    monkeypatch.setattr(conta._conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_ouvintes", [])
     monkeypatch.setattr(conta, "_em_segundo_plano", lambda funcao, *args: funcao(*args))
 
 
@@ -69,10 +69,9 @@ def test_validade_com_inteiro_enorme_vira_uma_hora(monkeypatch):
     """`float(10**400)` levanta OverflowError: cai no padrão de 1 h e a conta conecta."""
     corpo = {**_token().json(), "expires_in": 10**400}
     del corpo["expires_at"]
-    assert 3000 < conta._vence(corpo) - time.time() <= 3600
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [Resposta(200, corpo)]}, nome="_pedir")
     conta.conectar(_COD)
-    assert conta.conectada()
+    assert conta.conectada() and 3000 < conta._conta._sessao.acesso.vence - time.time() <= 3600
 
 
 def test_conectar_apaga_a_biblioteca_da_conta_anterior(monkeypatch):
@@ -111,7 +110,7 @@ def test_codigo_recusado(monkeypatch):
 def test_carregar_abre_o_que_foi_guardado(monkeypatch):
     rede_falsa(monkeypatch, conta, {conta.TOKEN: [_token()]}, nome="_pedir")
     conta.conectar(_COD)
-    monkeypatch.setattr(conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
     assert conta.conectada() and conta.nome() == "Jogador"
 
@@ -140,9 +139,9 @@ def test_renovar_grava_a_chave_girada(monkeypatch):
     )
     conta.conectar(_COD)
     assert conta.autorizacao(forcar=True) == "A2"
-    monkeypatch.setattr(conta, "_sessao", None)
+    monkeypatch.setattr(conta._conta, "_sessao", None)
     conta.carregar()
-    assert conta._sessao.renovacao == "R2"
+    assert conta._conta._sessao.renovacao == "R2"
 
 
 def test_duas_renovacoes_simultaneas_usam_a_chave_uma_vez(monkeypatch):
@@ -152,7 +151,7 @@ def test_duas_renovacoes_simultaneas_usam_a_chave_uma_vez(monkeypatch):
     def pedir(_metodo, url, **kwargs):
         dados = kwargs["data"]
         if dados["grant_type"] == "authorization_code":
-            return Resposta(200, {**_token(acesso="A0").json(), "expires_at": "2000-01-01T00:00:00.000Z"})
+            return Resposta(200, {**_token(acesso="A0").json(), "expires_in": 1})
         usadas.append(dados["refresh_token"])
         portao.wait(2)
         return _token(renovacao=f"R{len(usadas) + 1}", acesso=f"A{len(usadas) + 1}")
@@ -180,8 +179,6 @@ def test_renovacao_recusada_desconecta_e_avisa_uma_vez(monkeypatch, flush_idle, 
     assert conta.autorizacao(forcar=True) is None
     flush_idle()
     assert not conta.conectada() and not (shared.contas_dir / "epic.json").exists()
-    conta.recusada()
-    flush_idle()
     textos = avisos.textos
     assert textos.count("A conta Epic foi desconectada. Entre novamente nas Preferências.") == 1
 
@@ -259,3 +256,14 @@ def test_corpo_sem_fim_no_login_levanta_erro_de_rede(monkeypatch):
     with pytest.raises(requests.RequestException):
         conta.conectar(_COD)
     assert sem_fim.fechada and not conta.conectada()
+
+
+def test_relogio_do_pc_adiantado_nao_renova_a_cada_pedido(monkeypatch):
+    real = time.time()
+    corpo = {**_token().json(), "expires_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(real + 7200))}
+    chamadas = rede_falsa(monkeypatch, conta, {conta.TOKEN: [Resposta(200, corpo)] * 5}, nome="_pedir")
+    monkeypatch.setattr(time, "time", lambda: real + 3 * 3600)
+    conta.conectar(_COD)
+    conta.autorizacao()
+    conta.autorizacao()
+    assert len(chamadas) == 1

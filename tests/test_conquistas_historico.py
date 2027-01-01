@@ -152,7 +152,7 @@ def test_transferir_destino_indisponivel_nao_o_renomeia(monkeypatch):
     assert not historico.caminho("para").with_name("para.json.corrompido").exists()
     # A origem fica à parte, onde o Excluir que vem em seguida não alcança.
     assert not historico.caminho("de").exists()
-    pendente = historico.caminho("de").with_name("de.json.pendente")
+    pendente = historico.caminho("para").with_name("para.json.pendente")
     assert json.loads(pendente.read_text(encoding="utf-8")) == {"desbloqueadas": {"A": 5}}
 
 
@@ -164,7 +164,7 @@ def test_transferir_origem_indisponivel_nao_vai_para_o_corrompido(monkeypatch):
     assert not historico.caminho("de").with_name("de.json.corrompido").exists()
     assert historico.ler("para") == {"B": 7}
     # O arquivo à parte (.pendente) segura o conteúdo contra o Excluir.
-    assert historico.caminho("de").with_name("de.json.pendente").is_file()
+    assert historico.caminho("para").with_name("para.json.pendente").is_file()
     assert not historico.caminho("de").exists()
 
 
@@ -206,10 +206,10 @@ def test_transferir_que_nao_grava_poe_a_origem_de_lado(monkeypatch, caplog):
     with caplog.at_level("WARNING"):
         assert historico.transferir("de", "para") is False
     assert not historico.caminho("de").exists()
-    pendente = historico.caminho("de").with_name("de.json.pendente")
+    pendente = historico.caminho("para").with_name("para.json.pendente")
     assert json.loads(pendente.read_text(encoding="utf-8")) == {"desbloqueadas": {"A": 5}}
     assert historico.ler("para") == {"B": 7}
-    assert "não transferidas" in caplog.text
+    assert "não somadas" in caplog.text
     # O Excluir que vem em seguida não leva o arquivo à parte.
     historico.apagar("de")
     assert pendente.is_file()
@@ -490,3 +490,66 @@ def test_contem_diz_se_tudo_ja_esta_guardado():
     historico.registrar("jogo-contem", [D("a", 1)])
     assert historico.contem("jogo-contem", [D(" A ", 5)])
     assert not historico.contem("jogo-contem", [D("a", 1), D("b", 2)])
+
+
+def test_segundo_corrompido_nao_apaga_o_primeiro():
+    alvo = historico.caminho("j")
+    alvo.parent.mkdir(parents=True)
+    for texto in ("primeiro", "segundo", "terceiro"):
+        alvo.write_text(texto, encoding="utf-8")
+        historico.registrar("j", [D("A", 1)])
+    assert {p.read_text(encoding="utf-8") for p in alvo.parent.glob("j.json.corrompido*")} == {"primeiro", "segundo", "terceiro"}
+
+
+def test_mover_soma_ao_historico_que_ja_estava_no_destino():
+    historico.registrar("velho", [D("A", 1)], fonte="steam:1")
+    historico.registrar("novo", [D("B", 2)], fonte="steam:2")
+    historico.mover("velho", "novo")
+    assert historico.ler("novo") == {"A": 1, "B": 2} and historico.fonte("novo") == "steam:2"
+    assert historico.ler("velho") is None
+
+
+def _deixa_pendente(monkeypatch, de, para, *conquistas):
+    historico.registrar(de, list(conquistas))
+
+    def falha(*_args):
+        raise OSError("disco cheio")
+
+    with monkeypatch.context() as parcial:
+        parcial.setattr(historico, "_gravar", falha)
+        assert historico.transferir(de, para) is False
+
+
+def test_pendentes_sao_somados_na_abertura(monkeypatch):
+    historico.registrar("para", [D("B", 7)], fonte="steam:1")
+    _deixa_pendente(monkeypatch, "de1", "para", D("A", 5))
+    _deixa_pendente(monkeypatch, "de2", "para", D("C", 6))
+    assert len(list(shared.conquistas_dir.glob("para.json.pendente*"))) == 2
+    historico.juntar_pendentes()
+    assert historico.ler("para") == {"A": 5, "B": 7, "C": 6} and historico.fonte("para") == "steam:1"
+    assert not list(shared.conquistas_dir.glob("*.pendente*"))
+
+
+def test_pendente_que_nao_deu_para_somar_ou_ler_continua_la(monkeypatch):
+    historico.registrar("para", [D("B", 7)])
+    _deixa_pendente(monkeypatch, "de", "para", D("A", 5))
+    pendente = historico.caminho("para").with_name("para.json.pendente")
+
+    def falha(*_args):
+        raise OSError("disco cheio")
+
+    with monkeypatch.context() as parcial:
+        parcial.setattr(historico, "_gravar", falha)
+        historico.juntar_pendentes()
+    assert pendente.is_file()
+    pendente.write_text("{", encoding="utf-8")
+    historico.juntar_pendentes()
+    assert pendente.read_text(encoding="utf-8") == "{" and historico.ler("para") == {"B": 7}
+
+
+def test_apagar_leva_o_que_esperava_para_ser_somado(monkeypatch):
+    """Senão o jogo excluído em definitivo ganharia o arquivo de volta na abertura seguinte."""
+    _deixa_pendente(monkeypatch, "de", "para", D("A", 5))
+    historico.apagar("para")
+    historico.juntar_pendentes()
+    assert historico.ler("para") is None

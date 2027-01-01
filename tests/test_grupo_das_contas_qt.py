@@ -87,20 +87,42 @@ def test_entrar_espera_e_cancelar(monkeypatch, avisos):
     assert pedidos[-1] == "cancelado"
 
 
-def test_entrar_que_levanta_vira_aviso_e_nao_escapa(monkeypatch, avisos):
-    """Socket bloqueado, limite de handles, falha de bind: o clique não levanta, a linha volta ao estado certo e a
+@pytest.mark.parametrize(
+    ("erro", "aviso"),
+    [
+        (
+            OSError("porta"),
+            "Não foi possível iniciar o login da conta Microsoft: outro programa está bloqueando a conexão local. Tente novamente.",
+        ),
+        (RuntimeError("thread"), "Não foi possível entrar na conta Microsoft."),
+    ],
+)
+def test_entrar_que_levanta_vira_aviso_e_nao_escapa(monkeypatch, avisos, erro, aviso):
+    """Porta ocupada, limite de handles: o clique não levanta, a linha volta ao estado certo e a
     pessoa vê o aviso."""
     monkeypatch.setattr(conta, "conectada", lambda: False)
 
     def entrar(_ao_terminar, **_k):
-        raise OSError("bloqueado")
+        raise erro
 
     monkeypatch.setattr(login, "entrar", entrar)
     grupo = _contas(avisos)
     grupo.clicarMicrosoft()
-    assert avisos.textos == ["Não foi possível entrar na conta Microsoft."]
+    assert avisos.textos == [aviso]
     assert grupo.microsoft["subtitulo"] == "Não conectada"
     assert grupo.microsoft["botao"] == "Entrar"
+
+
+def test_sair_da_microsoft_que_nao_apagou_avisa_e_continua_conectada(monkeypatch, avisos):
+    monkeypatch.setattr(conta, "conectada", lambda: True)
+
+    def sair():
+        raise OSError("em uso")
+
+    monkeypatch.setattr(conta, "sair", sair)
+    grupo = _contas(avisos)
+    grupo.clicarMicrosoft()
+    assert avisos.textos == ["Não foi possível sair da conta Microsoft."] and grupo.microsoft["botao"] == "Sair"
 
 
 @pytest.mark.parametrize(
@@ -456,7 +478,7 @@ def test_depois_de_fechar_a_conta_que_muda_nao_mexe_na_linha(monkeypatch, avisos
     grupo = _contas(avisos)
     grupo.fechar()
     estado["conectada"] = True
-    ea_conta._notificar(False)  # noqa: SLF001
+    ea_conta._conta._notificar(False)  # noqa: SLF001
     assert grupo.ea["subtitulo"] == "Não conectada"
 
 
@@ -487,8 +509,8 @@ def test_conta_que_cai_atualiza_a_linha_e_o_cartao(avisos, flush_idle, monkeypat
     )
     historico.registrar(jogo.game_id, [Desbloqueio("A", 100)])
     com_fonte(jogo, "xbox:7")
-    monkeypatch.setattr(conta, "_sessao", conta._Sessao("R1", "Jogador", "1"))  # noqa: SLF001
-    monkeypatch.setattr(conta, "_avisou", False)
+    monkeypatch.setattr(conta._conta, "_sessao", conta._Sessao("Jogador", "1", renovacao="R1"))  # noqa: SLF001
+    monkeypatch.setattr(conta._conta, "_avisou", False)
     detalhes = _Detalhes(jogo)
     modelo = ConquistasDoJogo(detalhes)
     monkeypatch.setattr(shared, "conquistas", modelo, raising=False)
@@ -498,8 +520,8 @@ def test_conta_que_cai_atualiza_a_linha_e_o_cartao(avisos, flush_idle, monkeypat
     assert grupo.microsoft["subtitulo"] == "Jogador" and grupo.microsoft["botao"] == "Sair"
     assert modelo.pagina["visivel"] is True and modelo.aberto is True
 
-    conta.recusada()
-    conta.recusada()  # a segunda não acha mais conta
+    with conta._conta._trava:  # noqa: SLF001
+        conta._conta._desconectar(avisar=True)  # noqa: SLF001
     flush_idle()
 
     assert avisos.textos == ["A conta Microsoft foi desconectada. Entre novamente nas Preferências."]
@@ -595,3 +617,64 @@ def test_grupo_largado_no_meio_do_login_da_microsoft_ainda_varre(monkeypatch, av
     pedidos[0](login.Resultado.CANCELADO)
     assert varridos == ["Xbox"]
     assert avisos.textos == []  # a tela já fechou: só a leitura dos jogos
+
+
+@pytest.mark.parametrize("loja, conecta, avisa", [("playstation", True, True), ("playstation", False, False), ("epic", True, False)])
+def test_login_na_psn_explica_desde_quando_o_tempo_conta(monkeypatch, avisos, loja, conecta, avisa):
+    from kyron.playstation import api  # noqa: PLC0415
+    from kyron.playstation import conta as playstation_conta  # noqa: PLC0415
+
+    sincronizou, dialogos = [], []
+    monkeypatch.setattr(modulo.playstation_sincronizacao, "talvez", lambda forcar=False: sincronizou.append(forcar))
+
+    def conectar(_npsso):
+        if not conecta:
+            raise api.NpssoRecusado
+
+    monkeypatch.setattr(playstation_conta, "conectar", conectar)
+    monkeypatch.setattr(epic_conta, "conectar", lambda _codigo: None)
+    grupo = _contas(avisos, mostrar=lambda titulo, corpo: dialogos.append((titulo, corpo)))
+    getattr(grupo, f"clicar{loja.capitalize()}")()
+    login_ = getattr(grupo, f"login{loja.capitalize()}")
+    login_.texto = "a" * 64 if loja == "playstation" else _COD
+    assert login_.podeConectar
+    login_.conectar()
+    assert sincronizou == ([True] if avisa else [])
+    aviso = (
+        "Tempo de jogo do PlayStation",
+        "A PlayStation Network informa somente o tempo total de cada jogo. O tempo jogado a partir de agora será "
+        "registrado pelo Kyron e exibido por semana, mês e ano.",
+    )
+    assert dialogos == ([aviso] if avisa else [])
+
+
+def test_aviso_da_psn_vai_ao_app_mesmo_com_o_grupo_ja_fechado(monkeypatch, avisos):
+    """As Preferências podem fechar durante a troca do código."""
+    from kyron.playstation import conta as playstation_conta  # noqa: PLC0415
+
+    pedidos, trabalhos = [], []
+    monkeypatch.setattr(modulo.playstation_sincronizacao, "talvez", lambda forcar=False: None)
+    monkeypatch.setattr(playstation_conta, "conectar", lambda _npsso: None)
+    shared.aplicativo.pedir_dialogo = lambda titulo, corpo, itens, ao_fechar: pedidos.append(titulo)
+    grupo = _contas(avisos, em_thread=lambda trabalho, entregar: trabalhos.append((trabalho, entregar)))
+    grupo.clicarPlaystation()
+    grupo.loginPlaystation.texto = "a" * 64
+    grupo.loginPlaystation.conectar()
+    grupo.fechar()
+    trabalho, entregar = trabalhos[0]
+    entregar(trabalho())
+    assert pedidos == ["Tempo de jogo do PlayStation"]
+
+
+def test_renovar_a_chave_da_psn_nao_repete_o_aviso(monkeypatch, avisos):
+    from kyron.conquistas.conta_da_loja import Acesso  # noqa: PLC0415
+    from kyron.playstation import api  # noqa: PLC0415
+    from kyron.playstation import conta as playstation_conta  # noqa: PLC0415
+
+    dialogos = []
+    _contas(avisos, mostrar=lambda *textos: dialogos.append(textos))
+    sessao = playstation_conta._Sessao("Jogador", "123", Acesso("velho", 0), "r", 0)  # noqa: SLF001
+    monkeypatch.setattr(playstation_conta._conta, "_sessao", sessao)  # noqa: SLF001
+    monkeypatch.setattr(playstation_conta.api, "renovar", lambda _r: api.Tokens("novo", "r2", 9e9, 9e9))
+    assert playstation_conta.autorizacao() == "novo"
+    assert dialogos == []

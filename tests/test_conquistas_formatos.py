@@ -328,10 +328,10 @@ def leituras_do_schema(monkeypatch):
     lidos = []
     original = formatos.keyvalues.ler
 
-    def contando(caminho):
+    def contando(caminho, *teto):
         if caminho.name.startswith("UserGameStatsSchema_"):
             lidos.append(caminho)
-        return original(caminho)
+        return original(caminho, *teto)
 
     monkeypatch.setattr(formatos.keyvalues, "ler", contando)
     yield lidos
@@ -383,3 +383,27 @@ def test_cache_de_schemas_tem_tamanho_limitado(tmp_path, leituras_do_schema):
         caminho = _stats_da_steam(pasta, STEAM_CONFIRMADO)
         assert formatos.ler(caminho, formatos.STEAM_STATS)
     assert len(formatos._schemas) == formatos._SCHEMAS_GUARDADOS
+
+
+def test_nome_que_nao_grava_nao_leva_as_outras(tmp_path):
+    arquivo = tmp_path / "achievements.json"
+    arquivo.write_text('{"BOA": {"earned": true, "earned_time": 9}, "\\ud800": {"earned": true}}', encoding="utf-8")
+    assert formatos.ler_ou_none(arquivo, formatos.GOLDBERG) == [formatos.Desbloqueio("BOA", 9)]
+
+
+@pytest.mark.parametrize("formato", [formatos.GOLDBERG, formatos.PADRAO])
+def test_arquivo_grande_demais_e_leitura_que_falhou(tmp_path, monkeypatch, formato):
+    monkeypatch.setattr(formatos, "_TETO_DO_ARQUIVO", 4)
+    arquivo = tmp_path / "x"
+    arquivo.write_text("[      ]", encoding="utf-8")
+    assert formatos.ler_ou_none(arquivo, formato) is None
+
+
+def test_schema_da_steam_grande_ainda_e_lido(tmp_path, monkeypatch):
+    """O teto do estado, que o vigia relê na thread da tela, não vale para o schema, com os textos de todas as línguas."""
+    caminho = _stats_da_steam(tmp_path / "stats", STEAM_CONFIRMADO)
+    monkeypatch.setattr(formatos, "_TETO_DO_ARQUIVO", len(STEAM_CONFIRMADO))
+    assert next(caminho.parent.glob("UserGameStatsSchema_*")).stat().st_size > len(STEAM_CONFIRMADO)
+    assert formatos.ler(caminho, formatos.STEAM_STATS) == [Desbloqueio("ACH_BONUS_MANY_STARS", 1790952235)]
+    monkeypatch.setattr(formatos, "_TETO_DO_ARQUIVO", len(STEAM_CONFIRMADO) - 1)
+    assert formatos.ler_ou_none(caminho, formatos.STEAM_STATS) is None

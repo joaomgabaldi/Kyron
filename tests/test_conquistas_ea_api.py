@@ -62,9 +62,9 @@ def rede(monkeypatch):
         return _TOKEN
 
     monkeypatch.setattr(conta, "autorizacao", autorizacao)
-    monkeypatch.setattr(api, "_limite", lambda: _SemLimite())
+    monkeypatch.setattr(api._cliente, "limite", lambda: _SemLimite())
     monkeypatch.setattr(api, "_psd", None)
-    monkeypatch.setattr(api, "_acesso_ja_renovado", None)
+    monkeypatch.setattr(api._cliente, "_acesso_forcado", None)
 
     def requisitar(metodo, url, **kwargs):
         estado["pedidos"].append((metodo, url, kwargs))
@@ -73,7 +73,7 @@ def rede(monkeypatch):
             raise resposta
         return resposta
 
-    monkeypatch.setattr(api, "_requisitar", requisitar)
+    monkeypatch.setattr(api._cliente, "requisitar", requisitar)
     return estado
 
 
@@ -227,7 +227,7 @@ def test_segundo_401_so_loga(rede, caplog):
     assert rede["forcou"] == 1 and conta.conectada()
     # o segundo pedido foi com o token renovado, e a recusa dele só foi para o log
     assert [p[2]["headers"]["AuthToken"] for p in rede["pedidos"]] == [_TOKEN, "A2"]
-    assert "EA: acesso recusado duas vezes" in caplog.text
+    assert "EA: acesso recusado também depois de renovado" in caplog.text
     assert not any(r.levelname in ("WARNING", "ERROR") for r in caplog.records)
 
 
@@ -464,10 +464,6 @@ def test_conjunto_valido_e_chave():
     assert api.chave_do_catalogo("abc") == "ea-abc" and api.PREFIXO == "EA:"
 
 
-def test_limitador():
-    assert (api.EaLimiter.refill_period_seconds, api.EaLimiter.refill_period_tokens, api.EaLimiter.burst_tokens) == (60, 30, 10)
-
-
 def test_nada_sensivel_no_log(rede, caplog):
     caplog.set_level("DEBUG")
     rede["respostas"] = [
@@ -483,3 +479,11 @@ def test_nada_sensivel_no_log(rede, caplog):
     api.conjunto_da_oferta("O")
     for segredo in (_TOKEN, "A2", _PERSONA, _PSD, "Battlefront", "Dragon Age", "Battlefield"):
         assert segredo not in caplog.text
+
+
+def test_resposta_com_todos_os_itens_invalidos_nao_apaga_o_catalogo(rede):
+    cheio = catalogo.Catalogo((catalogo.ConquistaInfo("EA:1", "T", "", "", "", False),), 1, False)
+    catalogo.guardar("ea-conj", cheio)
+    rede["respostas"] = [Resposta(200, _antiga(**{"1": {"nome_novo": "x"}}))]
+    api.ler("conj")
+    assert catalogo.em_cache("ea-conj") == cheio

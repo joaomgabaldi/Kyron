@@ -712,3 +712,24 @@ def test_estado_dos_trofeus_fora_do_formato_e_descartado(ps):
     caminho.write_text(json.dumps(gravado), encoding="utf-8")
     assert dados.trofeus(_CONTA) == {_PS5: bom}
     assert api._CONJUNTO.fullmatch(bom["conjunto"])  # noqa: SLF001
+
+
+def test_uma_leitura_de_varios_titulos_nao_regrava_o_arquivo_a_cada_um(ps, monkeypatch):
+    titulos = [_titulo(), _titulo(_PS4, "Bloodborne", "ps4")]
+    ps.sincronizar(*titulos)
+    gravacoes, gravar = [], dados.gravar_atomico
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *a: gravacoes.append(1) or gravar(*a))
+    _atualizar(ps, *titulos)
+    assert set(dados.trofeus(_CONTA)) == {_PS5, _PS4}
+    assert len(gravacoes) == 1
+
+
+def test_o_que_ja_se_leu_e_anotado_aos_poucos(ps, monkeypatch):
+    """O app pode fechar no meio: só os últimos títulos voltam a ser lidos."""
+    monkeypatch.setattr(trofeus, "_LOTE", 1)
+    titulos = [_titulo(), _titulo(_PS4, "Bloodborne", "ps4")]
+    ps.sincronizar(*titulos)
+    gravacoes, gravar = [], dados.gravar_atomico
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *a: gravacoes.append(1) or gravar(*a))
+    _atualizar(ps, *titulos)
+    assert len(gravacoes) == 2

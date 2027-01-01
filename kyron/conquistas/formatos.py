@@ -14,6 +14,7 @@ from typing import Any, Callable, Optional
 
 from kyron.conquistas import keyvalues, schema_da_steam
 from kyron.conquistas.cache_de_leitura import CacheDeLeitura, assinatura
+from kyron.conquistas.saneamento import chave_valida, ler_com_teto
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,8 @@ STEAM = "steam"
 STEAM_STATS = "steam-stats"
 
 _DESBLOQUEADA = re.compile(r"\bunlocked\s*=\s*true\b", re.IGNORECASE)
+# O vigia relê o arquivo na thread da tela; um de verdade tem alguns KB.
+_TETO_DO_ARQUIVO = 4 * 1024 * 1024
 # O limite do que o histórico aceita; acima disso a hora vale 0 ("sem data").
 _HORA_MAXIMA = 2**63
 _HORA = re.compile(r"(?:^|[{,\s])time\s*=\s*(\d+)", re.IGNORECASE)
@@ -44,7 +47,7 @@ _ESTADO_DA_STEAM = re.compile(r"^UserGameStats_(\d+)_(\d+)\.bin$", re.IGNORECASE
 
 
 def _linhas(caminho: Path) -> list[str]:
-    texto = caminho.read_text(encoding="utf-8", errors="replace")
+    texto = ler_com_teto(caminho, _TETO_DO_ARQUIVO).decode("utf-8", errors="replace")
     if texto.startswith("\ufeff"):
         texto = texto[1:]
     return re.split(r"[\r\n]+", texto)
@@ -69,7 +72,7 @@ def _ler_ini(caminho: Path) -> dict[str, dict[str, str]]:
 
 
 def _ler_json(caminho: Path) -> Any:
-    return json.loads(caminho.read_text(encoding="utf-8-sig"))
+    return json.loads(ler_com_teto(caminho, _TETO_DO_ARQUIVO).decode("utf-8-sig"))
 
 
 def _inteiro(valor: Any) -> int:
@@ -246,7 +249,8 @@ def _steam_stats(caminho: Path) -> list[Desbloqueio]:
     achado = _ESTADO_DA_STEAM.match(caminho.name)
     if achado is None:
         return []
-    estado = keyvalues.ler(caminho)
+    # O vigia o relê na thread da tela. O schema, com os textos de todas as línguas, é maior e só é lido quando muda.
+    estado = keyvalues.ler(caminho, _TETO_DO_ARQUIVO)
     if estado is None:
         if not caminho.exists():
             raise FileNotFoundError(caminho)
@@ -316,9 +320,8 @@ def ler_ou_none(caminho: Path, formato: str) -> Optional[list[Desbloqueio]]:
     ) as erro:
         logging.info("Conquistas ilegíveis em %s (%s): %s", caminho, formato, erro)
         return None
-    return [
-        Desbloqueio(d.nome.strip(), _hora_valida(d.quando)) for d in desbloqueios if d.nome.strip()
-    ]
+    # Um nome que não grava levaria junto as outras conquistas do jogo.
+    return [Desbloqueio(d.nome.strip(), _hora_valida(d.quando)) for d in desbloqueios if chave_valida(d.nome)]
 
 
 def ler(caminho: Path, formato: str) -> list[Desbloqueio]:

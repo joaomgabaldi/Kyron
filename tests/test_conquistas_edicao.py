@@ -7,6 +7,7 @@ import pytest
 from kyron import shared
 from kyron.conquistas import historico
 from kyron.conquistas.formatos import Desbloqueio
+from tests.apoio_conquistas import pastas  # noqa: F401  (fixture)
 from tests.apoio_edicao import jogo, stub_sgdb
 
 
@@ -229,3 +230,17 @@ def test_conta_com_fonte_invalida_apaga_como_a_main(store, varridos):
     _aplicar(store, game, appid_buscado="20")
     assert historico.ler(game.game_id) is None
     assert varridos == [game.game_id]
+
+
+def test_conta_desconectada_nao_faz_a_correcao_do_appid_apagar_as_conquistas_da_loja(store, pastas, flush_idle):  # noqa: F811, ARG001
+    """A varredura sem a conta esquecia a fonte, e sem fonte o histórico parecia vir do appID da Steam."""
+    from kyron import edicao  # noqa: PLC0415
+    from kyron.conquistas.varredura import VarreduraConquistas  # noqa: PLC0415
+
+    game = jogo(store, 1, steam_appid="570", executable='start "" "com.epicgames.launcher://apps/ns1%3Ai%3AS?action=launch"')
+    historico.registrar(game.game_id, [Desbloqueio("EPIC:A", 1)], fonte="epic:ns1", conta="c")
+    varredura = VarreduraConquistas()
+    varredura._worker([game], varredura._generation)  # noqa: SLF001
+    flush_idle()
+    assert historico.ler(game.game_id) == {"EPIC:A": 1}
+    assert not edicao._appid_era_a_fonte(game)  # noqa: SLF001

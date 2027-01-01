@@ -207,8 +207,22 @@ def test_listar_titulos_para_no_teto_de_paginas(monkeypatch):
 
     contagem = []
     monkeypatch.setattr(download, "request_capped", lambda *a, **k: contagem.append(1) or sem_fim(*a, **k))
-    assert api.listar_titulos("ACESSO") == []
+    # Cortada, a lista não vale como inteira: um título novo perderia a data do primeiro dia.
+    with pytest.raises(ValueError):
+        api.listar_titulos("ACESSO")
     assert len(contagem) == 50
+
+
+@pytest.mark.parametrize("ruim", ["200", 200.0, True, [], {}])
+def test_proxima_pagina_fora_do_formato_nao_e_o_fim_da_lista(monkeypatch, ruim):
+    pagina = {**_pagina("titulos_pagina1.json"), "nextOffset": ruim}
+    rede_falsa(monkeypatch, download, {api.TITULOS: [Resposta(200, pagina)]}, nome="request_capped")
+    with pytest.raises(ValueError):
+        api.listar_titulos("ACESSO")
+
+
+def test_vezes_aberto_absurdo_vale_zero():
+    assert api.ler_titulo(_bruto(playCount=2**70)).vezes == 0
 
 
 @pytest.mark.parametrize("ruim", [None, {}, {"titles": None}, []])
@@ -261,7 +275,7 @@ def test_codigo_do_npsso_recusado(monkeypatch, resposta):
 
 def test_tokens_do_codigo_e_renovar(monkeypatch):
     chamadas = rede_falsa(monkeypatch, download, {api.TOKEN: [_tokens(), _tokens("A2", "R2")]}, nome="request_capped")
-    monkeypatch.setattr(api.time, "time", lambda: 1000.0)
+    monkeypatch.setattr("time.time", lambda: 1000.0)
     assert api.tokens_do_codigo("v3.ABC") == api.Tokens("ACESSO-SECRETO", "RENOVACAO-SECRETA", 4599.0, 5184999.0)
     assert api.renovar("RENOVACAO-SECRETA").acesso == "A2"
     (_, primeiro), (_, segundo) = chamadas
@@ -273,7 +287,7 @@ def test_tokens_do_codigo_e_renovar(monkeypatch):
 @pytest.mark.parametrize(
     "corpo",
     [{"access_token": "A"}, {"access_token": 1, "refresh_token": "R", "expires_in": 1, "refresh_token_expires_in": 1},
-     {"access_token": "A", "refresh_token": "R", "expires_in": "x", "refresh_token_expires_in": 1}, None],
+     {"access_token": "A", "expires_in": 1}, None],
 )
 def test_token_fora_do_formato(monkeypatch, corpo):
     rede_falsa(monkeypatch, download, {api.TOKEN: [Resposta(200, corpo)]}, nome="request_capped")
@@ -326,3 +340,26 @@ def test_log_sem_segredos(monkeypatch, caplog):
     # O que o log diz: endpoint, status e o código da Sony.
     assert "token" in caplog.text and "401" in caplog.text and "4159" in caplog.text
     assert "2240526" in caplog.text and "ConnectionError" in caplog.text and "4165" in caplog.text
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_sony_fora_do_ar_no_login_nao_recusa_o_npsso(monkeypatch, status):
+    rede_falsa(monkeypatch, download, {api.AUTORIZAR: [Resposta(status, {})]}, nome="request_capped")
+    with pytest.raises(requests.HTTPError):
+        api.codigo_do_npsso(_NPSSO)
+
+
+@pytest.mark.parametrize("status", [400, 401])
+def test_recusa_que_nao_e_da_chave_e_falha_temporaria(monkeypatch, status):
+    corpo = {"error": "temporarily_unavailable", "error_code": 20}
+    rede_falsa(monkeypatch, download, {api.TOKEN: [Resposta(status, corpo), Resposta(status, ["x"])]}, nome="request_capped")
+    for _vez in range(2):
+        with pytest.raises(requests.HTTPError):
+            api.renovar("R1")
+
+
+def test_resposta_sem_validade_nao_perde_a_chave_nova(monkeypatch):
+    corpo = {"access_token": "A", "refresh_token": "R2", "expires_in": "3600"}
+    rede_falsa(monkeypatch, download, {api.TOKEN: [Resposta(200, corpo)]}, nome="request_capped")
+    monkeypatch.setattr("time.time", lambda: 1000.0)
+    assert api.renovar("R1") == api.Tokens("A", "R2", 4600.0, 1000.0 + 60 * 86400)

@@ -2,12 +2,15 @@
 
 import json
 import os
+import shutil
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from kyron import shared
-from kyron.conquistas import catalogo, historico, sessao, varredura
+from kyron.conquistas import catalogo, historico, progresso, sessao, varredura
+from kyron.conquistas.cliente_da_loja import FalhaDeRede, LojaIndisponivel, RespostaRuim
 from kyron.conquistas.formatos import Desbloqueio
 from kyron.conquistas.varredura import VarreduraConquistas
 from tests.apoio_conquistas import criar, gravar_pacote, gravar_spool, pastas  # noqa: F401
@@ -478,7 +481,7 @@ def test_rede_que_falhou_poupa_os_jogos_seguintes(
 
     def obter(appid, _exe, rede=True, usar_chave=True):
         chamadas.append((appid, rede))
-        return catalogo.Renovacao(None, rede_falhou=rede)
+        return catalogo.Renovacao(None, falha=FalhaDeRede() if rede else None)
 
     monkeypatch.setattr(catalogo, "obter", obter)
     jogos = [_da_steam_aberta(store, make_game, n) for n in (1, 2, 3)]
@@ -835,8 +838,8 @@ def test_reconectar_nao_avisa_o_que_ja_existia(store, make_game, pastas, avisos,
     game = _registrado(store, make_game, 1, executable=_AUMID)
     historico.registrar(game.game_id, [Desbloqueio("XBOX:1", 100)], fonte="xbox:7", conta="111")
     monkeypatch.setattr(conta, "conectada", lambda: False)
-    _rodar([game], flush_idle)  # desconectado: a fonte é esquecida
-    assert historico.fonte(game.game_id) is None
+    _rodar([game], flush_idle)  # desconectado: a fonte fica, a conta não
+    assert historico.fonte(game.game_id) == "xbox:7" and historico.conta(game.game_id) is None
     monkeypatch.setattr(conta, "conectada", lambda: True)
     xbox.desbloqueios = [Desbloqueio("XBOX:1", 100), Desbloqueio("XBOX:2", 200)]
     _rodar([game], flush_idle)
@@ -954,7 +957,7 @@ def test_xbox_durante_a_sessao_fica_para_o_vigia(store, make_game, pastas, flush
 def test_xbox_de_jogo_excluido_no_meio_nao_grava(store, make_game, pastas, flush_idle, xbox):
     game = _registrado(store, make_game, 1, executable=_AUMID)
     leitura, falhou = varredura.ler_da_conta(game, varredura.Fonte("xbox", ""))
-    assert falhou is False and leitura.fonte.texto == "xbox:7"
+    assert falhou is None and leitura.fonte.texto == "xbox:7"
     store.excluir(game)
     assert VarreduraConquistas()._entregar_da_conta(leitura) is False
     assert historico.ler(game.game_id) is None
@@ -996,7 +999,7 @@ def test_concluir_xbox_nao_levanta_e_zera_a_lista(monkeypatch):
 def test_ler_xbox_titulo_pendente_sem_xbox_live_e_nada(store, make_game, xbox):
     game = _registrado(store, make_game, 1, executable=_AUMID)
     xbox.titulo = ""
-    assert varredura.ler_da_conta(game, varredura.Fonte("xbox", "")) == (None, False)
+    assert varredura.ler_da_conta(game, varredura.Fonte("xbox", "")) == (None, None)
 
 
 def test_ler_xbox_sem_rede(store, make_game, xbox):
@@ -1004,7 +1007,7 @@ def test_ler_xbox_sem_rede(store, make_game, xbox):
 
     game = _registrado(store, make_game, 1, executable=_AUMID)
     xbox.falha = api.FalhaDeRede()
-    assert varredura.ler_da_conta(game, varredura.Fonte("xbox", "7")) == (None, True)
+    assert varredura.ler_da_conta(game, varredura.Fonte("xbox", "7")) == (None, xbox.falha)
 
 
 def test_pagina_aberta_atualiza_quando_a_fonte_muda(store, make_game, pastas, avisos, flush_idle, monkeypatch):
@@ -1358,3 +1361,230 @@ def test_varredura_atualiza_as_telas_do_jogo(store, make_game, pastas, avisos, f
     chamadas = _telas_do_jogo(monkeypatch)
     _rodar([game], flush_idle)
     assert chamadas and set(chamadas) == {game.game_id}
+
+
+# -- Jogo desinstalado ----------------------------------------------------------------
+
+
+def _catalogo_de(chave, nome):
+    cat = catalogo.Catalogo((catalogo.ConquistaInfo(nome, "T", "", "", "", False),), int(time.time()), False)
+    catalogo.guardar(chave, cat)
+    return cat
+
+
+def test_zerado_desinstalado_mantem_o_cartao_do_emulador(store, make_game, pastas, tmp_path, flush_idle):
+    pasta = tmp_path / "Jogos" / "X"
+    exe = criar(pasta / "x.exe")
+    criar(pasta / "SteamData" / "user_stats.ini", '[ACHIEVEMENTS]\n"A"={unlocked = true, time = 1700000000}\n')
+    _catalogo_de("570", "A")
+    game = _registrado(store, make_game, 1, steam_appid="570", executable=f'"{exe}"')
+    _rodar([game], flush_idle)
+    assert progresso.do_jogo(game) is not None
+    shutil.rmtree(pasta)
+    game.removed, game.status = True, "beaten"
+    _rodar([game], flush_idle)
+    assert historico.ler(game.game_id) == {"A": 1700000000} and progresso.do_jogo(game) is not None
+
+
+def test_desinstalado_da_ea_mantem_o_cartao_e_segue_atualizando(store, make_game, pastas, tmp_path, flush_idle, monkeypatch):
+    from kyron.conquistas.ea import api, conta, jogo  # noqa: PLC0415
+
+    pasta = tmp_path / "EA" / "Jogo"
+    exe = criar(pasta / "jogo.exe")
+    chaves = [("Jogo", str(pasta))]
+    monkeypatch.setattr(jogo, "chaves_do_registro", lambda: list(chaves))
+    monkeypatch.setattr(conta, "conectada", lambda: True)
+    monkeypatch.setattr(conta, "persona", lambda: "2")
+    api.guardar_conjunto(jogo.candidato([pasta], jogo.chaves_do_registro).pasta, "1_2_3")
+    _catalogo_de("ea-1_2_3", "EA:A")
+    feitas = []
+    monkeypatch.setattr(api, "desbloqueadas", lambda _c: list(feitas))
+    game = _registrado(store, make_game, 1, executable=f'"{exe}"')
+    _rodar([game], flush_idle)
+    assert progresso.do_jogo(game) is not None
+    shutil.rmtree(pasta)
+    chaves.clear()
+    feitas.append(Desbloqueio("EA:A", 1700000000))  # ganha em outro PC
+    _rodar([game], flush_idle)
+    assert historico.ler(game.game_id) == {"EA:A": 1700000000} and progresso.do_jogo(game) is not None
+
+
+def test_instalado_que_perdeu_a_fonte_perde_o_cartao(store, make_game, pastas, tmp_path, flush_idle):
+    exe = criar(tmp_path / "X" / "x.exe")
+    game = _registrado(store, make_game, 1, steam_appid="570", executable=f'"{exe}"')
+    historico.registrar(game.game_id, [Desbloqueio("A", 1)], fonte="steam:570")
+    _rodar([game], flush_idle)
+    assert historico.fonte(game.game_id) is None
+
+
+# -- Uma loja que responde mal --------------------------------------------------------
+
+
+def _xbox_n(n):
+    return _AUMID.replace("Jogo", f"J{n}")
+
+
+def test_resposta_ruim_de_um_titulo_nao_para_nada(store, make_game, pastas, flush_idle, xbox, epic, monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(
+        catalogo, "obter", lambda appid, _exe, rede=True, usar_chave=True: chamadas.append(rede) or catalogo.Renovacao(None)
+    )
+    xbox.falha = RespostaRuim()
+    jogos = [
+        _registrado(store, make_game, 1, executable=_AUMID),
+        _registrado(store, make_game, 2, executable=_URL_EPIC),
+        _da_steam_aberta(store, make_game, 3),
+    ]
+    _rodar(jogos, flush_idle)
+    assert (xbox.chamadas, epic.chamadas, chamadas) == (1, 1, [True])
+
+
+@pytest.mark.parametrize(("falha", "pedidos"), [(RespostaRuim(), 3), (LojaIndisponivel(), 1)])
+def test_loja_que_segue_falhando_e_deixada_de_lado(store, make_game, pastas, flush_idle, xbox, epic, falha, pedidos):
+    xbox.falha = falha
+    jogos = [_registrado(store, make_game, n, executable=_xbox_n(n)) for n in range(1, 6)]
+    jogos.append(_registrado(store, make_game, 9, executable=_URL_EPIC))
+    _rodar(jogos, flush_idle)
+    assert xbox.chamadas == pedidos and epic.chamadas == 1
+
+
+def test_quem_falhou_vai_para_o_fim_da_fila_na_abertura_seguinte(store, make_game, pastas, flush_idle, xbox, monkeypatch):
+    from kyron.conquistas.xbox import api  # noqa: PLC0415
+
+    monkeypatch.setattr(api, "titulo", lambda pfn, _bases: pfn.split("J")[1].split("_")[0])
+    lidos = []
+
+    def ler(titulo):
+        lidos.append(titulo)
+        if titulo in ("1", "2", "3"):
+            raise RespostaRuim()
+        return api.Leitura(catalogo.Catalogo((), 0, False), [])
+
+    monkeypatch.setattr(api, "ler", ler)
+    jogos = [_registrado(store, make_game, n, executable=_xbox_n(n)) for n in range(1, 6)]
+    _rodar(jogos, flush_idle)
+    assert lidos == ["1", "2", "3"]
+    lidos.clear()
+    _rodar(jogos, flush_idle)
+    assert lidos == ["4", "5", "1", "2", "3"]
+
+
+def test_anotacao_das_falhas_estragada_nao_derruba_a_passada(store, make_game, pastas, flush_idle, xbox):
+    criar(shared.conquistas_cache_dir / "varredura-falhas.json", '[1, {"a": 2}]')
+    criar(shared.conquistas_cache_dir / "varredura-atrasados.json", '["x"]')
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    _rodar([game], flush_idle)
+    assert xbox.chamadas == 1 and historico.fonte(game.game_id) == "xbox:7"
+
+
+# -- O catálogo das lojas vale sete dias ------------------------------------------------
+
+
+def test_catalogo_em_dia_pede_so_as_desbloqueadas(store, make_game, pastas, avisos, flush_idle, xbox, monkeypatch):
+    from kyron.conquistas.xbox import api  # noqa: PLC0415
+
+    feitas = [Desbloqueio("XBOX:1", 100)]
+    monkeypatch.setattr(api, "desbloqueadas", lambda _t: list(feitas))
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    historico.registrar(game.game_id, [], fonte="xbox:7", conta="111")
+    _catalogo_de("xbox-7", "XBOX:1")
+    _rodar([game], flush_idle)
+    assert xbox.chamadas == 0
+    assert historico.ler(game.game_id) == {"XBOX:1": 100} and _avisos(avisos) == ["1 nova conquista em Jogo 1"]
+    # Uma que o catálogo não conhece (DLC): só então ele é baixado antes da hora.
+    feitas.append(Desbloqueio("XBOX:2", 200))
+    xbox.desbloqueios = feitas
+    _rodar([game], flush_idle)
+    assert xbox.chamadas == 1 and "XBOX:2" in historico.ler(game.game_id)
+
+
+def test_oculta_que_acabou_de_sair_busca_o_texto(store, make_game, pastas, flush_idle, xbox, monkeypatch):
+    from kyron.conquistas.xbox import api  # noqa: PLC0415
+
+    monkeypatch.setattr(api, "desbloqueadas", lambda _t: [Desbloqueio("XBOX:1", 100)])
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    oculta = catalogo.ConquistaInfo("XBOX:1", "Escondida", "", "", "", True)
+    catalogo.guardar("xbox-7", catalogo.Catalogo((oculta,), int(time.time()), False))
+    _rodar([game], flush_idle)
+    assert xbox.chamadas == 1
+
+
+def test_jogo_sem_conquistas_nao_e_perguntado_a_cada_abertura(store, make_game, pastas, flush_idle, xbox):
+    catalogo.guardar("xbox-7", catalogo.Catalogo((), int(time.time()), False))
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    _rodar([game], flush_idle)
+    assert xbox.chamadas == 0 and historico.fonte(game.game_id) == "xbox:7"
+
+
+def test_varrer_um_jogo_le_o_catalogo_inteiro(store, make_game, pastas, flush_idle, xbox):
+    """O fim da sessão: o texto da oculta que o vigia já guardou só vem numa leitura completa."""
+    _catalogo_de("xbox-7", "XBOX:1")
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    instancia = VarreduraConquistas()
+    instancia._worker([game], instancia._generation, False)
+    flush_idle()
+    assert xbox.chamadas == 1
+
+
+# -- Troca de conta e leituras que falharam -----------------------------------------------
+
+
+def test_conta_trocada_entre_a_leitura_e_a_entrega_descarta(store, make_game, flush_idle, xbox):
+    xbox.desbloqueios = [Desbloqueio("XBOX:1", 1)]
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    leitura, _falha = varredura.ler_da_conta(game, varredura.Fonte("xbox", "7"), _AUMID)
+    xbox.xuid = "222"
+    VarreduraConquistas()._entregar_da_conta(leitura)
+    assert historico.ler(game.game_id) is None
+
+
+def test_conta_trocada_durante_a_leitura_descarta(store, make_game, xbox, monkeypatch):
+    from kyron.conquistas.xbox import api  # noqa: PLC0415
+
+    real = api.ler
+
+    def ler(titulo):
+        xbox.xuid = "222"
+        return real(titulo)
+
+    monkeypatch.setattr(api, "ler", ler)
+    game = _registrado(store, make_game, 1, executable=_AUMID)
+    assert varredura.ler_da_conta(game, varredura.Fonte("xbox", "7"), _AUMID) == (None, None)
+
+
+def test_surrogate_num_arquivo_de_emulador_nao_perde_as_outras(store, make_game, pastas, flush_idle):
+    criar(
+        pastas.appdata / "GSE Saves" / "570" / "achievements.json",
+        '{"BOA": {"earned": true, "earned_time": 1700000000}, "\\ud800": {"earned": true, "earned_time": 1}}',
+    )
+    game = _registrado(store, make_game, 1, steam_appid="570")
+    _rodar([game], flush_idle)
+    assert historico.ler(game.game_id) == {"BOA": 1700000000}
+
+
+def test_jogo_que_nao_foi_lido_ainda_anuncia_na_abertura_seguinte(
+    store, make_game, pastas, avisos, flush_idle, state_schema
+):
+    """A data da varredura avança para os outros; a deste continua sendo a da última em que ele foi lido."""
+    state_schema.set_int64("conquistas-ultima-varredura", ANTERIOR)
+    ruim, bom = _da_steam(store, make_game, 1), _da_steam(store, make_game, 2, "620")
+    arquivo = pastas.appdata / "GSE Saves" / "570" / "achievements.json"
+    criar(arquivo, "{ pela metade")
+    _rodar([ruim, bom], flush_idle)
+    assert state_schema.get_int64("conquistas-ultima-varredura") != ANTERIOR
+    state_schema.set_int64("conquistas-ultima-varredura", ANTERIOR + 7200)
+    _goldberg(pastas, "570", [("ACH_A", NOVA), ("ACH_B", VELHA)])
+    _goldberg(pastas, "620", [("ACH_C", NOVA)])
+    _rodar([ruim, bom], flush_idle)
+    assert _avisos(avisos) == ["1 nova conquista em Jogo 1"]
+    _goldberg(pastas, "570", [("ACH_A", NOVA), ("ACH_B", VELHA), ("ACH_D", NOVA)])
+    state_schema.set_int64("conquistas-ultima-varredura", ANTERIOR + 7200)
+    _rodar([ruim, bom], flush_idle)
+    assert len(_avisos(avisos)) == 1  # lido na vez anterior: volta a valer a data de todos
+
+
+def test_passada_da_abertura_soma_os_pendentes(store, make_game, pastas, flush_idle):
+    game = _registrado(store, make_game, 1)
+    criar(shared.conquistas_dir / f"{game.game_id}.json.pendente", '{"desbloqueadas": {"A": 5}}')
+    _rodar([game], flush_idle)
+    assert historico.ler(game.game_id) == {"A": 5}
