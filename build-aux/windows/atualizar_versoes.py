@@ -4,11 +4,13 @@
 
 """Decide a combinação mais nova que funciona em conjunto e reescreve as versões fixadas no repositório.
 
-    python build-aux/windows/atualizar_versoes.py [--verificar] [--json CAMINHO]
+    python build-aux/windows/atualizar_versoes.py [--verificar] [--urgente] [--json CAMINHO]
 
 Saída: uma linha por troca ("peça: de → para") e por aviso ("Aviso: …"). Códigos: 0 = ok (ou nada novo no
 `--verificar`); 1 = `--verificar` com novidade; 2 = um ponto a reescrever ausente ou repetido (defeito do script).
 Peça sem hash publicado, fonte fora do ar ou versão nova incompatível: fica a atual e sai um aviso.
+Versão publicada há menos de `CARENCIA_DIAS`, ou sem data, também espera: pacote adulterado costuma ser retirado em
+poucos dias. `--urgente` dispensa essa espera.
 """
 
 import argparse
@@ -18,6 +20,7 @@ import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -25,6 +28,8 @@ import fontes_de_versao as fontes
 from fontes_de_versao import FonteIndisponivel, Pino, SemHash, _chave, _normalizado
 
 RAIZ = Path(__file__).resolve().parent.parent.parent
+
+CARENCIA_DIAS = 7
 
 PYTHON_VERSION = ".python-version"
 README = "README.md"
@@ -111,17 +116,49 @@ def _lib_menor(nova: str, atual: str) -> bool:
     return bool(a and b) and _chave(a.group()) < _chave(b.group())
 
 
+@dataclass
+class Carencia:
+    """A espera mínima de uma versão nova. `corte` None (`--urgente`) aceita qualquer uma."""
+
+    corte: datetime | None
+    avisos: list[str]
+
+    def de(self, nome: str, atual: str, prefixo: str = "") -> fontes.Madura:
+        """O `madura` de uma peça; só a versão maior que a `atual` que ficou esperando vira aviso. `prefixo` é o que a
+        tag traz antes do número."""
+
+        def madura(tag: str, data: str | None) -> bool:
+            if self.corte is None:
+                return True
+            try:
+                publicada = datetime.fromisoformat(data or "")
+            except (ValueError, TypeError):
+                publicada = None
+            if publicada and publicada.tzinfo is None:
+                # Só o dia (Qt): conta do fim dele.
+                publicada = publicada.replace(tzinfo=timezone.utc) + timedelta(days=1)
+            if publicada and publicada <= self.corte:
+                return True
+            versao = tag.removeprefix(prefixo).replace("_", ".")
+            if _VERSAO.fullmatch(versao) and _maior(versao, atual):
+                motivo = f"foi publicado há menos de {CARENCIA_DIAS} dias" if publicada else "não tem data de publicação confiável"
+                self.avisos.append(f"{nome} {versao} {motivo} e ainda não foi adotado.")
+            return False
+
+        return madura
+
+
 def _xy(versao: str) -> str:
     return ".".join(versao.split(".")[:2])
 
 
-def _resolver(raiz: Path, xy: str, restricoes: list[str], rodar) -> tuple[list[Pino], list[Pino]] | None:
+def _resolver(raiz: Path, xy: str, restricoes: list[str], rodar, ate: str | None) -> tuple[list[Pino], list[Pino]] | None:
     """(libs do app, libs só de teste) para o Python `xy`; as de teste são resolvidas com as do app fixadas."""
-    app = fontes.resolver_libs([raiz / REQ_IN], xy, restricoes, rodar)
+    app = fontes.resolver_libs([raiz / REQ_IN], xy, restricoes, rodar, ate)
     if app is None:
         return None
     # Os pinos exatos do app já cumprem as `restricoes`.
-    todas = fontes.resolver_libs([raiz / REQ_IN, raiz / REQ_DEV_IN], xy, [f"{p.nome}=={p.versao}" for p in app], rodar)
+    todas = fontes.resolver_libs([raiz / REQ_IN, raiz / REQ_DEV_IN], xy, [f"{p.nome}=={p.versao}" for p in app], rodar, ate)
     if todas is None:
         return None
     nomes = {_normalizado(p.nome) for p in app}
@@ -132,14 +169,15 @@ def _versoes(pinos) -> dict[str, str]:
     return {_normalizado(p.nome): p.versao for p in pinos}
 
 
-def _decidir_python_e_libs(raiz, py_atual, qt_atual, libs_atuais, ler, rodar, avisos):
+def _decidir_python_e_libs(raiz, py_atual, qt_atual, libs_atuais, ler, rodar, avisos, carencia):
     """(python, sha256 do embutido ou None, libs, qt) da maior versão X.Y que resolve; None se nem a atual resolve.
 
     `qt` é `(versão, data, sha base, sha declarative)` quando o PySide6 sobe junto com o SDK do Qt, senão None.
     """
+    ate = carencia.corte.strftime("%Y-%m-%dT%H:%M:%SZ") if carencia.corte else None
     try:
         no_setup = fontes.versoes_do_setup_python(ler)
-        candidatas = [v for v in fontes.versoes_do_python(ler) if v in no_setup and _maior(v, py_atual)]
+        candidatas = [v for v in fontes.versoes_do_python(ler, carencia.de("Python", py_atual)) if v in no_setup and _maior(v, py_atual)]
     except FonteIndisponivel as erro:
         avisos.append(f"Python: fica no {py_atual}; a lista de versões não está disponível ({erro}).")
         candidatas = []
@@ -157,7 +195,7 @@ def _decidir_python_e_libs(raiz, py_atual, qt_atual, libs_atuais, ler, rodar, av
             except (FonteIndisponivel, SemHash) as erro:
                 avisos.append(f"Python {v} fica de fora: {erro}.")
                 continue
-        libs = _resolver(raiz, xy, [], rodar)
+        libs = _resolver(raiz, xy, [], rodar, ate)
         qt = None
         if libs:
             # Um PySide6 de 4 partes (6.12.0.1) é revisão do mesmo Qt: só as 3 primeiras dizem qual SDK.
@@ -165,20 +203,23 @@ def _decidir_python_e_libs(raiz, py_atual, qt_atual, libs_atuais, ler, rodar, av
             if pyside != qt_atual:
                 if pyside not in sdk_do_qt:
                     try:
-                        sdk_do_qt[pyside] = fontes.qt_sdk(pyside, ler)
+                        sdk_do_qt[pyside] = fontes.qt_sdk(pyside, ler, carencia.de("Qt", qt_atual))
+                    except fontes.EmCarencia:
+                        sdk_do_qt[pyside] = None
                     except (FonteIndisponivel, SemHash, ValueError) as erro:
                         avisos.append(f"Qt {pyside}: {erro}.")
                         sdk_do_qt[pyside] = None
                 qt = sdk_do_qt[pyside] and (pyside, *sdk_do_qt[pyside])
                 if qt is None:
-                    avisos.append(f"O SDK do Qt {pyside} para MSVC 64 bits não está publicado; PySide6 e Qt ficam no {qt_atual}.")
+                    avisos.append(f"O SDK do Qt {pyside} para MSVC 64 bits não está disponível; PySide6 e Qt ficam no {qt_atual}.")
                     # ".*": a revisão de quatro partes do mesmo Qt (6.12.0.1) continua valendo.
-                    libs = _resolver(raiz, xy, [f"PySide6=={qt_atual}.*"], rodar)
+                    libs = _resolver(raiz, xy, [f"PySide6=={qt_atual}.*"], rodar, ate)
         if libs:
             novas = _versoes(libs[0] + libs[1])
             menores = [n for n, ver in novas.items() if n in libs_atuais and _lib_menor(ver, libs_atuais[n])]
             if menores:
-                avisos.append(f"Com o Python {xy}, o pip escolheria versões menores que as atuais ({', '.join(menores)}).")
+                motivo = f"; é o esperado quando a atual tem menos de {CARENCIA_DIAS} dias" if ate else ""
+                avisos.append(f"Com o Python {xy}, o pip escolheria versões menores que as atuais ({', '.join(menores)}){motivo}.")
                 libs = None
         if libs is None:
             nao_resolvem.add(xy)
@@ -193,13 +234,15 @@ def _decidir_python_e_libs(raiz, py_atual, qt_atual, libs_atuais, ler, rodar, av
 def _peca_independente(nome: str, buscar, avisos):
     try:
         return buscar()
+    except fontes.EmCarencia:  # a `Carencia` já avisou, se a versão é mais nova que a atual
+        return None
     except (FonteIndisponivel, SemHash, ValueError) as erro:
         avisos.append(f"{nome}: fica na versão atual ({erro}).")
         return None
 
 
-def _release(repo: str, prefixo: str, antes_da_versao: str, ler) -> tuple[str, dict[str, str]]:
-    tag, assets = fontes.release_do_github(repo, ler, prefixo)
+def _release(repo: str, prefixo: str, antes_da_versao: str, ler, madura) -> tuple[str, dict[str, str]]:
+    tag, assets = fontes.release_do_github(repo, ler, prefixo, madura)
     versao = tag[len(antes_da_versao):].replace("_", ".")
     if not _VERSAO.fullmatch(versao):
         raise ValueError(f"tag ilegível {tag!r}")
@@ -279,7 +322,7 @@ def _publicada_como_final(metainfo: str, ler) -> tuple[str, bool | None]:
         return versao, None
 
 
-def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subprocess.run) -> Resultado:
+def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subprocess.run, urgente: bool = False) -> Resultado:
     raiz = Path(raiz)
     caminhos = [PYTHON_VERSION, README, README_PT, REQ, REQ_DEV, MONTAR, QT_SDK, INNO, METAINFO]
     # newline="" preserva o fim de linha de cada arquivo; o BOM, se houver, volta junto no texto.
@@ -287,6 +330,7 @@ def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subproc
     novos = dict(textos)
     trocas: list[Troca] = []
     avisos: list[str] = []
+    carencia = Carencia(None if urgente else datetime.now(timezone.utc) - timedelta(days=CARENCIA_DIAS), avisos)
 
     # Valores de hoje, lidos dos próprios arquivos (um ponto ausente para aqui, antes de qualquer rede).
     py_atual = _uma(re.compile(r"\A\d+\.\d+\.\d+(?=\r?\n?\Z)"), textos[PYTHON_VERSION], PYTHON_VERSION).group()
@@ -301,7 +345,7 @@ def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subproc
     python, pyside, inno = py_atual, c["QT_VERSAO"], (inno_atual, None)
 
     # 1-2. Python, libs e PySide6/Qt (andam juntos).
-    decisao = _decidir_python_e_libs(raiz, py_atual, c["QT_VERSAO"], libs_atuais, ler, rodar, avisos)
+    decisao = _decidir_python_e_libs(raiz, py_atual, c["QT_VERSAO"], libs_atuais, ler, rodar, avisos, carencia)
     if decisao:
         python, sha_py, (app, dev), qt = decisao
         if python != py_atual:
@@ -333,18 +377,18 @@ def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subproc
             n["QT_VERSAO"], n["QT_DATA"], n["QTBASE_SHA256"], n["QTDECLARATIVE_SHA256"] = qt
 
     # 3. Peças independentes: só sobem para versão maior, com hash publicado.
-    qwk = _peca_independente("QWindowKit", lambda: fontes.qwindowkit(ler), avisos)
+    qwk = _peca_independente("QWindowKit", lambda: fontes.qwindowkit(ler, carencia.de("QWindowKit", c["QWK_TAG"])), avisos)
     if qwk and _maior(qwk[0], c["QWK_TAG"]):
         trocas.append(Troca("qwindowkit", c["QWK_TAG"], qwk[0]))
         n["QWK_TAG"], n["QWK_COMMIT"], n["QMSETUP_COMMIT"] = qwk
 
-    ff = _peca_independente("ffmpeg", lambda: fontes.ffmpeg(ler), avisos)
+    ff = _peca_independente("ffmpeg", lambda: fontes.ffmpeg(ler, carencia.de("FFmpeg", c["FFMPEG_VERSAO"])), avisos)
     if ff and _maior(ff[0].versao, c["FFMPEG_VERSAO"]):
         trocas.append(Troca("ffmpeg", c["FFMPEG_VERSAO"], ff[0].versao))
         n["FFMPEG_VERSAO"], n["FFMPEG_SHA256"], n["FFMPEG_FONTE"] = ff[0].versao, ff[0].sha256, ff[1]
 
     def ludusavi():
-        versao, assets = _release("mtkennerly/ludusavi", "v", "v", ler)
+        versao, assets = _release("mtkennerly/ludusavi", "v", "v", ler, carencia.de("Ludusavi", c["LUDUSAVI_VERSAO"], "v"))
         if not _maior(versao, c["LUDUSAVI_VERSAO"]):
             return None
         return versao, *_hashes(assets, [f"ludusavi-v{versao}-win64.zip", f"ludusavi-v{versao}-legal.zip"], versao)
@@ -355,7 +399,7 @@ def atualizar(raiz: Path, *, gravar: bool, ler=fontes.ler_da_rede, rodar=subproc
         n["LUDUSAVI_VERSAO"], n["LUDUSAVI_SHA256"], n["LUDUSAVI_LEGAL_SHA256"] = lud
 
     def inno_setup():
-        versao, assets = _release("jrsoftware/issrc", "is-7_", "is-", ler)
+        versao, assets = _release("jrsoftware/issrc", "is-7_", "is-", ler, carencia.de("Inno Setup", inno_atual, "is-"))
         if not _maior(versao, inno_atual):
             return None
         return versao, _hashes(assets, [f"innosetup-{versao}-x64.exe"], versao)[0]
@@ -412,13 +456,15 @@ def linha_do_commit(r: Resultado) -> str:
 def main(argv=None, *, raiz: Path = RAIZ, ler=fontes.ler_da_rede, rodar=subprocess.run) -> int:
     parser = argparse.ArgumentParser(description="Atualiza as versões fixadas para as mais novas compatíveis.")
     parser.add_argument("--verificar", action="store_true", help="só mostra o que mudaria, sem gravar")
+    parser.add_argument("--urgente", action="store_true",
+                        help=f"aceita também versões publicadas há menos de {CARENCIA_DIAS} dias")
     parser.add_argument("--json", type=Path, help="grava as trocas, os avisos e a linha do commit neste arquivo")
     args = parser.parse_args(argv)
     for fluxo in (sys.stdout, sys.stderr):  # o console da CI não é UTF-8 e a saída tem "→"
         if hasattr(fluxo, "reconfigure"):
             fluxo.reconfigure(encoding="utf-8")
     try:
-        r = atualizar(raiz, gravar=not args.verificar, ler=ler, rodar=rodar)
+        r = atualizar(raiz, gravar=not args.verificar, ler=ler, rodar=rodar, urgente=args.urgente)
     except PontoAusente as erro:
         print(f"Erro: ponto a reescrever ausente ou repetido. {erro}", file=sys.stderr)
         return 2

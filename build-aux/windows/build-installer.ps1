@@ -3,6 +3,9 @@
 # Monta o app no canal final e empacota com o Inno Setup, fora da CI (teste rápido).
 # Chamado pelo build-installer.bat na raiz do projeto (dois cliques).
 # No fim, abre o instalador gerado (ele usa os dados reais).
+# -Urgente aceita versões publicadas há menos de 7 dias (correção de segurança que não pode esperar).
+
+param([switch]$Urgente)
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,7 +25,9 @@ if (-not (Test-Path $iscc)) { Falha 'Não achei o ISCC do Inno Setup 7 (o 6 não
 Etapa 'Atualizando versões'
 New-Item -ItemType Directory -Force $dist | Out-Null
 $jsonVersoes = Join-Path $dist 'versoes.json'
-& $python (Join-Path $PSScriptRoot 'atualizar_versoes.py') --json $jsonVersoes
+$opcoes = @('--json', $jsonVersoes)
+if ($Urgente) { $opcoes += '--urgente' }
+& $python (Join-Path $PSScriptRoot 'atualizar_versoes.py') @opcoes
 if ($LASTEXITCODE -ne 0) { Falha 'A atualização das versões falhou. Veja a saída acima.' }
 $resumo = Get-Content $jsonVersoes -Raw -Encoding UTF8 | ConvertFrom-Json
 $trocas = @($resumo.trocas)

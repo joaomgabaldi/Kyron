@@ -451,11 +451,21 @@ def test_lancador_recebe_o_nome_da_dll_do_build(monkeypatch, tmp_path):
 
     monkeypatch.setattr(montar_app_qt.subprocess, "run", rodar)
     montar_app_qt.compilar_lancador(tmp_path)
-    roteiro = (tmp_path / "lancador" / "compilar.bat").read_text(encoding="ascii")
+    roteiro = (tmp_path / "lancador" / "compilar.bat").read_text(encoding="utf-8")
     assert "/DPYTHON_DLL=python316 " in roteiro
     fonte = (Path(montar_app_qt.RAIZ) / "build-aux" / "windows" / "lancador" / "cartridges.c").read_text(encoding="utf-8")
     assert "#ifndef PYTHON_DLL" in fonte and "#error" in fonte
     assert not re.search(r"python3\d+\.dll", fonte)
+
+
+def test_lancador_compila_num_caminho_com_acento(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        montar_app_qt.subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, stdout="C:\\Ação\n", stderr="")
+    )
+    montar_app_qt.compilar_lancador(tmp_path)
+    roteiro = (tmp_path / "lancador" / "compilar.bat").read_bytes()
+    assert roteiro.startswith(b"@echo off\r\nchcp 65001 >nul\r\n") and b"\r\r\n" not in roteiro
+    assert 'call "C:\\Ação\\VC\\'.encode() in roteiro
 
 
 def test_compila_as_traducoes_com_o_pyside6_da_lib(insumos, tmp_path, monkeypatch):

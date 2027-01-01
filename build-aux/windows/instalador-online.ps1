@@ -3,6 +3,9 @@
 # Dispara o workflow "Gerar instalador (beta)" no GitHub, acompanha até o fim,
 # traz o commit "Data da release" que ele faz no main e abre a pré-release.
 # Chamado pelo build-installer.bat na raiz do projeto (opção online).
+# -Urgente aceita versões publicadas há menos de 7 dias (correção de segurança que não pode esperar).
+
+param([switch]$Urgente)
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,7 +25,7 @@ if (git status --porcelain --untracked-files=no) { Falha 'Há alterações não 
 
 Etapa 'Disparando o workflow'
 $antes = gh run list --workflow instalador.yml -L 1 --json databaseId --jq '.[0].databaseId // 0'
-gh workflow run instalador.yml --ref main
+gh workflow run instalador.yml --ref main -f "urgente=$("$Urgente".ToLower())"
 if ($LASTEXITCODE) { Falha 'Não foi possível disparar o workflow.' }
 
 # O run aparece na lista alguns segundos depois do disparo.
@@ -36,10 +39,15 @@ if (-not $run) { Falha 'O workflow foi disparado, mas a execução não apareceu
 
 Etapa 'Aguardando o workflow (cerca de 1 hora)'
 # Uma queda de rede derruba o watch sem que o run tenha falhado: vale o resultado do run.
+$resposta = Get-Date
 do {
     gh run watch $run --interval 30
     if ($LASTEXITCODE) { Start-Sleep -Seconds 30 }
     $status = gh run view $run --json status --jq .status
+    if ($status) { $resposta = Get-Date }
+    elseif ((Get-Date) - $resposta -gt [TimeSpan]::FromMinutes(15)) {
+        Falha "O GitHub não responde há 15 minutos. O workflow pode continuar rodando; confira depois com: gh run view $run"
+    }
 } while ($status -ne 'completed')
 if ((gh run view $run --json conclusion --jq .conclusion) -ne 'success') {
     gh run view $run --web

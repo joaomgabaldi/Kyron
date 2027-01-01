@@ -19,7 +19,7 @@
 
 """Avisa quando saiu uma versão nova do Kyron e instala, se a pessoa quiser.
 
-A cada abertura do app instalado, uma thread pergunta ao GitHub a última release; se a tag for mais nova que ``shared.VERSION``, a principal mostra as notas com "Agora não"/"Atualizar". No "Atualizar", o instalador é baixado para ``%TEMP%\\Cartridges-update``, conferido pelo SHA256 do GitHub e aberto em modo silencioso; o app fecha e o instalador o reabre. Nas boas-vindas da primeira abertura não há pergunta: ``atualizar_sozinho`` baixa e instala antes da configuração. Não confundir com ``updates_checker`` (atualizações dos jogos).
+A cada abertura do app instalado, uma thread pergunta ao GitHub a última release; se a tag for mais nova que ``shared.VERSION``, a principal mostra as notas com "Agora não"/"Atualizar". No "Atualizar", o instalador é baixado para uma pasta de nome aleatório em ``%TEMP%\\Cartridges-update``, conferido pelo SHA256 do GitHub (de novo logo antes de abrir) e aberto em modo silencioso; o app fecha e o instalador o reabre. Com um jogo ou os saves em andamento, nada disso acontece até terminarem. Nas boas-vindas da primeira abertura não há pergunta: ``atualizar_sozinho`` baixa e instala antes da configuração. Não confundir com ``updates_checker`` (atualizações dos jogos).
 """
 
 import hashlib
@@ -31,16 +31,20 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import BinaryIO, Callable, Optional
 
 import requests
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
 from kyron import idioma, shared
 from kyron.saves import backup_de_saves
+from kyron.utils.download import INTERVALO_DO_PROGRESSO, get_capped
+from kyron.utils.format_playtime import format_size
+from kyron.utils.gravar_atomico import apagar_insistindo, trocar_insistindo
 from kyron.utils.thread_principal import na_thread_principal
 
 RELEASES_URL = "https://api.github.com/repos/joaomgabaldi/kyron/releases/latest"
@@ -52,7 +56,13 @@ INSTALLER_ARGUMENTS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG /FORCECLOSEAPPL
 # Teto do download quando a release não informa o tamanho do anexo: só impede um corpo sem fim de encher o disco.
 MAX_INSTALLER_BYTES = 512 * 1024 * 1024
 
+# A pasta instalada tem cerca de quatro vezes o tamanho do instalador; a quinta é folga para os temporários dele.
+VEZES_O_INSTALADOR = 5
+
 ASK_RETRY_SECONDS = 60
+
+# De quanto em quanto o instalador já baixado confere se o jogo ou os saves terminaram.
+INTERVALO_DA_ESPERA = 5
 
 # Quanto as boas-vindas esperam pela resposta do GitHub antes de liberar os botões.
 PRAZO_DA_BUSCA = 5
@@ -157,6 +167,42 @@ def download_dir() -> Path:
     return Path(tempfile.gettempdir()) / "Cartridges-update"
 
 
+class SemEspaco(Exception):
+    """O disco não comporta o instalador ou a pasta nova: a instalação apagaria a versão atual e pararia no meio."""
+
+    def __init__(self, necessario: int, disco: str) -> None:
+        super().__init__(f"a atualização precisa de {necessario} bytes livres em {disco}")
+        self.necessario = necessario
+        self.disco = disco
+
+
+def _conferir_espaco(release: Release) -> None:
+    """Levanta ``SemEspaco`` se o instalador não couber no disco temporário ou a pasta nova, no da instalação."""
+    tamanho = release.size or MAX_INSTALLER_BYTES
+    necessario = {download_dir().anchor.upper(): tamanho}
+    if (raiz := installed_root()) is not None:
+        disco = raiz.anchor.upper()
+        necessario[disco] = necessario.get(disco, 0) + tamanho * VEZES_O_INSTALADOR
+    for disco, quanto in necessario.items():
+        if shutil.disk_usage(disco).free < quanto:
+            raise SemEspaco(quanto, disco.rstrip("\\"))
+
+
+def _travar_conferido(caminho: Path, sha256: str) -> BinaryIO:
+    """O instalador aberto sem que outro programa possa gravá-lo, trocá-lo ou apagá-lo, com o SHA256 refeito a partir
+    desse mesmo arquivo. Fica aberto até o app sair. Levanta ``OSError`` ou ``ValueError`` (não é mais o conferido)."""
+    import _winapi  # noqa: PLC0415 (só ele e o ctypes dão o modo de compartilhamento; o `open` deixa gravar)
+    import msvcrt  # noqa: PLC0415
+
+    so_leitura = 1  # FILE_SHARE_READ
+    handle = _winapi.CreateFile(str(caminho), _winapi.GENERIC_READ, so_leitura, 0, _winapi.OPEN_EXISTING, 0, 0)
+    arquivo = open(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")  # noqa: SIM115, PTH123
+    if not sha256 or hashlib.file_digest(arquivo, "sha256").hexdigest() != sha256:
+        arquivo.close()
+        raise ValueError("o instalador mudou depois de conferido")
+    return arquivo
+
+
 def _abrir_instalador(caminho: Path) -> None:
     """Abre o instalador sem esperar por ele (o ponto que os testes trocam). Levanta ``OSError``.
 
@@ -167,7 +213,7 @@ def _abrir_instalador(caminho: Path) -> None:
 
 def _buscar_release() -> Optional[Release]:
     """Pergunta ao GitHub qual é a última release. Levanta ``RequestException`` (rede/HTTP) ou ``ValueError`` (não é JSON)."""
-    response = requests.get(
+    response = get_capped(
         RELEASES_URL,
         timeout=10,
         headers={"Accept": "application/vnd.github+json"},
@@ -188,7 +234,7 @@ def download_installer(
 ) -> None:
     """Baixa o instalador para ``target``, conferindo o SHA256.
 
-    Grava em ``target.<thread>.part`` e só renomeia com o hash batendo: um ``target`` existente é sempre inteiro e conferido. Em qualquer falha (Cancelar incluído) o ``.part`` é apagado e a exceção sobe: ``DownloadCancelled``, ``ValueError`` (sem hash ou hash errado) ou ``RequestException``. ``progress`` (0 a 1) é chamado desta thread.
+    Grava em ``target.<thread>.part`` e só renomeia com o hash batendo: um ``target`` existente é sempre inteiro e conferido. Em qualquer falha (Cancelar incluído) o ``.part`` é apagado e a exceção sobe: ``DownloadCancelled``, ``ValueError`` (sem hash ou hash errado) ou ``RequestException``. ``progress`` (0 a 1; negativo sem tamanho conhecido) é chamado desta thread, no máximo a cada ``INTERVALO_DO_PROGRESSO``.
     """
     # Sem hash não há como saber se o .exe é o publicado, e ele roda como administrador: recusa antes de baixar.
     if not release.sha256:
@@ -208,6 +254,11 @@ def download_installer(
             stream=True,
         ) as response:
             response.raise_for_status()
+            declarado = response.headers.get("Content-Length") or ""
+            total = release.size or (int(declarado) if declarado.isdecimal() else 0)
+            if not total:
+                progress(-1.0)
+            ultima: Optional[float] = None
             with part.open("wb") as file:
                 for chunk in response.iter_content(chunk_size=1 << 16):
                     if cancelled.is_set():
@@ -217,22 +268,26 @@ def download_installer(
                     received += len(chunk)
                     if received > limit:
                         raise ValueError("o instalador passou do tamanho esperado")
-                    if release.size:
-                        progress(min(received / release.size, 1.0))
+                    agora = time.monotonic()
+                    if total and (ultima is None or agora - ultima >= INTERVALO_DO_PROGRESSO):
+                        ultima = agora
+                        progress(min(received / total, 1.0))
 
         if hasher.hexdigest() != release.sha256:
             raise ValueError("o SHA256 do instalador baixado não confere")
-        part.replace(target)
+        if total:
+            progress(1.0)
+        trocar_insistindo(part, target)
     except BaseException:
         # O `with` já fechou o arquivo; senão o Windows não deixaria apagar.
-        part.unlink(missing_ok=True)
+        apagar_insistindo(part)
         raise
 
 
 class AppUpdater(QObject):
     """Checagem na abertura, pergunta, download e troca pelo instalador.
 
-    O QML (``DialogoDaAtualizacao``) lê ``pergunta``, ``baixando`` e ``progresso`` e responde por ``responder``/``cancelar``;
+    O QML (``DialogoDaAtualizacao``) lê ``pergunta``, ``baixando``, ``esperando``, ``progresso`` e ``semTamanho`` e responde por ``responder``/``cancelar``;
     o botão das Preferências chama ``buscarAgora``. O que toca a tela roda na thread principal.
     """
 
@@ -253,6 +308,10 @@ class AppUpdater(QObject):
         self._pergunta: dict = {}
         self._baixando = False
         self._progresso = 0.0
+        # Baixado e conferido, à espera do fim do jogo ou dos saves.
+        self._esperando = False
+        # O instalador aberto por `_travar_conferido`, até o processo sair.
+        self._travado: Optional[BinaryIO] = None
 
     @Property("QVariantMap", notify=alterado)
     def pergunta(self) -> dict:
@@ -264,7 +323,15 @@ class AppUpdater(QObject):
 
     @Property(float, notify=alterado)
     def progresso(self) -> float:
-        return self._progresso
+        return max(0.0, self._progresso)
+
+    @Property(bool, notify=alterado)
+    def semTamanho(self) -> bool:  # noqa: N802
+        return self._progresso < 0
+
+    @Property(bool, notify=alterado)
+    def esperando(self) -> bool:
+        return self._esperando
 
     @Property(bool, notify=alterado)
     def buscando(self) -> bool:
@@ -367,18 +434,32 @@ class AppUpdater(QObject):
             return
         self._pergunta = {}
         self._release = None
-        if atualizar:
+        if atualizar and not self._ocupado():
             self._download(release)
-        else:
-            self._perguntando = False
-            self.alterado.emit()
+            return
+        self._perguntando = False
+        self.alterado.emit()
+        if atualizar:
+            # Um jogo abriu com a pergunta na tela (a conferência dos .ini termina sozinha): ela volta quando ele acabar.
+            self._dizer(self._texto_ocupado(release))
+            self._ask(release)
 
     @Slot()
     def cancelar(self) -> None:
         self._cancel.set()
+        self._encerrar()
+
+    def _encerrar(self) -> None:
         self._perguntando = False
         self._baixando = False
+        self._esperando = False
         self.alterado.emit()
+
+    def _dizer(self, mensagem: str) -> None:
+        if self._avisar is not None:
+            self._avisar(mensagem)
+        elif shared.aplicativo is not None:
+            shared.aplicativo.avisos.adicionar(mensagem)
 
     def _check_thread(self) -> None:
         # O instalador da atualização anterior sai aqui; em uso (app recém-reaberto), sai na próxima.
@@ -424,15 +505,17 @@ class AppUpdater(QObject):
 
     @staticmethod
     def _ocupado() -> bool:
-        """Com um jogo aberto, o "Atualizar" fecharia o app no meio da sessão, e o app reaberto não volta a rastrear o jogo.
+        """Com um jogo aberto ou abrindo, o "Atualizar" fecharia o app no meio da sessão, e o app reaberto não volta a rastrear o jogo.
         Vale também para o backup ou a restauração dos saves."""
         # evita import circular
+        from kyron.jogo import Jogo
         from kyron.process_session import ProcessSession
         from kyron.session_window import SessionWindow
 
         return (
             SessionWindow.active is not None
             or ProcessSession.active is not None
+            or bool(Jogo.abrindo)
             or backup_de_saves.em_andamento()
         )
 
@@ -448,38 +531,54 @@ class AppUpdater(QObject):
         self._definir_busca(False)
         # Pedida pelo botão, a pergunta não espera em silêncio: a pessoa precisa de uma resposta agora.
         if self._ocupado():
-            responder(
-                _(
-                    "Versão {} disponível. Conclua o jogo, o backup ou a restauração "
-                    "dos saves em andamento para atualizar."
-                ).format(release.version)
-            )
+            responder(self._texto_ocupado(release))
             return
         self._ask(release)
         responder(None)
+
+    @staticmethod
+    def _texto_ocupado(release: Release) -> str:
+        return _(
+            "Versão {} disponível. Conclua o jogo, o backup ou a restauração "
+            "dos saves em andamento para atualizar."
+        ).format(release.version)
 
     def _download(self, release: Release) -> None:
         # Evento novo por download: um Cancelar anterior não o para, e o resultado de um download antigo é descartado.
         self._cancel = cancel = threading.Event()
         self._baixando = True
+        self._esperando = False
         self._progresso = 0.0
         self.alterado.emit()
-
-        target = download_dir() / f"Kyron-{release.version}.exe"
 
         def progress(fraction: float) -> None:
             na_thread_principal(self._atualizar_progresso, fraction, cancel)
 
         def work() -> None:
+            pasta: Optional[Path] = None
             try:
+                _conferir_espaco(release)
+                download_dir().mkdir(parents=True, exist_ok=True)
+                # Nome aleatório e criação exclusiva: o caminho do .exe não é previsível.
+                pasta = Path(tempfile.mkdtemp(dir=download_dir()))
+                target = pasta / f"Kyron-{release.version}.exe"
                 download_installer(release, target, progress, cancel)
-            except DownloadCancelled:
-                return
             except Exception as error:  # pylint: disable=broad-exception-caught
+                if pasta is not None:
+                    shutil.rmtree(pasta, ignore_errors=True)
+                if isinstance(error, DownloadCancelled):
+                    return
                 logging.warning("Download da atualização falhou: %s", error)
-                na_thread_principal(self._finish, None, cancel)
+                mensagem = (
+                    _("Não há espaço livre suficiente para a atualização. São necessários {} livres em {}.").format(
+                        format_size(error.necessario), error.disco
+                    )
+                    if isinstance(error, SemEspaco)
+                    else _("Não foi possível baixar a atualização")
+                )
+                na_thread_principal(self._falhar, mensagem, cancel)
                 return
-            na_thread_principal(self._finish, target, cancel)
+            na_thread_principal(self._finish, target, cancel, release.sha256)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -488,29 +587,41 @@ class AppUpdater(QObject):
             self._progresso = fraction
             self.alterado.emit()
 
-    def _finish(self, target: Optional[Path], cancel: threading.Event) -> None:
-        # Cancelar de última hora, app fechando ou download mais novo: o resultado chegou tarde.
-        if self._stopped or cancel is not self._cancel or cancel.is_set():
+    def _vencido(self, cancel: threading.Event) -> bool:
+        """Cancelar de última hora, app fechando ou download mais novo: o resultado chegou tarde."""
+        return self._stopped or cancel is not self._cancel or cancel.is_set()
+
+    def _falhar(self, mensagem: str, cancel: threading.Event) -> None:
+        if not self._vencido(cancel):
+            self._encerrar()
+            self._dizer(mensagem)
+
+    def _finish(self, target: Path, cancel: threading.Event, sha256: str) -> None:
+        if self._vencido(cancel):
             return
 
-        if target is None:
-            message = _("Não foi possível baixar a atualização")
-        else:
-            try:
-                _abrir_instalador(target)
-            except OSError as error:
-                logging.warning("Não foi possível abrir o instalador: %s", error)
-                message = _("Não foi possível abrir o instalador")
-            else:
-                # O instalador precisa do app fechado para trocar os arquivos (o [Run] do .iss o reabre); um segundo resultado não sai de novo.
-                self._stopped = True
-                QCoreApplication.quit()
-                return
+        if self._ocupado():
+            # Um jogo abriu (ou os saves começaram) durante o download: o instalador fica guardado, com o Cancelar à mão.
+            if not self._esperando:
+                self._esperando = True
+                self.alterado.emit()
+            eu = weakref.ref(self)
+            QTimer.singleShot(
+                INTERVALO_DA_ESPERA * 1000,
+                lambda: (u := eu()) and u._finish(target, cancel, sha256),  # noqa: SLF001
+            )
+            return
 
-        self._perguntando = False
-        self._baixando = False
-        self.alterado.emit()
-        if self._avisar is not None:
-            self._avisar(message)
-        elif shared.aplicativo is not None:
-            shared.aplicativo.avisos.adicionar(message)
+        try:
+            self._travado = _travar_conferido(target, sha256)
+            _abrir_instalador(target)
+        except (OSError, ValueError) as error:
+            if self._travado is not None:
+                self._travado.close()
+                self._travado = None
+            logging.warning("Não foi possível abrir o instalador: %s", error)
+            self._falhar(_("Não foi possível abrir o instalador"), cancel)
+            return
+        # O instalador precisa do app fechado para trocar os arquivos (o [Run] do .iss o reabre); um segundo resultado não sai de novo.
+        self._stopped = True
+        QCoreApplication.quit()

@@ -6,6 +6,10 @@
 
 Resolver nunca instala nada: `pip install --dry-run --report -`, só rodas binárias (nunca sdist), para o
 Python e a plataforma do app (win_amd64).
+
+`madura(versao, data)` é a carência de quem chama: diz se a versão, publicada em `data` (ISO 8601, ou `None` se a fonte
+não informa), já pode ser adotada. A data é sempre a que o servidor registra (envio ao PyPI, release no GitHub), nunca a
+do commit, que o autor escolhe.
 """
 
 import hashlib
@@ -37,10 +41,12 @@ def resolver_libs(
     python: str,
     restricoes: list[str] | None = None,
     rodar=subprocess.run,
+    ate: str | None = None,
 ) -> list[Pino] | None:
     """Pinos (com SHA-256 da roda escolhida) de tudo o que os `.in` puxam; `None` se o pip não resolver.
 
-    `python` é "3.15"; `restricoes` são linhas extras como "PySide6==6.12.0".
+    `python` é "3.15"; `restricoes` são linhas extras como "PySide6==6.12.0"; com `ate` (ISO 8601), só entram arquivos
+    enviados ao PyPI antes disso.
     """
     cmd = [
         sys.executable, "-m", "pip", "install", "--dry-run", "--quiet", "--report", "-",
@@ -49,6 +55,8 @@ def resolver_libs(
     ]
     for arquivo in arquivos_in:
         cmd += ["-r", str(arquivo)]
+    if ate:
+        cmd += ["--uploaded-prior-to", ate]
     cmd += restricoes or []
     resultado = rodar(cmd, capture_output=True, text=True, encoding="utf-8")
     if resultado.returncode != 0:
@@ -79,10 +87,6 @@ def texto_requirements(pinos: list[Pino], cabecalho: list[str]) -> str:
     return "\n".join(linhas) + "\n"
 
 
-def gravar_requirements(destino: Path, pinos: list[Pino], cabecalho: list[str]) -> None:
-    destino.write_text(texto_requirements(pinos, cabecalho), encoding="utf-8", newline="\n")
-
-
 # --- fontes oficiais ---
 #
 # Tudo o que chega da rede é dado não confiável: versões passam por regex estrita, hashes têm de ser 64 hex
@@ -95,6 +99,10 @@ class FonteIndisponivel(Exception):
 
 class NaoEncontrado(FonteIndisponivel):
     """HTTP 404: o recurso não existe (o Qt usa isso para dizer que a versão não existe)."""
+
+
+class EmCarencia(FonteIndisponivel):
+    """A versão nova foi publicada há pouco tempo, ou a fonte não diz quando."""
 
 
 class SemHash(Exception):
@@ -119,6 +127,14 @@ URL_MANIFESTO_SETUP_PYTHON = "https://raw.githubusercontent.com/actions/python-v
 _PYTHON_API = "https://www.python.org/api/v2/downloads/"
 _QT_RAIZ = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/"
 _GYAN = "https://www.gyan.dev/ffmpeg/builds/"
+# As mesmas builds do gyan.dev, publicadas pelo mesmo autor no GitHub: é de lá que vem a data.
+_GYAN_NO_GITHUB = "https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/"
+
+Madura = Callable[[str, str | None], bool]
+
+
+def sem_carencia(_versao: str, _data: str | None) -> bool:
+    return True
 
 
 def ler_da_rede(url: str) -> bytes:
@@ -186,12 +202,12 @@ def _texto_ascii(dados: bytes) -> str:
 
 
 @_formato_conferido
-def versoes_do_python(ler: Callable[[str], bytes] = ler_da_rede) -> list[str]:
+def versoes_do_python(ler: Callable[[str], bytes] = ler_da_rede, madura: Madura = sem_carencia) -> list[str]:
     """Versões finais `3.x.y` publicadas no python.org, da mais nova para a mais velha."""
     achadas = set()
     for r in _lista(ler, _PYTHON_API + "release/?version=3&is_published=true"):
         achado = re.fullmatch(r"Python (3\.\d+\.\d+)", r["name"])
-        if achado and r["pre_release"] is False:
+        if achado and r["pre_release"] is False and madura(achado.group(1), r.get("release_date")):
             achadas.add(achado.group(1))
     return sorted(achadas, key=_chave, reverse=True)
 
@@ -244,7 +260,9 @@ def _sha1_conferido(ler, url_arquivo: str) -> bytes:
 
 
 @_formato_conferido
-def qt_sdk(versao: str, ler: Callable[[str], bytes] = ler_da_rede) -> tuple[str, str, str] | None:
+def qt_sdk(
+    versao: str, ler: Callable[[str], bytes] = ler_da_rede, madura: Madura = sem_carencia
+) -> tuple[str, str, str] | None:
     """`(QT_DATA, QTBASE_SHA256, QTDECLARATIVE_SHA256)`; `None` se o Qt não tem essa versão para MSVC 2022 x64.
 
     O Qt só publica SHA-1: o arquivo é baixado inteiro (na memória), conferido e só então se grava o SHA-256 dele.
@@ -263,6 +281,8 @@ def qt_sdk(versao: str, ler: Callable[[str], bytes] = ler_da_rede) -> tuple[str,
     achado = re.fullmatch(rf"{re.escape(versao)}-\d+-(\d{{12}})", versao_do_pacote)
     if not achado:
         raise FonteIndisponivel(f"Version do pacote Qt ilegível: {versao_do_pacote!r}")
+    if not madura(versao, pacote.findtext("ReleaseDate")):
+        raise EmCarencia("publicado há pouco tempo ou sem data")
     arquivos = [a.strip() for a in pacote.findtext("DownloadableArchives", "").split(",")]
     hashes = []
     for prefixo in ("qtbase-", "qtdeclarative-"):
@@ -277,13 +297,20 @@ def qt_sdk(versao: str, ler: Callable[[str], bytes] = ler_da_rede) -> tuple[str,
 
 
 @_formato_conferido
-def qwindowkit(ler: Callable[[str], bytes] = ler_da_rede) -> tuple[str, str, str]:
-    """`(tag, commit, commit_do_qmsetup)`: a tag `X.Y[.Z]` mais nova de `stdware/qwindowkit`."""
+def qwindowkit(ler: Callable[[str], bytes] = ler_da_rede, madura: Madura = sem_carencia) -> tuple[str, str, str]:
+    """`(tag, commit, commit_do_qmsetup)`: a tag `X.Y[.Z]` mais nova de `stdware/qwindowkit`. A data é a da release."""
     base = "https://api.github.com/repos/stdware/qwindowkit/"
     tags = [t for t in _lista(ler, base + "tags?per_page=100") if re.fullmatch(r"\d+\.\d+(\.\d+)?", t["name"])]
     if not tags:
         raise FonteIndisponivel("stdware/qwindowkit: nenhuma tag de versão")
-    tag = max(tags, key=lambda t: _chave(t["name"]))
+    try:
+        releases = {r["tag_name"]: r["published_at"] for r in _lista(ler, base + "releases?per_page=100")}
+    except FonteIndisponivel:
+        releases = {}
+    tags.sort(key=lambda t: _chave(t["name"]), reverse=True)
+    tag = next((t for t in tags if madura(t["name"], releases.get(t["name"]))), None)
+    if tag is None:
+        raise EmCarencia("nenhuma versão fora da carência")
     commit = tag["commit"]["sha"]
     qmsetup = json.loads(ler(base + f"contents/qmsetup?ref={tag['name']}"))
     if qmsetup["type"] != "submodule" or not (_SHA1.fullmatch(commit) and _SHA1.fullmatch(qmsetup["sha"])):
@@ -291,8 +318,24 @@ def qwindowkit(ler: Callable[[str], bytes] = ler_da_rede) -> tuple[str, str, str
     return tag["name"], commit, qmsetup["sha"]
 
 
+def _data_do_ffmpeg(versao: str, nome: str, sha256: str, ler) -> str | None:
+    """Quando o arquivo saiu no GitHub; só vale se for o mesmo arquivo (o mesmo SHA-256) do gyan.dev."""
+    try:
+        release = json.loads(ler(_GYAN_NO_GITHUB + versao))
+        return _data_do_asset(release, next(a for a in release["assets"] if a["name"] == nome and a["digest"] == f"sha256:{sha256}"))
+    except (FonteIndisponivel, StopIteration, ValueError, KeyError, TypeError):
+        return None
+
+
+def _data_do_asset(release: dict, *assets: dict) -> str | None:
+    """A mais nova entre a da release e as dos arquivos, que podem ser trocados depois; `None` se faltar alguma."""
+    datas = [release.get("published_at"), *(a.get("updated_at") for a in assets)]
+    # O GitHub escreve todas no mesmo formato (…Z): a ordem do texto é a do tempo.
+    return max(datas) if all(isinstance(d, str) for d in datas) else None
+
+
 @_formato_conferido
-def ffmpeg(ler: Callable[[str], bytes] = ler_da_rede) -> tuple[Arquivo, str]:
+def ffmpeg(ler: Callable[[str], bytes] = ler_da_rede, madura: Madura = sem_carencia) -> tuple[Arquivo, str]:
     """Build essentials do gyan.dev (com o `.sha256` dele) e a URL do commit da tag `n<versão>` do FFmpeg."""
     versao = _texto_ascii(ler(_GYAN + "release-version"))
     if not re.fullmatch(r"\d+\.\d+(\.\d+)?", versao):
@@ -306,6 +349,8 @@ def ffmpeg(ler: Callable[[str], bytes] = ler_da_rede) -> tuple[Arquivo, str]:
     sha = partes[0].lower() if partes else ""
     if not _SHA256.fullmatch(sha):
         raise SemHash(f"O gyan.dev não publica o SHA-256 do ffmpeg {versao}")
+    if not madura(versao, _data_do_ffmpeg(versao, url.rsplit("/", 1)[1], sha, ler)):
+        raise EmCarencia("publicado há pouco tempo ou sem data")
     commit = json.loads(ler(f"https://api.github.com/repos/FFmpeg/FFmpeg/commits/n{versao}"))["sha"]
     if not (isinstance(commit, str) and _SHA1.fullmatch(commit)):
         raise FonteIndisponivel("commit da tag do FFmpeg fora do formato")
@@ -313,13 +358,17 @@ def ffmpeg(ler: Callable[[str], bytes] = ler_da_rede) -> tuple[Arquivo, str]:
 
 
 @_formato_conferido
-def release_do_github(repo: str, ler: Callable[[str], bytes] = ler_da_rede, prefixo_da_tag: str = "") -> tuple[str, dict[str, str]]:
-    """Tag da release mais nova (sem prerelease nem rascunho) e `{asset: sha256}` do campo `digest`."""
+def release_do_github(
+    repo: str, ler: Callable[[str], bytes] = ler_da_rede, prefixo_da_tag: str = "", madura: Madura = sem_carencia
+) -> tuple[str, dict[str, str]]:
+    """Tag da release mais nova já `madura` (sem prerelease nem rascunho) e `{asset: sha256}` do campo `digest`."""
     if not _REPO.fullmatch(repo):
         raise ValueError(f"Repositório inválido: {repo!r}")
     for r in _lista(ler, f"https://api.github.com/repos/{repo}/releases?per_page=30"):
         tag = r["tag_name"]
         if r["draft"] or r["prerelease"] or not _TAG.fullmatch(tag) or not tag.startswith(prefixo_da_tag):
+            continue
+        if not madura(tag, _data_do_asset(r, *r["assets"])):
             continue
         assets = {}
         for a in r["assets"]:
@@ -328,4 +377,4 @@ def release_do_github(repo: str, ler: Callable[[str], bytes] = ler_da_rede, pref
                     and isinstance(a["name"], str) and _ASSET.fullmatch(a["name"])):
                 assets[a["name"]] = digest[7:]
         return tag, assets
-    raise FonteIndisponivel(f"{repo}: nenhuma release final com a tag {prefixo_da_tag!r}")
+    raise FonteIndisponivel(f"{repo}: nenhuma release final fora da carência com a tag {prefixo_da_tag!r}")

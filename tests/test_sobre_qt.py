@@ -9,6 +9,7 @@ Nada de verdade: os logs são arquivos do `tmp_path`, a área de transferência 
 """
 
 import lzma
+import threading
 from pathlib import Path
 
 import pytest
@@ -200,11 +201,33 @@ def test_depuracao_e_lida_ao_abrir_a_pagina_de_problemas(app_qt, monkeypatch, tm
     sobre.irPara("problemas")
     assert sobre.depuracao == ""  # a página de problemas só tem o texto e a linha
     sobre.irPara("depuracao")
-    assert sobre.depuracao == "um\n"
+    assert esperar(lambda: sobre.depuracao == "um\n")
     log.write_text("dois\n", encoding="utf-8")
     sobre.irPara("principal")
+    assert sobre.depuracao == ""  # o texto pode ter megabytes: sai da memória com a página
     sobre.irPara("depuracao")
-    assert sobre.depuracao == "dois\n"
+    assert esperar(lambda: sobre.depuracao == "dois\n")
+    sobre.fechar()
+    assert sobre.depuracao == ""
+
+
+def test_logs_lidos_fora_da_tela_e_resultado_tardio_descartado(app_qt, monkeypatch):  # noqa: ARG001
+    threads = []
+
+    def ler(_arquivos):
+        threads.append(threading.current_thread())
+        return "log"
+
+    monkeypatch.setattr(modulo_sobre, "informacoes_de_depuracao", ler)
+    sobre = Sobre(None)
+    sobre.abrir()
+    sobre.irPara("depuracao")
+    assert esperar(lambda: sobre.depuracao == "log")
+    assert threads == [t for t in threads if t is not threading.main_thread()] != []
+    antiga = sobre._leitura  # noqa: SLF001
+    sobre.fechar()
+    sobre._entregar_logs(antiga, "log")  # noqa: SLF001
+    assert sobre.depuracao == ""
 
 
 def test_link_da_licenca_so_abre_o_endereco_da_gpl(app_qt, _sem_navegador):  # noqa: ARG001
@@ -226,6 +249,7 @@ def test_salvar_como_grava_o_texto(app_qt, tmp_path, monkeypatch):  # noqa: ARG0
     sobre.irPara("depuracao")
     destino = tmp_path / "salvo.log"
     sobre.salvar(QUrl.fromLocalFile(str(destino)))
+    assert esperar(destino.exists)
     assert destino.read_text(encoding="utf-8") == "conteúdo ✓\n"
 
 
@@ -240,8 +264,9 @@ def test_salvar_sem_url_nao_faz_nada(app_qt, tmp_path):  # noqa: ARG001
 def test_salvar_que_falha_avisa(app_qt, tmp_path):  # noqa: ARG001
     fila = FilaDeAvisos()
     sobre = Sobre(fila)
-    sobre.salvar(QUrl.fromLocalFile(str(tmp_path / "pasta" / "inexistente" / "x.log")))
-    assert fila.visivel is True
+    (tmp_path / "x.log").mkdir()  # o nome já é de uma pasta
+    sobre.salvar(QUrl.fromLocalFile(str(tmp_path / "x.log")))
+    assert esperar(lambda: fila.visivel)
     assert fila.texto == "Não foi possível salvar o arquivo"
 
 
@@ -253,7 +278,7 @@ def test_copiar_texto_vai_para_a_area_de_transferencia(app_qt, area, tmp_path, m
     sobre.abrir()
     sobre.irPara("depuracao")
     sobre.copiar()
-    assert area.texto == "abc\n"
+    assert esperar(lambda: area.texto == "abc\n")
 
 
 def test_copiar_a_versao_copia_o_numero_e_avisa(app_qt, area, monkeypatch):  # noqa: ARG001
@@ -389,13 +414,13 @@ def test_problemas_mostra_o_log_em_texto_puro_e_os_botoes(janela, area):
     assert janela.achar("tituloDaPaginaDoSobre").property("text") == "Informações de depuração"
     assert janela.achar("barraDeAcoesDoSobre").property("visible") is True
     texto = janela.achar("textoDaDepuracao")
-    assert texto.property("text") == "linha do log & <b>x</b>\n"
+    assert esperar(lambda: texto.property("text") == "linha do log & <b>x</b>\n")
     assert avaliar(texto, "textFormat === TextEdit.PlainText") is True
     assert janela.achar("textoDaDepuracao").property("readOnly") is True
     assert janela.achar("botaoCopiarTexto").property("text") == "Copiar texto"
     assert janela.achar("botaoSalvarComo").property("text") == "Salvar como…"
     _clique(janela, "botaoCopiarTexto")
-    assert area.texto == "linha do log & <b>x</b>\n"
+    assert esperar(lambda: area.texto == "linha do log & <b>x</b>\n")
     QTest.keyClick(janela.janela, Qt.Key.Key_Escape)  # o log volta aos problemas, e não à principal
     assert esperar(lambda: janela.sobre.pagina == "problemas")
 
@@ -505,7 +530,7 @@ def test_alt_mais_letra_abre_as_linhas_e_aciona_os_botoes(janela, area):
     QTest.keyClick(janela.janela, Qt.Key.Key_I, alt)  # "Informações de depuração": a primeira letra
     assert esperar(lambda: janela.sobre.pagina == "depuracao")
     QTest.keyClick(janela.janela, Qt.Key.Key_C, alt)  # "Copiar texto"
-    assert area.texto == "linha do log & <b>x</b>\n"
+    assert esperar(lambda: area.texto == "linha do log & <b>x</b>\n")
 
 
 def test_alt_seguro_sublinha_o_mnemonico(janela):

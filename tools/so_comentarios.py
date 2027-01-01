@@ -175,12 +175,14 @@ _BLOCO_YML = re.compile(r"(?:^|[:-])\s+[|>][0-9+-]*$")
 
 
 def _cortar_comentario_yml(linha):
-    aspa = ""
+    aspa, escapado = "", False
     for i, c in enumerate(linha):
-        if aspa:
+        if escapado:
+            escapado = False
+        elif aspa:
             if c == "\\" and aspa == '"':
-                continue
-            if c == aspa:
+                escapado = True
+            elif c == aspa:
                 aspa = ""
         elif c in "\"'":
             aspa = c

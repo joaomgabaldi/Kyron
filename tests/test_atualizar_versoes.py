@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,10 @@ def _com(libs, **novas):
 PYSIDE_613 = _com(LIBS, **{n: ("6.13.0", "c" * 64) for n in ("PySide6", "PySide6_Addons", "PySide6_Essentials", "shiboken6")})
 
 
+def _ha(dias):
+    return (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @dataclass
 class Mundo:
     """As fontes oficiais simuladas; `para_kwargs()` dá o `ler`/`rodar` falsos de `atualizar`."""
@@ -118,12 +123,13 @@ class Mundo:
     inno: tuple = ("is-7_1_0", {"innosetup-7.1.0-x64.exe": SHA_INNO_ATUAL})
     release_topo: object = None  # None: não publicada (404); dict: resposta da API; "fora": fonte fora do ar
     dev: dict = field(default_factory=lambda: DEV)  # as bibliotecas só de teste que o pip devolve
+    data: str | None = field(default_factory=lambda: _ha(30))  # quando tudo foi publicado; None: a fonte não diz
 
     def respostas(self):
         py = "https://www.python.org/api/v2/downloads/"
         r = {
             py + "release/?version=3&is_published=true": [
-                {"name": f"Python {v}", "pre_release": False, "resource_uri": f"{py}release/{i}/"}
+                {"name": f"Python {v}", "pre_release": False, "resource_uri": f"{py}release/{i}/", "release_date": self.data}
                 for i, v in enumerate(self.pythons)
             ],
             fontes.URL_MANIFESTO_SETUP_PYTHON: [
@@ -138,6 +144,7 @@ class Mundo:
             pasta = f"https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_{n}/qt6_{n}_msvc2022_64/"
             r[pasta + "Updates.xml"] = (
                 f"<Updates><PackageUpdate><Name>qt.qt6.{n}.win64_msvc2022_64</Name><Version>{v}-0-{data}</Version>"
+                f"<ReleaseDate>{(self.data or '')[:10]}</ReleaseDate>"
                 f"<DownloadableArchives>qtbase-W.7z, qtdeclarative-W.7z</DownloadableArchives></PackageUpdate></Updates>"
             ).encode()
             for nome in ("qtbase-W.7z", "qtdeclarative-W.7z"):
@@ -146,17 +153,20 @@ class Mundo:
                 r[url + ".sha1"] = hashlib.sha1(nome.encode()).hexdigest().encode()
         qwk = "https://api.github.com/repos/stdware/qwindowkit/"
         r[qwk + "tags?per_page=100"] = [{"name": self.qwk[0], "commit": {"sha": self.qwk[1]}}]
+        r[qwk + "releases?per_page=100"] = [{"tag_name": self.qwk[0], "published_at": self.data}]
         r[qwk + f"contents/qmsetup?ref={self.qwk[0]}"] = {"type": "submodule", "sha": self.qwk[2]}
         if self.ffmpeg:
             v, sha, commit = self.ffmpeg
             gyan = "https://www.gyan.dev/ffmpeg/builds/"
             r[gyan + "release-version"] = v.encode()
             r[gyan + f"packages/ffmpeg-{v}-essentials_build.zip.sha256"] = sha.encode()
+            r[f"https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/{v}"] = {"published_at": self.data, "assets": [
+                {"name": f"ffmpeg-{v}-essentials_build.zip", "digest": f"sha256:{sha}", "updated_at": self.data}]}
             r[f"https://api.github.com/repos/FFmpeg/FFmpeg/commits/n{v}"] = {"sha": commit}
         for repo, (tag, assets) in (("mtkennerly/ludusavi", self.ludusavi), ("jrsoftware/issrc", self.inno)):
             r[f"https://api.github.com/repos/{repo}/releases?per_page=30"] = [{
-                "tag_name": tag, "prerelease": False, "draft": False,
-                "assets": [{"name": a, "digest": f"sha256:{h}"} for a, h in assets.items()],
+                "tag_name": tag, "prerelease": False, "draft": False, "published_at": self.data,
+                "assets": [{"name": a, "digest": f"sha256:{h}", "updated_at": self.data} for a, h in assets.items()],
             }]
         return {u: v if isinstance(v, bytes) else json.dumps(v).encode() for u, v in r.items()}
 
@@ -623,3 +633,58 @@ def test_changelog_release_nova_sem_lista_ganha_a_lista():
     # Numa linha só, também vira XML válido.
     ET.fromstring(av.escrever_changelog(base.replace('9.0.2">\n    </release>', '9.0.2"></release>'),
                                         [av.Troca("python", "1", "2")]))
+
+
+# --- carência das versões recém-publicadas ---
+
+
+NOVIDADES = {
+    "Python": dict(pythons={"3.15.2": "22" * 32, "3.15.1": SHA_PY_ATUAL}, setup={"3.15.2", "3.15.1"}),
+    "QWindowKit": dict(qwk=("1.6", "d" * 40, "e" * 40)),
+    "FFmpeg": dict(ffmpeg=("9.1", "3" * 64, "a" * 40)),
+    "Ludusavi": dict(ludusavi=("v0.32.0", {"ludusavi-v0.32.0-win64.zip": "1" * 64, "ludusavi-v0.32.0-legal.zip": "2" * 64})),
+    "Inno Setup": dict(inno=("is-7_1_1", {"innosetup-7.1.1-x64.exe": SHA_INNO_711})),
+    "Qt": dict(resolucoes={("3.15", None): PYSIDE_613, ("3.15", "6.12.0.*"): LIBS}, qt={"6.13.0": "202612010000"}),
+}
+
+
+@pytest.mark.parametrize("nome", NOVIDADES)
+@pytest.mark.parametrize(("dias", "motivo"), [(6, "há menos de 7 dias"), (None, "não tem data de publicação confiável")])
+def test_versao_recem_publicada_ou_sem_data_espera(repo_tmp, nome, dias, motivo):
+    antes = _tudo(repo_tmp)
+    mundo = Mundo(**NOVIDADES[nome], data=dias and _ha(dias))
+    r = av.atualizar(repo_tmp, gravar=True, **mundo.para_kwargs())
+    assert r.trocas == [] and _tudo(repo_tmp) == antes
+    assert [a for a in r.avisos if a.startswith(nome) and motivo in a], r.avisos
+
+
+@pytest.mark.parametrize("nome", NOVIDADES)
+def test_urgente_dispensa_a_carencia(repo_tmp, nome):
+    mundo = Mundo(**NOVIDADES[nome], data=_ha(0))
+    r = av.atualizar(repo_tmp, gravar=False, urgente=True, **mundo.para_kwargs())
+    assert r.trocas and not any("dias" in a for a in r.avisos)
+
+
+@pytest.mark.parametrize("nome", NOVIDADES)
+def test_depois_da_carencia_a_versao_entra(repo_tmp, nome):
+    mundo = Mundo(**NOVIDADES[nome], data=_ha(9))  # o Qt só informa o dia
+    assert av.atualizar(repo_tmp, gravar=False, **mundo.para_kwargs()).trocas
+
+
+def test_versao_atual_dentro_da_carencia_nao_gera_aviso(repo_tmp):
+    r = av.atualizar(repo_tmp, gravar=True, **Mundo(data=_ha(1)).para_kwargs())
+    assert r.trocas == [] and not [a for a in r.avisos if "adotado" in a]
+
+
+def test_o_pip_recebe_a_data_de_corte(repo_tmp, monkeypatch):
+    kwargs, comandos = Mundo().para_kwargs(), []
+    original = kwargs["rodar"]
+    kwargs["rodar"] = lambda cmd, **kw: comandos.append(cmd) or original(cmd, **kw)
+    av.atualizar(repo_tmp, gravar=False, **kwargs)
+    assert len(comandos) == 2
+    for cmd in comandos:
+        corte = datetime.fromisoformat(cmd[cmd.index("--uploaded-prior-to") + 1])
+        assert timedelta(days=7) <= datetime.now(timezone.utc) - corte < timedelta(days=7, minutes=1)
+    comandos.clear()
+    assert av.main(["--verificar", "--urgente"], raiz=repo_tmp, **kwargs) == 0
+    assert comandos and not any("--uploaded-prior-to" in cmd for cmd in comandos)

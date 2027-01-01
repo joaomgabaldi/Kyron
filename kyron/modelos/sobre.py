@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """O diálogo Sobre: as páginas e os textos. As funções puras leem os logs e a metainfo; `Sobre` é o estado do
-`DialogoSobre.qml` e as ações dele. Tudo na thread principal."""
+`DialogoSobre.qml` e as ações dele. Só a leitura dos logs sai da thread principal."""
 
 import logging
 import lzma
+import threading
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
@@ -15,7 +17,9 @@ from PySide6.QtGui import QGuiApplication
 
 from kyron import idioma, shared
 from kyron.modelos.avisos import FilaDeAvisos
+from kyron.utils.gravar_atomico import gravar_atomico
 from kyron.utils.open_uri import abrir_url
+from kyron.utils.thread_principal import na_thread_principal
 
 METAINFO = Path(__file__).resolve().parent.parent.parent / "data" / f"{shared.APP_ID}.metainfo.xml.in"
 ICONE = Path(__file__).resolve().parent.parent.parent / "data" / "icons" / "hicolor" / "scalable" / "apps" / f"{shared.APP_ID}.svg"
@@ -112,6 +116,8 @@ class Sobre(QObject):
         self._versao = shared.VERSION
         self._novidades: list[dict] = []
         self._depuracao = ""
+        # Cada leitura dos logs tem um número: a que chega depois de sair da página é descartada.
+        self._leitura = 0
 
     @Property(bool, notify=alterado)
     def aberto(self) -> bool:
@@ -175,7 +181,7 @@ class Sobre(QObject):
         self._versao = shared.VERSION
         self._novidades = novidades_da_versao(METAINFO, self._versao)
         self._pagina = "principal"
-        self._depuracao = ""
+        self._soltar_logs()
         self._aberto = True
         self.alterado.emit()
 
@@ -183,17 +189,38 @@ class Sobre(QObject):
     def fechar(self) -> None:
         if self._aberto:
             self._aberto = False
+            self._soltar_logs()
             self.alterado.emit()
 
     @Slot(str)
     def irPara(self, pagina: str) -> None:  # noqa: N802
         if pagina not in TITULOS:
             return
-        # O log é lido ao abrir a página, não a cada abertura do diálogo (pode ter megabytes).
+        self._soltar_logs()
+        # Os logs são lidos ao abrir a página, não a cada abertura do diálogo, e fora da tela (podem ter dezenas de megabytes).
         if pagina == "depuracao":
-            self._depuracao = informacoes_de_depuracao(list(shared.log_files))
+            threading.Thread(
+                target=self._ler_logs, args=(self._leitura, list(shared.log_files)), daemon=True
+            ).start()
         self._pagina = pagina
         self.alterado.emit()
+
+    def _soltar_logs(self) -> None:
+        self._leitura += 1
+        self._depuracao = ""
+
+    def _ler_logs(self, leitura: int, arquivos: list[Path]) -> None:
+        na_thread_principal(self._entregar_logs, leitura, informacoes_de_depuracao(arquivos))
+
+    def _entregar_logs(self, leitura: int, texto: str) -> None:
+        if leitura == self._leitura:
+            self._depuracao = texto
+            self.alterado.emit()
+
+    def _com_os_logs(self, entregar: Callable[[str], None]) -> None:
+        """Numa thread, entrega o texto da tela; clicado antes de a leitura terminar, lê os logs em vez de entregar um texto vazio."""
+        texto, arquivos = self._depuracao, list(shared.log_files)
+        threading.Thread(target=lambda: entregar(texto or informacoes_de_depuracao(arquivos)), daemon=True).start()
 
     @Slot()
     def voltar(self) -> None:
@@ -202,14 +229,16 @@ class Sobre(QObject):
 
     @Slot()
     def copiar(self) -> None:
-        _area_de_transferencia().setText(self._depuracao)
+        self._com_os_logs(lambda texto: na_thread_principal(self._copiar_texto, texto))
+
+    def _copiar_texto(self, texto: str) -> None:
+        _area_de_transferencia().setText(texto)
         self._avisar_copia()
 
     @Slot()
     def copiarVersao(self) -> None:  # noqa: N802
         """O botão da versão: copia o número e avisa."""
-        _area_de_transferencia().setText(self._versao)
-        self._avisar_copia()
+        self._copiar_texto(self._versao)
 
     def _avisar_copia(self) -> None:
         if self._avisos is not None:
@@ -220,12 +249,20 @@ class Sobre(QObject):
         """Grava o texto de depuração no arquivo escolhido; sem escolha (diálogo cancelado), nada."""
         if url.isEmpty():
             return
-        try:
-            Path(url.toLocalFile()).write_text(self._depuracao, encoding="utf-8")
-        except OSError:
-            logging.exception("Sobre: não foi possível salvar %s", url.toString())
-            if self._avisos is not None:
-                self._avisos.adicionar(_("Não foi possível salvar o arquivo"))
+        destino = Path(url.toLocalFile())
+
+        def gravar(texto: str) -> None:
+            try:
+                gravar_atomico(destino, texto)
+            except OSError:
+                logging.exception("Sobre: não foi possível salvar %s", destino)
+                na_thread_principal(self._avisar_que_nao_salvou)
+
+        self._com_os_logs(gravar)
+
+    def _avisar_que_nao_salvou(self) -> None:
+        if self._avisos is not None:
+            self._avisos.adicionar(_("Não foi possível salvar o arquivo"))
 
     @Slot(str)
     def abrirLicenca(self, url: str) -> None:  # noqa: N802

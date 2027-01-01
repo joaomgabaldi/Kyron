@@ -30,9 +30,12 @@ RAIZ = winreg.HKEY_CURRENT_USER
 
 # O que a cópia -dev não herda: caminhos absolutos para a pasta real (o app -dev faria backup dos saves
 # nela; sem eles usa o padrão dentro da pasta -dev), o estado da sessão em curso (é do app real) e as
-# contas das lojas e a chave da Steam (a varredura de conquistas falaria com elas como a conta real).
+# contas das lojas e as chaves dos serviços (a varredura de conquistas e as buscas falariam com eles como a conta real).
 IGNORAR_VALORES = frozenset(
-    {"pasta-dos-saves", "conquistas-chave-steam", "session-wallpaper-saved", "fita-estado-anterior"}
+    {
+        "pasta-dos-saves", "conquistas-chave-steam", "sgdb-key", "wallhaven-key", "session-wallpaper-saved",
+        "fita-estado-anterior",
+    }  # fmt: skip
 )
 # As fitas de LED e a conta Tuya levam as chaves locais dos aparelhos reais: o app -dev acenderia as fitas.
 IGNORAR_ARQUIVOS = frozenset({"ludusavi/config.yaml", "ludusavi/cache.yaml", "fitas.json", "tuya_conta.json", "contas"})

@@ -46,10 +46,9 @@ def test_resolver_libs_devolve_none_com_relatorio_ilegivel(tmp_path):
     assert fontes.resolver_libs([tmp_path / "r.in"], "3.15", [], rodar) is None
 
 
-def test_gravar_requirements_ordena_e_poe_hash(tmp_path):
-    destino = tmp_path / "r.txt"
-    fontes.gravar_requirements(destino, [fontes.Pino("b", "2", "bb"), fontes.Pino("A", "1", "aa")], ["-r x.txt"])
-    assert destino.read_text(encoding="utf-8") == "-r x.txt\nA==1 --hash=sha256:aa\nb==2 --hash=sha256:bb\n"
+def test_texto_dos_requirements_ordena_e_poe_hash():
+    texto = fontes.texto_requirements([fontes.Pino("b", "2", "bb"), fontes.Pino("A", "1", "aa")], ["-r x.txt"])
+    assert texto == "-r x.txt\nA==1 --hash=sha256:aa\nb==2 --hash=sha256:bb\n"
 
 
 # --- leitores das fontes oficiais: respostas reais cortadas em tests/dados/versoes ---
@@ -401,3 +400,50 @@ def test_versoes_do_python_ordem_numerica():
     dados = [{"name": f"Python {v}", "pre_release": False} for v in ("3.9.20", "3.14.1", "3.10.0", "3.14.0")]
     ler = _ler_de({PY + "release/?version=3&is_published=true": json.dumps(dados).encode()})
     assert fontes.versoes_do_python(ler) == ["3.14.1", "3.14.0", "3.10.0", "3.9.20"]
+
+
+# --- data de publicação (carência) ---
+
+
+def _antes_de(corte):
+    return lambda _versao, data: data is not None and data < corte
+
+
+def test_release_na_carencia_da_lugar_a_anterior():
+    def datar(d):
+        for r, dia in zip(d, ("2026-12-30", "2026-12-01", "2026-11-01")):
+            r["published_at"] = f"{dia}T00:00:00Z"
+            for a in r["assets"]:
+                a["updated_at"] = r["published_at"]
+
+    ler = _ler_github("mtkennerly/ludusavi", "github_ludusavi.json", datar)
+    assert fontes.release_do_github("mtkennerly/ludusavi", ler, madura=_antes_de("2026-12-20"))[0] == "v0.30.0"
+
+
+def test_arquivo_trocado_numa_release_antiga_conta_como_novo():
+    def trocar(d):
+        for r in d:
+            r["published_at"] = "2026-01-01T00:00:00Z"
+            for a in r["assets"]:
+                a["updated_at"] = "2026-01-01T00:00:00Z"
+        d[0]["assets"][-1]["updated_at"] = "2026-12-30T00:00:00Z"
+
+    ler = _ler_github("mtkennerly/ludusavi", "github_ludusavi.json", trocar)
+    assert fontes.release_do_github("mtkennerly/ludusavi", ler, madura=_antes_de("2026-12-20"))[0] == "v0.30.0"
+
+
+@pytest.mark.parametrize(("digest", "aceita"), [(SHA_FFMPEG, True), ("0" * 64, False)])
+def test_data_do_ffmpeg_so_vale_para_o_mesmo_arquivo(digest, aceita):
+    nome = "ffmpeg-9.0.2-essentials_build.zip"
+    release = {"published_at": "2026-01-01T00:00:00Z",
+               "assets": [{"name": nome, "digest": f"sha256:{digest}", "updated_at": "2026-01-01T00:00:00Z"}]}
+    base = _ler_ffmpeg()
+
+    def ler(url):
+        return json.dumps(release).encode() if "codexffmpeg" in url else base(url)
+
+    if aceita:
+        assert fontes.ffmpeg(ler, _antes_de("2026-12-20"))[0].versao == "9.0.2"
+    else:
+        with pytest.raises(fontes.EmCarencia):
+            fontes.ffmpeg(ler, _antes_de("2026-12-20"))

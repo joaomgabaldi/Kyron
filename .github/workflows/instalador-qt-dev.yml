@@ -16,13 +16,13 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
-      # Sem credencial no disco: o código atualizado roda depois deste passo.
-      - uses: actions/checkout@v4
+      # Sem credencial no disco: o código atualizado roda depois deste passo. Ações fixadas pelo commit: a etiqueta se move.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       # O mesmo Python do app (o de .python-version): roda os scripts e o pip --target.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version-file: .python-version
 
@@ -42,9 +42,9 @@ jobs:
               print(f"::warning::Versão nova de {t['peca']}: {t['de']} para {t['para']}")
           PY
 
-      # SDK do Qt e QWindowKit baixados por tools/baixar_qt_sdk.py (o script confere o SHA-1 e
+      # SDK do Qt e QWindowKit baixados por tools/baixar_qt_sdk.py (o script confere o SHA-256 e
       # refaz o que não estiver completo).
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build-aux/windows/qwk/_deps
           key: qwk-deps-${{ hashFiles('tools/baixar_qt_sdk.py', 'build-aux/windows/qwk/compilar.bat', 'build-aux/windows/qwk/CMakeLists.txt', 'build-aux/windows/qwk/ponte.cpp') }}
@@ -70,7 +70,7 @@ jobs:
           & "$env:ProgramFiles\Inno Setup 7\ISCC.exe" '/DDESENVOLVIMENTO' "/DRepo=$repo" "/DPastaApp=$repo\_dist\qt-dev" "/O$repo\_dist\instalador" "$repo\_dist\qt-dev.iss"
           if ($LASTEXITCODE -ne 0) { throw 'O ISCC falhou.' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Kyron-desenvolvimento
           path: _dist/instalador/Kyron desenvolvimento.exe

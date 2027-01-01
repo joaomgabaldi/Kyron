@@ -117,7 +117,7 @@ def test_atualizar_mostra_a_barra_e_cancelar_fecha(janela, download_falso):
     assert _achar(dialogo, "botaoAtualizar") is None  # no download, só "Cancelar"
     assert janela.achar("porcentagemDaAtualizacao").property("text") == "0 %"
     assert esperar(lambda: janela.achar("botaoCancelarAtualizacao").property("activeFocus") is True)
-    assert download_falso == [_RELEASE]
+    assert esperar(lambda: download_falso == [_RELEASE])  # a thread confere o disco antes de baixar
 
     janela.atualizador._atualizar_progresso(0.5, janela.atualizador._cancel)  # noqa: SLF001
     assert janela.achar("porcentagemDaAtualizacao").property("text") == "50 %"
@@ -242,3 +242,51 @@ def test_pergunta_respondida_com_outro_dialogo_aberto_nao_devolve_o_foco(janela)
     janela.atualizador.responder(False)
     assert esperar(lambda: janela.atualizador.pergunta == {})
     assert janela.foco_dentro_de("confirmacaoDoApp")
+
+
+def test_notas_longas_rolam_pelas_setas_e_pelo_pgdn(janela):
+    """O direcional do controle chega como seta; os botões ficam lado a lado e ↑/↓ não têm outro destino."""
+    longa = Release("2026.09.30", "- item\n" * 60, "https://x/setup.exe", 10, "ab")
+    janela.atualizador._ask(longa)  # noqa: SLF001
+    assert esperar(lambda: janela.achar("botaoAgoraNao").property("activeFocus") is True)
+    rolagem = janela.achar("rolagemDasNotas")
+    fim = rolagem.property("contentHeight") - rolagem.property("height")
+    assert fim > 0 and rolagem.property("contentY") == 0
+    QTest.keyClick(janela.janela, Qt.Key.Key_Down)
+    assert 0 < rolagem.property("contentY") < fim
+    for _ in range(int(fim / 40) + 1):
+        janela.controle.teclar(Qt.Key.Key_Down)
+    assert rolagem.property("contentY") == pytest.approx(fim)
+    assert janela.achar("botaoAgoraNao").property("activeFocus") is True
+    QTest.keyClick(janela.janela, Qt.Key.Key_Up)
+    assert rolagem.property("contentY") == pytest.approx(fim - 40)
+    QTest.keyClick(janela.janela, Qt.Key.Key_PageUp)
+    assert rolagem.property("contentY") < fim - 40
+
+
+def test_instalador_a_espera_do_jogo_diz_isso_e_deixa_cancelar(janela, download_falso):  # noqa: ARG001
+    dialogo = _perguntar(janela)
+    _clique(janela, "botaoAtualizar")
+    assert esperar(lambda: dialogo.property("baixando") is True)
+    janela.atualizador._esperando = True  # noqa: SLF001
+    janela.atualizador.alterado.emit()
+    assert janela.achar("tituloDaAtualizacao").property("text") == "Atualização pronta para instalar"
+    assert janela.achar("corpoDaAtualizacao").property("text") == (
+        "A instalação começará ao término do jogo, do backup ou da restauração dos saves em andamento. "
+        "O aplicativo será fechado durante a instalação."
+    )
+    assert janela.achar("barraDaAtualizacao").property("visible") is False
+    _clique(janela, "botaoCancelarAtualizacao")
+    assert esperar(lambda: dialogo.property("visible") is False)
+    assert janela.atualizador.esperando is False
+
+
+def test_sem_tamanho_conhecido_a_barra_pulsa(janela, download_falso):  # noqa: ARG001
+    dialogo = _perguntar(janela)
+    _clique(janela, "botaoAtualizar")
+    assert esperar(lambda: dialogo.property("baixando") is True)
+    barra = janela.achar("barraDaAtualizacao")
+    assert barra.property("indeterminate") is False
+    janela.atualizador._atualizar_progresso(-1.0, janela.atualizador._cancel)  # noqa: SLF001
+    assert barra.property("indeterminate") is True
+    assert janela.achar("porcentagemDaAtualizacao").property("visible") is False

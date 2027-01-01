@@ -44,7 +44,7 @@ RAIZ = Path(__file__).resolve().parent.parent.parent
 # A versão mora em `.python-version`, lido também pela CI e pelo `ambiente_qt.ps1`.
 PYTHON_VERSAO = (RAIZ / ".python-version").read_text(encoding="utf-8").strip()
 PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSAO}/python-{PYTHON_VERSAO}-embed-amd64.zip"
-# O mesmo SHA-256 do resumo assinado no .sigstore publicado ao lado do arquivo na página da release.
+# O SHA-256 que a API de downloads do python.org informa (`sha256_sum`); a assinatura .sigstore não é conferida.
 PYTHON_SHA256 = "7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50"
 
 # Build "essentials" do gyan.dev, um dos indicados em ffmpeg.org para Windows; traz a libwebp que a capa de vídeo usa.
@@ -316,24 +316,30 @@ def compilar_lancador(cache: Path, raiz: Path = RAIZ) -> Path:
     if not vs:
         sys.exit("Não achei o Visual Studio 2022 (vswhere).")
     roteiro.write_text(
-        "@echo off\r\n"
+        # O arquivo é UTF-8: sem isto o cmd leria na página de código do console um caminho com acento.
+        "@echo off\r\nchcp 65001 >nul\r\n"
         # O vcvars chama o vswhere pelo nome; sem a pasta dele no PATH, avisa que não o achou (e segue).
         f'set "PATH={Path(pf86) / "Microsoft Visual Studio" / "Installer"};%PATH%"\r\n'
         f'call "{vs}\\VC\\Auxiliary\\Build\\vcvars64.bat" -vcvars_ver=14.44 >nul || exit /b 1\r\n'
         f'rc /nologo /DVERSAO={versao} /DVERSAO_NUM={versao.replace(".", ",")},0 /fo cartridges.res "{fonte}\\cartridges.rc" || exit /b 1\r\n'
         f'cl /nologo /O2 /MT /utf-8 /W3 /DPYTHON_DLL={python_do_app()} "{fonte}\\cartridges.c" cartridges.res /Fe:Kyron.exe '
         "/link /SUBSYSTEM:WINDOWS user32.lib || exit /b 1\r\n",
-        encoding="ascii",
+        encoding="utf-8",
+        newline="",
     )
     subprocess.run(["cmd", "/c", str(roteiro)], cwd=saida, check=True)
     return saida / "Kyron.exe"
 
 
 def renderizar_iss(destino: Path, raiz: Path = RAIZ) -> Path:
-    """Preenche @VERSION@ no .iss, ao lado de `destino`: `kyron/shared.py` é a fonte única da versão."""
+    """Preenche no .iss, ao lado de `destino`, a @VERSION@ (`kyron/shared.py` é a fonte única) e o @TAMANHO@ da pasta."""
     modelo = (raiz / "build-aux" / "windows" / "Cartridges.iss.in").read_text(encoding="utf-8")
     iss = destino.parent / f"{destino.name}.iss"
-    iss.write_text(modelo.replace("@VERSION@", versao_do_app(raiz)), encoding="utf-8-sig")
+    # Em blocos de 4 KiB, como o disco os guarda.
+    tamanho = sum(-(-p.stat().st_size // 4096) * 4096 for p in destino.rglob("*") if p.is_file())
+    iss.write_text(
+        modelo.replace("@VERSION@", versao_do_app(raiz)).replace("@TAMANHO@", str(tamanho)), encoding="utf-8-sig"
+    )
     return iss
 
 

@@ -19,7 +19,8 @@ from pathlib import Path
 import pytest
 
 from kyron import shared
-from kyron.utils import app_updater
+from kyron.logging import detalhado
+from kyron.utils import app_updater, single_instance
 
 _RAIZ = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("montar_app_qt", _RAIZ / "build-aux" / "windows" / "montar_app_qt.py")
@@ -129,9 +130,14 @@ def test_desinstalacao_silenciosa_nao_pergunta_nem_apaga_dados(renderizado, defi
 def test_iss_final_sem_nvidia_nem_pagina_extra(final, instalacao):
     assert "nvidia" not in final.lower()
     assert not re.search(r"Create\w*Page\b|\bInitializeWizard\b|\bShouldSkipPage\b", final)
-    assert "MsgBox" not in instalacao
-    # Nada de esperar um programa externo no meio da instalação silenciosa.
-    assert not re.search(r"\bExec\w*\(", final)
+    # A única caixa é a do app aberto, e só com alguém na frente da tela.
+    assert instalacao.count("MsgBox(") == 1
+    inicio = instalacao[instalacao.index("function InitializeSetup"):instalacao.index("function PrepareToInstall")]
+    silencio, separador, interativo = inicio.partition("    Exit;\n  end;")
+    assert separador and "if WizardSilent then" in silencio and "MsgBox(" not in silencio and "MsgBox(" in interativo
+    # Nada de esperar um programa externo no meio da instalação silenciosa: o único é o próprio app, reaberto sem espera.
+    [execucao] = re.findall(r"\b\w*Exec\w*\(.*", final)
+    assert "{app}\\bin\\" in execucao and "ewNoWait" in execucao
 
 
 def test_iss_final_reabre_o_app_tambem_em_silencio(final):
@@ -235,8 +241,113 @@ def test_workflow_final_monta_o_canal_final_so_na_main():
     # A pasta montada roda sozinha na CI antes de virar instalador.
     verificacao = r"_dist\qt-final\python\python.exe -B build-aux\windows\verificar_pasta.py _dist\qt-final"
     assert texto.index("--canal final") < texto.index(verificacao) < texto.index("ISCC.exe")
-    # Num job com `contents: write`, nada de dependência sem versão.
     assert "py7zr" not in texto
+
+
+def _job(texto: str, nome: str) -> str:
+    """O trecho de um job do workflow, sem os comentários."""
+    achou = re.search(rf"^  {nome}:\n(.*?)(?=^  \w+:\n|\Z)", texto.split("\njobs:\n")[1], re.M | re.S)
+    return "\n".join(l for l in achou[1].splitlines() if not l.lstrip().startswith("#"))
+
+
+_WORKFLOWS = _RAIZ / ".github" / "workflows"
+
+
+def test_workflow_que_monta_nao_escreve_e_o_que_publica_nao_executa_nada_do_projeto():
+    texto = (_WORKFLOWS / "instalador.yml").read_text(encoding="utf-8")
+    assert re.search(r"^permissions: \{\}$", texto, re.M)
+    assert texto.count("contents: write") == 1
+    montar, publicar = _job(texto, "montar"), _job(texto, "publicar")
+    assert "contents: read" in montar and "git push" not in montar and not re.search(r"\bpush\b", montar)
+    assert "contents: write" in publicar
+    # A lista de arquivos e as mensagens de erro citam caminhos, mas não rodam nada.
+    comandos = re.sub(r"permitidos='.*'|echo \"::error::.*", "", publicar)
+    assert not re.search(r"python|\bpip\b|\.ps1|\.py\b|powershell|pwsh|\./", comandos)
+    # Nada que rode código de terceiros tem token no ambiente, e o que vai para a main sai da máquina antes dele.
+    terceiros = montar[montar.index("name: publicacao"):]
+    assert "github.token" not in terceiros and "baixar_qt_sdk.py" in terceiros and "pytest" in terceiros
+    assert texto.count("persist-credentials: false") == texto.count("uses: actions/checkout@") == 2
+
+
+def test_workflow_final_etiqueta_o_commit_montado_e_nao_roda_em_dobro():
+    texto = (_WORKFLOWS / "instalador.yml").read_text(encoding="utf-8")
+    assert re.search(r"^concurrency:\n  group: instalador\n  cancel-in-progress: false$", texto, re.M)
+    assert 'git tag -f "$TAG" "$COMMIT"' in _job(texto, "publicar")
+    assert "--verify-tag" in texto and "git rev-parse HEAD)\" --title" not in texto
+
+
+def test_workflow_final_so_envia_os_arquivos_que_o_atualizador_reescreve():
+    sys.path.insert(0, str(_RAIZ / "build-aux" / "windows"))
+    import atualizar_versoes as av
+
+    texto = (_WORKFLOWS / "instalador.yml").read_text(encoding="utf-8")
+    permitidos = re.search(r"permitidos='([^']+)'", texto)[1].split("|")
+    assert {p.replace("\\.", ".") for p in permitidos} == {
+        av.PYTHON_VERSION, av.README, av.README_PT, av.REQ, av.REQ_DEV, av.MONTAR, av.QT_SDK, av.INNO, av.METAINFO,
+        "kyron/shared.py",
+    }  # fmt: skip
+    assert all("." not in p.replace("\\.", "") for p in permitidos)
+
+
+@pytest.mark.parametrize("nome", ["instalador.yml", "instalador-qt-dev.yml"])
+def test_acoes_dos_workflows_fixadas_pelo_commit(nome):
+    texto = (_WORKFLOWS / nome).read_text(encoding="utf-8")
+    acoes = re.findall(r"uses: (.+)$", texto, re.M)
+    assert acoes
+    for acao in acoes:
+        assert re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", acao), acao
+    assert nome == "instalador.yml" or ("contents: read" in texto and "write" not in texto)
+
+
+def test_urgente_chega_ao_atualizador():
+    texto = (_WORKFLOWS / "instalador.yml").read_text(encoding="utf-8")
+    assert "URGENTE: ${{ inputs.urgente }}" in texto and "opcoes+=(--urgente)" in texto
+    local = (_RAIZ / "build-aux" / "windows" / "build-installer.ps1").read_text(encoding="utf-8-sig")
+    assert "param([switch]$Urgente)" in local and "if ($Urgente) { $opcoes += '--urgente' }" in local
+
+
+def test_log_detalhado_nunca_vai_ligado_para_quem_instala():
+    assert detalhado.ATIVO is False
+    texto = (_RAIZ / "build-aux" / "windows" / "verificar_pasta.py").read_text(encoding="utf-8")
+    assert "assert detalhado.ATIVO is False" in texto
+
+
+def test_iss_confere_a_trava_do_app_sem_desistir_em_silencio(final, renderizado, monkeypatch):
+    monkeypatch.setattr(shared, "canal", lambda: "final")
+    monkeypatch.delenv("KYRON_DADOS", raising=False)
+    codigo = _secao(final, "Code")
+    assert f"CheckForMutexes('{single_instance.nomes()[0]}')" in codigo
+    # O AppMutex desiste na hora em silêncio, e o atualizador abre o instalador com o app ainda saindo.
+    assert not re.search(r"^AppMutex", _secao(final, "Setup"), re.M)
+    inicio = codigo[codigo.index("function InitializeSetup"):codigo.index("function PrepareToInstall")]
+    assert "for Tentativa := 1 to 60 do" in inicio and "Sleep(500)" in inicio and "Result := False" not in inicio
+    # Desinstalar com o app aberto deixaria arquivos e dados regravados; em silêncio, nem começa.
+    fim = codigo[codigo.index("function InitializeUninstall"):]
+    assert re.search(r"if UninstallSilent then\s+Result := False", fim) and "MsgBox(CustomMessage('AppAberto')" in fim
+    assert "CheckForMutexes" not in _ramo(renderizado, "DESENVOLVIMENTO", "Repo", "PastaApp")
+
+
+def test_iss_confere_o_espaco_antes_de_apagar(final, tmp_path):
+    codigo = _secao(final, "Code")
+    # O PrepareToInstall vem antes do [InstallDelete]; devolver texto cancela a instalação.
+    preparo = codigo[codigo.index("function PrepareToInstall"):codigo.index("const\n  ChaveDoUsuario")]
+    assert "GetSpaceOnDisk64(" in preparo and "CustomMessage('SemEspaco')" in preparo
+    # Recusada em silêncio, a atualização devolve o app que o atualizador fechou.
+    assert re.search(r"if \(Result <> ''\) and WizardSilent then\s+try\s+ExecAsOriginalUser\(", preparo)
+    pasta = tmp_path / "montada"
+    (pasta / "bin").mkdir(parents=True)
+    (pasta / "bin" / "a").write_bytes(b"x" * 5000)
+    (pasta / "b").write_bytes(b"x")
+    iss = montar_app_qt.renderizar_iss(pasta).read_text(encoding="utf-8-sig")
+    assert '#define TamanhoDaPasta "12288"' in iss  # três blocos de 4 KiB
+
+
+def test_iss_so_migra_as_pastas_do_instalador_antigo(instalacao):
+    """A pasta vem do HKCU, que qualquer programa da pessoa grava, e aqui se apaga como administrador."""
+    guarda = instalacao.index("(Pasta <> Programas + 'cartridges\\') and (Pasta <> Programas + 'cartridges revamped\\')")
+    assert "Programas := Normalizar(ExpandConstant('{userpf}'));" in instalacao
+    assert "EhJuncao(Programas) or EhJuncao(Pasta)" in instalacao
+    assert guarda < instalacao.index("Result := Pasta;") < instalacao.index("if ApagarInstalacaoAntiga(Pasta) then")
 
 
 def test_verificacao_exige_o_que_a_capa_de_video_usa():

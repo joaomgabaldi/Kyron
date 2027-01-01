@@ -102,6 +102,17 @@ def test_nao_herda_caminhos_para_os_dados_reais(chaves, tmp_path):
     assert arquivos == 2
 
 
+def test_nao_herda_as_chaves_dos_servicos(chaves, tmp_path):
+    origem, destino = chaves
+    nomes = ("conquistas-chave-steam", "sgdb-key", "wallhaven-key")
+    with winreg.OpenKeyEx(cd.RAIZ, origem, 0, winreg.KEY_WRITE) as k:
+        for nome in nomes:
+            winreg.SetValueEx(k, nome, 0, winreg.REG_SZ, "segredo-de-mentira")
+    (tmp_path / "origem").mkdir()
+    cd.copiar(tmp_path / "origem", tmp_path / "destino", origem, destino)
+    assert not set(nomes) & set(_ler(destino))
+
+
 def test_isolar_dev_forca_so_os_tres_valores(chaves, tmp_path):
     origem, destino = chaves
     with winreg.OpenKeyEx(cd.RAIZ, origem, 0, winreg.KEY_WRITE) as k:

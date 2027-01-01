@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Sem total conhecido (`progresso` negativo ou sem texto), a barra só pulsa.
 Column {
@@ -21,40 +20,13 @@ Column {
         color: Tema.texto
         font { family: Tema.fonte; pixelSize: Tema.titulo3; weight: Tema.pesoTitulo3 }
     }
-    ProgressBar {
+    BarraDeProgresso {
         id: barra
         objectName: tela.nomeDaBarra
         width: parent.width
-        from: 0
-        to: 1
         indeterminate: tela.progresso < 0 || tela.texto === ""
         value: Math.max(0, tela.progresso)
-        implicitHeight: 8
-        background: Rectangle { radius: 4; color: Tema.mistura(0.15) }
-        contentItem: Item {
-            clip: true
-            Rectangle {
-                visible: !barra.indeterminate
-                width: barra.visualPosition * parent.width
-                height: parent.height
-                radius: 4
-                color: Tema.destaque
-            }
-            Rectangle {
-                id: pulso
-                visible: barra.indeterminate
-                width: parent.width * 0.3
-                height: parent.height
-                radius: 4
-                color: Tema.destaque
-                SequentialAnimation on x {
-                    running: pulso.visible && Tema.animacoes
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0; to: pulso.parent.width * 0.7; duration: 700; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: pulso.parent.width * 0.7; to: 0; duration: 700; easing.type: Easing.InOutSine }
-                }
-            }
-        }
+        corDaTrilha: Tema.mistura(0.15)
     }
     Text {
         width: parent.width

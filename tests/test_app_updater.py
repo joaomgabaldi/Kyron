@@ -5,6 +5,7 @@
 """Checagem de versão nova, notas da release e download do instalador."""
 
 import hashlib
+import shutil
 import subprocess
 import sys
 import threading
@@ -218,6 +219,8 @@ _PAYLOAD = b"instalador de mentira"
 
 
 class _FakeResponse:
+    headers: dict = {}
+
     def __init__(self, payload: bytes) -> None:
         self._payload = payload
 
@@ -347,7 +350,7 @@ def test_check_asks_only_for_a_newer_release(tmp_path, monkeypatch, current, ask
         sent.append(kwargs["headers"])
         return response
 
-    monkeypatch.setattr(app_updater.requests, "get", get)
+    monkeypatch.setattr(app_updater, "get_capped", get)
     queued: list[tuple] = []
     monkeypatch.setattr(app_updater, "na_thread_principal", lambda *args: queued.append(args))
 
@@ -366,13 +369,22 @@ def test_data_antiga_nunca_e_oferecida_a_2_0(tmp_path, monkeypatch):
     monkeypatch.setattr(app_updater.shared, "VERSION", "2.0.0")
     api = dict(_API, tag_name="v2026.10.26")
     resposta = types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: api)
-    monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: resposta)
+    monkeypatch.setattr(app_updater, "get_capped", lambda *_a, **_k: resposta)
     perguntas: list[tuple] = []
     monkeypatch.setattr(app_updater, "na_thread_principal", lambda *args: perguntas.append(args))
 
     AppUpdater()._check_thread()  # pylint: disable=protected-access
 
     assert perguntas == []
+
+
+_SHA_DO_EXE = hashlib.sha256(b"instalador").hexdigest()
+
+
+def _exe(pasta):
+    caminho = pasta / "x.exe"
+    caminho.write_bytes(b"instalador")
+    return caminho
 
 
 def _sem_sair(monkeypatch):
@@ -388,7 +400,7 @@ def test_finish_after_cancel_neither_installs_nor_quits(tmp_path, monkeypatch, s
     updater._cancel.set()  # pylint: disable=protected-access
 
     # O guarda `sem_instalador_de_verdade` falha o teste se o instalador abrir.
-    updater._finish(tmp_path / "x.exe", updater._cancel)  # pylint: disable=protected-access
+    updater._finish(_exe(tmp_path), updater._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
 
     assert sem_instalador_de_verdade == []
     assert sairam == []
@@ -400,8 +412,9 @@ def test_finish_abre_o_instalador_e_sai_uma_vez(tmp_path, monkeypatch, sem_insta
     monkeypatch.setattr(app_updater, "_abrir_instalador", abertos.append)
     updater = AppUpdater()
 
-    updater._finish(tmp_path / "x.exe", updater._cancel)  # pylint: disable=protected-access
-    updater._finish(tmp_path / "x.exe", updater._cancel)  # pylint: disable=protected-access
+    updater._finish(_exe(tmp_path), updater._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
+    updater._finish(tmp_path / "x.exe", updater._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
+    updater._travado.close()  # pylint: disable=protected-access
 
     assert abertos == [tmp_path / "x.exe"]
     assert sairam == [1]
@@ -420,8 +433,9 @@ def test_finish_que_nao_abre_o_instalador_avisa_e_nao_sai(tmp_path, monkeypatch,
     updater = AppUpdater()
     updater._baixando = True  # pylint: disable=protected-access
 
-    updater._finish(tmp_path / "x.exe", updater._cancel)  # pylint: disable=protected-access
+    updater._finish(_exe(tmp_path), updater._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
 
+    assert updater._travado is None  # pylint: disable=protected-access
     assert avisos == ["Não foi possível abrir o instalador"]
     assert sairam == [] and not updater.baixando
 
@@ -459,7 +473,6 @@ def test_fechar_o_app_no_meio_do_download_descarta_o_resultado(tmp_path, monkeyp
     monkeypatch.setattr(app_updater, "na_thread_principal", lambda f, *a: fila.append((f, a)))
     monkeypatch.setattr(app_updater.threading, "Thread", lambda target, **_kw: types.SimpleNamespace(start=target))
     updater = AppUpdater()
-    alvo = app_updater.download_dir() / "Kyron-2026.09.13.exe"
 
     # 1. O download termina, mas o app fecha antes de o resultado ser tratado.
     monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: _FakeResponse(_PAYLOAD))
@@ -470,7 +483,7 @@ def test_fechar_o_app_no_meio_do_download_descarta_o_resultado(tmp_path, monkeyp
     assert sem_instalador_de_verdade == [] and sairam == []
 
     # 2. O app fecha no meio do download: o `.part` sai e nenhum resultado é entregue.
-    alvo.unlink(missing_ok=True)
+    shutil.rmtree(app_updater.download_dir())
     fila.clear()
     updater = AppUpdater()
 
@@ -483,7 +496,7 @@ def test_fechar_o_app_no_meio_do_download_descarta_o_resultado(tmp_path, monkeyp
 
     monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: _Fechando(_PAYLOAD))
     updater._download(_release(hashlib.sha256(_PAYLOAD).hexdigest()))  # pylint: disable=protected-access
-    assert list(alvo.parent.iterdir()) == []
+    assert list(app_updater.download_dir().iterdir()) == []
     assert not any(f.__name__ == "_finish" for f, _a in fila)
     for funcao, args in fila:
         funcao(*args)
@@ -514,14 +527,20 @@ def test_cancelar_e_baixar_de_novo_nao_ressuscita_o_download_antigo(tmp_path, mo
     monkeypatch.setattr(app_updater.threading, "Thread", thread)
     updater = AppUpdater()
     release = _release("ab")
+
+    def comecaram(quantos):
+        prazo = time.monotonic() + 5
+        while len(eventos) < quantos and time.monotonic() < prazo:
+            time.sleep(0.01)
+        return len(eventos) == quantos
+
     try:
         updater._download(release)  # pylint: disable=protected-access
+        # Um de cada vez: a ordem de `eventos` é a dos downloads.
+        assert comecaram(1)
         updater.cancelar()
         updater._download(release)  # pylint: disable=protected-access
-        deadline = time.monotonic() + 5
-        while len(eventos) < 2 and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert len(eventos) == 2
+        assert comecaram(2)
         assert eventos[0] is not eventos[1]
         assert eventos[0].is_set() and not eventos[1].is_set()
 
@@ -651,7 +670,7 @@ def busca(tmp_path, monkeypatch):
     monkeypatch.setattr(app_updater, "installed_root", lambda: tmp_path)
     monkeypatch.setattr(app_updater.shared, "VERSION", "2026.09.01")
     response = types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: _API)
-    monkeypatch.setattr(app_updater.requests, "get", lambda _url, **_kw: response)
+    monkeypatch.setattr(app_updater, "get_capped", lambda _url, **_kw: response)
     monkeypatch.setattr(app_updater, "na_thread_principal", lambda fn, *args: fn(*args))
     monkeypatch.setattr(
         app_updater.threading,
@@ -686,7 +705,7 @@ def test_busca_sem_rede_avisa(busca, monkeypatch):
     def get(_url, **_kw):
         raise app_updater.requests.ConnectionError("sem rede")
 
-    monkeypatch.setattr(app_updater.requests, "get", get)
+    monkeypatch.setattr(app_updater, "get_capped", get)
 
     AppUpdater().buscar_agora(busca.avisos.append)
 
@@ -800,6 +819,7 @@ def sozinho(busca, monkeypatch):
     busca.sairam = _sem_sair(monkeypatch)
     busca.instalados = []
     monkeypatch.setattr(app_updater, "_abrir_instalador", busca.instalados.append)
+    monkeypatch.setattr(app_updater, "_travar_conferido", lambda *_a: None)
     monkeypatch.setattr(app_updater, "download_installer", lambda release, *_a: busca.baixados.append(release.version))
     monkeypatch.setattr(app_updater.QTimer, "singleShot", lambda ms, fn: busca.prazos.append((ms, fn)))
     busca.updater = AppUpdater(avisar=busca.avisos.append)
@@ -837,7 +857,7 @@ def test_atualizar_sozinho_sem_novidade_ou_sem_rede_fica_calado(sozinho, monkeyp
         def get(_url, **_kw):
             raise app_updater.requests.ConnectionError("sem rede")
 
-        monkeypatch.setattr(app_updater.requests, "get", get)
+        monkeypatch.setattr(app_updater, "get_capped", get)
     else:
         monkeypatch.setattr(app_updater, "parse_release", lambda _data: None)
 
@@ -902,3 +922,192 @@ def test_atualizar_sozinho_depois_do_stop_nao_baixa(sozinho, monkeypatch):
     presas[0]()
 
     assert sozinho.baixados == [] and sozinho.updater.baixando is False
+
+
+# -- ocupado, espaço e troca do instalador -------------------------------------
+
+
+@pytest.fixture
+def mundo(monkeypatch, tmp_path):
+    """Nada em andamento; os avisos, as saídas, os instaladores abertos e os reagendamentos ficam anotados."""
+    from kyron.jogo import Jogo
+    from kyron.process_session import ProcessSession
+    from kyron.saves import backup_de_saves
+    from kyron.session_window import SessionWindow
+
+    monkeypatch.setattr(ProcessSession, "active", None)
+    monkeypatch.setattr(SessionWindow, "active", None)
+    monkeypatch.setattr(Jogo, "abrindo", set())
+    monkeypatch.setattr(backup_de_saves, "em_andamento", lambda: False)
+    m = types.SimpleNamespace(avisos=[], abertos=[], adiadas=_relogio_falso(monkeypatch), sairam=_sem_sair(monkeypatch))
+    monkeypatch.setattr(app_updater, "_abrir_instalador", m.abertos.append)
+    m.updater = AppUpdater(avisar=m.avisos.append)
+
+    def ocupar(como, sim=True):
+        if como == "jogo":
+            monkeypatch.setattr(ProcessSession, "active", object() if sim else None)
+        elif como == "abrindo":
+            monkeypatch.setattr(Jogo, "abrindo", {1} if sim else set())
+        else:
+            monkeypatch.setattr(backup_de_saves, "em_andamento", lambda: sim)
+
+    m.ocupar = ocupar
+    yield m
+    if m.updater._travado is not None:  # pylint: disable=protected-access
+        m.updater._travado.close()  # pylint: disable=protected-access
+
+
+_NOVA = Release("9.9.9", "", "https://x/setup.exe", 10, _SHA_DO_EXE)
+_OCUPADO = (
+    "Versão 9.9.9 disponível. Conclua o jogo, o backup ou a restauração dos saves em andamento para atualizar."
+)
+
+
+@pytest.mark.parametrize("como", ["jogo", "abrindo", "saves"])
+def test_atualizar_clicado_com_o_app_ocupado_avisa_e_pergunta_depois(mundo, monkeypatch, como):
+    """A pergunta nasceu com o app livre; a conferência dos .ini abriu o jogo com ela na tela."""
+    baixou = []
+    monkeypatch.setattr(mundo.updater, "_download", baixou.append)
+    mundo.updater._ask(_NOVA)  # pylint: disable=protected-access
+    assert mundo.updater.pergunta
+    mundo.ocupar(como)
+
+    mundo.updater.responder(True)
+
+    assert baixou == [] and mundo.updater.pergunta == {}
+    assert mundo.avisos == [_OCUPADO]
+    mundo.ocupar(como, False)
+    mundo.adiadas[-1][1]()
+    assert mundo.updater.pergunta["versao"] == "9.9.9"
+
+
+def test_pergunta_nao_aparece_com_um_jogo_abrindo(mundo):
+    mundo.ocupar("abrindo")
+    mundo.updater._ask(_NOVA)  # pylint: disable=protected-access
+    assert mundo.updater.pergunta == {}
+
+
+@pytest.mark.parametrize("como", ["jogo", "abrindo", "saves"])
+def test_fim_do_download_ocupado_guarda_o_instalador_e_espera(mundo, tmp_path, como):
+    u = mundo.updater
+    u._baixando = True  # pylint: disable=protected-access
+    mundo.ocupar(como)
+
+    u._finish(_exe(tmp_path), u._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
+
+    assert mundo.sairam == [] and mundo.abertos == []
+    assert u.esperando is True and u.baixando is True
+    [(ms, conferir)] = mundo.adiadas
+    assert ms == app_updater.INTERVALO_DA_ESPERA * 1000
+    conferir()  # ainda ocupado: espera de novo
+    assert mundo.abertos == [] and len(mundo.adiadas) == 2
+    mundo.ocupar(como, False)
+    mundo.adiadas[-1][1]()
+    assert mundo.abertos == [tmp_path / "x.exe"] and mundo.sairam == [1]
+
+
+def test_cancelar_durante_a_espera_nao_instala(mundo, tmp_path):
+    u = mundo.updater
+    u._baixando = True  # pylint: disable=protected-access
+    mundo.ocupar("jogo")
+    u._finish(_exe(tmp_path), u._cancel, _SHA_DO_EXE)  # pylint: disable=protected-access
+    u.cancelar()
+    assert u.esperando is False and u.baixando is False
+    mundo.ocupar("jogo", False)
+    mundo.adiadas[-1][1]()
+    assert mundo.abertos == [] and mundo.sairam == []
+
+
+@pytest.mark.parametrize("sha256", [_SHA_DO_EXE, ""])
+def test_instalador_trocado_depois_da_conferencia_nao_abre(mundo, tmp_path, sha256):
+    u = mundo.updater
+    alvo = tmp_path / "x.exe"
+    alvo.write_bytes(b"outro programa")
+    u._finish(alvo, u._cancel, sha256)  # pylint: disable=protected-access
+    assert mundo.abertos == [] and mundo.sairam == []
+    assert mundo.avisos == ["Não foi possível abrir o instalador"]
+
+
+def test_instalador_conferido_nao_pode_ser_trocado_ate_o_app_sair(tmp_path):
+    alvo = _exe(tmp_path)
+    with app_updater._travar_conferido(alvo, _SHA_DO_EXE):  # pylint: disable=protected-access
+        assert alvo.read_bytes() == b"instalador"  # o instalador precisa se ler
+        for trocar in (
+            lambda: alvo.write_bytes(b"outro"),
+            alvo.unlink,
+            lambda: alvo.rename(tmp_path / "y.exe"),
+        ):
+            with pytest.raises(PermissionError):
+                trocar()
+    alvo.unlink()
+
+
+def _baixar(mundo, monkeypatch, release):
+    """`_download` inteiro na hora, com o `_PAYLOAD` no lugar da rede."""
+    monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: _FakeResponse(_PAYLOAD))
+    monkeypatch.setattr(app_updater, "na_thread_principal", lambda f, *a: f(*a))
+    monkeypatch.setattr(app_updater.threading, "Thread", lambda target, **_kw: types.SimpleNamespace(start=target))
+    mundo.updater._download(release)  # pylint: disable=protected-access
+
+
+def test_cada_download_vai_para_uma_pasta_de_nome_aleatorio(mundo, monkeypatch):
+    release = _release(hashlib.sha256(_PAYLOAD).hexdigest())
+    _baixar(mundo, monkeypatch, release)
+    [caminho] = mundo.abertos
+    assert caminho.name == "Kyron-2026.09.13.exe"
+    assert caminho.parent.parent == app_updater.download_dir() and len(caminho.parent.name) >= 8
+
+
+def test_disco_quase_cheio_recusa_antes_de_baixar(mundo, monkeypatch, tmp_path):
+    monkeypatch.setattr(app_updater, "installed_root", lambda: tmp_path)
+    monkeypatch.setattr(app_updater.shutil, "disk_usage", lambda _d: types.SimpleNamespace(free=6 * 100 * 2**20 - 1))
+    monkeypatch.setattr(app_updater, "download_installer", lambda *_a: pytest.fail("baixou sem espaço"))
+
+    _baixar(mundo, monkeypatch, Release("9.9.9", "", "https://x", 100 * 2**20, "ab"))
+
+    disco = tmp_path.drive.upper()
+    assert mundo.avisos == [
+        f"Não há espaço livre suficiente para a atualização. São necessários 600 MB livres em {disco}."
+    ]
+    assert mundo.updater.baixando is False
+    monkeypatch.setattr(app_updater.shutil, "disk_usage", lambda _d: types.SimpleNamespace(free=6 * 100 * 2**20))
+    app_updater._conferir_espaco(Release("9.9.9", "", "https://x", 100 * 2**20, "ab"))  # pylint: disable=protected-access
+
+
+def test_progresso_do_instalador_e_limitado(tmp_path, monkeypatch):
+    corpo = b"x" * 16000  # 2.000 pedaços do `_FakeResponse`
+    monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: _FakeResponse(corpo))
+    chamadas = []
+    release = Release("9.9.9", "", "https://x", len(corpo), hashlib.sha256(corpo).hexdigest())
+    download_installer(release, tmp_path / "u" / "s.exe", chamadas.append, threading.Event())
+    assert len(chamadas) < 100 and chamadas[-1] == 1.0
+
+
+@pytest.mark.parametrize(("cabecalho", "fim"), [({"Content-Length": str(len(_PAYLOAD))}, 1.0), ({}, -1.0)])
+def test_progresso_sem_o_tamanho_na_release(tmp_path, monkeypatch, cabecalho, fim):
+    resposta = _FakeResponse(_PAYLOAD)
+    resposta.headers = cabecalho
+    monkeypatch.setattr(app_updater.requests, "get", lambda *_a, **_k: resposta)
+    chamadas = []
+    release = Release("9.9.9", "", "https://x", 0, hashlib.sha256(_PAYLOAD).hexdigest())
+    download_installer(release, tmp_path / "u" / "s.exe", chamadas.append, threading.Event())
+    assert chamadas[-1] == fim
+    updater = AppUpdater()
+    updater._baixando = True  # pylint: disable=protected-access
+    updater._atualizar_progresso(fim, updater._cancel)  # pylint: disable=protected-access
+    assert updater.semTamanho is (fim < 0) and updater.progresso == max(fim, 0.0)
+
+
+def test_antivirus_segurando_o_part_por_um_instante_nao_perde_o_download(tmp_path, fake_get, monkeypatch):
+    original, falhas = Path.replace, [1]
+
+    def replace(self, alvo):
+        if falhas:
+            falhas.pop()
+            raise PermissionError(13, "em uso")
+        return original(self, alvo)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    alvo = tmp_path / "u" / "s.exe"
+    download_installer(_release(hashlib.sha256(_PAYLOAD).hexdigest()), alvo, lambda _f: None, threading.Event())
+    assert alvo.read_bytes() == _PAYLOAD

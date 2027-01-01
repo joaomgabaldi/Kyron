@@ -12,6 +12,8 @@
 #define MyAppName "Kyron"
 #endif
 #define MyAppVersion "@VERSION@"
+; Em bytes, da pasta montada.
+#define TamanhoDaPasta "@TAMANHO@"
 #define MyAppPublisher "joaomgabaldi"
 #define MyAppURL "https://github.com/joaomgabaldi/Kyron"
 #define MyAppExeName "Kyron.exe"
@@ -138,11 +140,15 @@ english.ClickFinish=Click Finish to exit.
 brazilianportuguese.AdditionalIcons=Atalhos:
 brazilianportuguese.CreateDesktopIcon=Criar atalho na &área de trabalho
 brazilianportuguese.LaunchProgram=Iniciar o %1
+brazilianportuguese.AppAberto=O Kyron está aberto. Conclua o jogo e o backup ou a restauração dos saves em andamento, feche o Kyron e clique em OK para continuar.
+brazilianportuguese.SemEspaco=Não há espaço livre suficiente em disco. São necessários %1 MB livres. Nenhum arquivo foi alterado.
 brazilianportuguese.RemoverDadosDev=Remover também a cópia de desenvolvimento dos dados (biblioteca, capas e preferências do Kyron de desenvolvimento)? Os dados do Kyron instalado normalmente não são afetados.
 brazilianportuguese.RemoverDados=Remover também a biblioteca do Kyron (lista de jogos, capas, histórico de sessões e os backups dos saves dos jogos guardados na pasta padrão) e as configurações? Os jogos instalados no computador não serão afetados.
 english.AdditionalIcons=Shortcuts:
 english.CreateDesktopIcon=Create a shortcut on the &desktop
 english.LaunchProgram=Launch %1
+english.AppAberto=Kyron is open. Finish the running game and any save backup or restoration, close Kyron, and click OK to continue.
+english.SemEspaco=There is not enough free disk space. %1 MB of free space is required. No files were changed.
 english.RemoverDadosDev=Also remove the development copy of the data (library, covers and preferences of the development Kyron)? The data of the regularly installed Kyron is not affected.
 english.RemoverDados=Also remove the Kyron library (game list, covers, session history and the save backups stored in the default folder) and the settings? The games installed on the computer will not be affected.
 
@@ -188,6 +194,52 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\bin\{#MyAppExeName}"; IconF
 Filename: "{app}\bin\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall
 
 [Code]
+#ifndef DESENVOLVIMENTO
+// A trava de instância única do app (kyron/utils/single_instance.py). Não vai no AppMutex do [Setup] porque ele, em
+// silêncio, desiste na hora, e o atualizador abre o instalador antes de o app terminar de sair.
+function AppAberto: Boolean;
+begin
+  Result := CheckForMutexes('Local\io.github.joaomgabaldi.Cartridges.SingleInstance');
+end;
+
+function InitializeSetup: Boolean;
+var
+  Tentativa: Integer;
+begin
+  Result := True;
+  if WizardSilent then
+  begin
+    // Até 30 s para o app sair sozinho (apagar as luzes leva até 8). Passou disso, segue: o
+    // /FORCECLOSEAPPLICATIONS do atualizador o encerra.
+    for Tentativa := 1 to 60 do
+      if AppAberto then
+        Sleep(500);
+    Exit;
+  end;
+  while Result and AppAberto do
+    Result := MsgBox(CustomMessage('AppAberto'), mbConfirmation, MB_OKCANCEL) = IDOK;
+end;
+#endif
+
+// Roda antes do [InstallDelete]: sem espaço, a versão atual seria apagada e a nova não caberia. O Inno só avisa disso
+// na página da pasta, que não aparece em silêncio.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Livre, Total: Int64;
+  Codigo: Integer;
+begin
+  Result := '';
+  if GetSpaceOnDisk64(AddBackslash(ExtractFileDrive(ExpandConstant('{app}'))), Livre, Total) and (Livre < StrToInt64('{#TamanhoDaPasta}')) then
+    Result := FmtMessage(CustomMessage('SemEspaco'), [IntToStr(StrToInt64('{#TamanhoDaPasta}') div 1048576 + 1)]);
+  // O atualizador fechou o app, e sem instalação não há [Run]: reabre a versão atual, que continua inteira.
+  if (Result <> '') and WizardSilent then
+    try
+      ExecAsOriginalUser(ExpandConstant('{app}\bin\{#MyAppExeName}'), '', '', SW_SHOWNORMAL, ewNoWait, Codigo);
+    except
+      Log('Não foi possível reabrir o aplicativo: ' + GetExceptionMessage);
+    end;
+end;
+
 // Migração da instalação "só para mim" (%LOCALAPPDATA%\Programs) da versão anterior (GTK): o
 // instalador elevado não a enxerga e criaria uma segunda cópia. O desinstalador dela não serve:
 // pergunta se apaga a biblioteca, e numa atualização silenciosa ninguém responde. A limpeza
@@ -251,10 +303,23 @@ begin
   RemoveDir(RemoveBackslash(Pasta));
 end;
 
+// Verdadeiro também quando a pasta não pode ser lida: na dúvida, nada é apagado.
+function EhJuncao(const Pasta: String): Boolean;
+var
+  Busca: TFindRec;
+begin
+  Result := True;
+  if FindFirst(RemoveBackslash(Pasta), Busca) then
+  begin
+    Result := Busca.Attributes and FILE_ATTRIBUTE_REPARSE_POINT <> 0;
+    FindClose(Busca);
+  end;
+end;
+
 // Devolve a pasta antiga (normalizada) para CorrigirFixados; '' quando não há.
 function MigrarInstalacaoDoUsuario: String;
 var
-  Pasta, Dados, Destino: String;
+  Pasta, Programas, Dados, Destino: String;
 begin
   Result := '';
   if not RegQueryStringValue(HKCU, ChaveDoUsuario, 'InstallLocation', Pasta) then
@@ -271,6 +336,14 @@ begin
   if (Pos(Pasta, Destino) = 1) or (Pos(Destino, Pasta) = 1) or (Pos(Pasta, Dados) = 1) or (Pos(Dados, Pasta) = 1) then
   begin
     Log('Migração: a pasta contém ou está dentro do destino ou dos dados; nada apagado');
+    Exit;
+  end;
+  // Qualquer programa da pessoa grava no HKCU, e aqui se apaga como administrador: só valem as pastas que o
+  // instalador antigo usava, e nunca um desvio para outro lugar.
+  Programas := Normalizar(ExpandConstant('{userpf}'));
+  if ((Pasta <> Programas + 'cartridges\') and (Pasta <> Programas + 'cartridges revamped\')) or EhJuncao(Programas) or EhJuncao(Pasta) then
+  begin
+    Log('Migração: não é uma pasta do instalador antigo; nada apagado');
     Exit;
   end;
   Result := Pasta;
@@ -382,3 +455,17 @@ begin
     end;
   end;
 end;
+
+#ifndef DESENVOLVIMENTO
+// Com o app aberto, arquivos ficariam para trás e ele regravaria os dados depois da limpeza. Em silêncio não há a quem
+// pedir: a desinstalação não começa.
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and AppAberto do
+    if UninstallSilent then
+      Result := False
+    else
+      Result := MsgBox(CustomMessage('AppAberto'), mbConfirmation, MB_OKCANCEL) = IDOK;
+end;
+#endif

@@ -144,6 +144,9 @@ def test_yml_comentario_e_bloco_literal():
     _igual(antes, depois, ".yml")
     _difere(antes, depois.replace("# fica", "# some"), ".yml")
     _difere("a:\n  b: 1\n", "a:\nb: 1\n", ".yml")
+    # A aspa escapada não fecha o texto: o `#` depois dela ainda é conteúdo.
+    _difere('a: "x\\" # y"\n', 'a: "x\\" # z"\n', ".yml")
+    _igual('a: "x\\\\" # y\n', 'a: "x\\\\"\n', ".yml")
 
 
 def test_c_comentario_ok():

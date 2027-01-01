@@ -11,7 +11,9 @@ if not exist "%DEPS%\qt\.vcvars_ver" (echo Falta _deps\qt\.vcvars_ver: rode tool
 set VCVER=
 set /p VCVER=<"%DEPS%\qt\.vcvars_ver"
 if not defined VCVER (echo Arquivo _deps\qt\.vcvars_ver vazio: rode tools\baixar_qt_sdk.py. & exit /b 1)
+set VS=
 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -version [17^,18^) -property installationPath`) do set VS=%%i
+if not defined VS (echo Falta o Visual Studio 2022: instale as Ferramentas de Build com a carga de trabalho "Desenvolvimento para desktop com C++". & exit /b 1)
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=%VCVER% >nul || (echo Falta o conjunto MSVC %VCVER%: instale-o pelo Visual Studio Installer. & exit /b 1)
 where cmake >nul 2>&1 || (echo Falta o CMake: instale o componente "Ferramentas do CMake do C++" das Ferramentas de Build do Visual Studio 2022. & exit /b 1)
 where ninja >nul 2>&1 || (echo Falta o Ninja: instale o componente "Ferramentas do CMake do C++" das Ferramentas de Build do Visual Studio 2022. & exit /b 1)
