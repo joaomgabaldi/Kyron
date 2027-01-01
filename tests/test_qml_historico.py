@@ -598,12 +598,41 @@ def test_home_end_e_paginas_andam_entre_as_linhas(app_qt):
     QTest.keyClick(app.janela, Qt.Key.Key_Home)
     assert _esperar(lambda: foco() is alvos[0])
     # O salto é a altura visível dividida pela altura da linha (ao menos 1), limitado às pontas.
-    rolagem = app.achar("rolagemDoHistorico")
-    passo = max(1, int(rolagem.property("height") // _caixa(alvos[0])[3]))
+    tabela = app.achar("tabelaDeSessoes")
+    passo = max(1, int(tabela.property("height") // _caixa(alvos[0])[3]))
     QTest.keyClick(app.janela, Qt.Key.Key_PageDown)
     assert _esperar(lambda: foco() is alvos[min(len(alvos) - 1, passo)])
     QTest.keyClick(app.janela, Qt.Key.Key_PageUp)
     assert _esperar(lambda: foco() is alvos[max(0, min(len(alvos) - 1, passo) - passo)])
+    app.fechar()
+
+
+def test_a_tabela_longa_anda_sem_pular_linhas_nem_passar_do_fim(app_qt):
+    app = _app()
+    app.janela.resize(1400, 1000)
+    _sessoes(50)
+    _abrir(app)
+    while app.historico.haMais:
+        app.historico.mostrarMais()
+    _assentar(10)
+    tabela = app.achar("tabelaDeSessoes")
+    fim = tabela.property("contentHeight") - tabela.height()
+    assert fim > tabela.height()
+    linhas = sorted(_todos(tabela, "alvoDaLinhaDaSessao"), key=lambda a: _caixa(a)[1])
+
+    def a_vista():
+        topo = _caixa(tabela)[1]
+        return [i for i, a in enumerate(linhas) if _caixa(a)[1] >= topo - 1 and _caixa(a)[1] + _caixa(a)[3] <= topo + tabela.height() + 1]
+
+    linhas[0].forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    antes = a_vista()
+    QTest.keyClick(app.janela, Qt.Key.Key_PageDown)
+    assert a_vista()[0] <= antes[-1] + 1  # nenhuma linha fica sem ser mostrada
+    assert app.janela.property("activeFocusItem") in [linhas[i] for i in a_vista()]
+    QTest.keyClick(app.janela, Qt.Key.Key_End)
+    assert app.janela.property("activeFocusItem") is linhas[-1]
+    assert tabela.property("contentY") <= fim
+    assert len(linhas) - 1 in a_vista()
     app.fechar()
 
 

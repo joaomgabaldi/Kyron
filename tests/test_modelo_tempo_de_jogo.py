@@ -76,7 +76,8 @@ def test_todo_o_periodo_usa_playtime_e_mostra_asterisco(abrir):
     assert modelo.rotuloDoPeriodo == "Todo o período"
     assert modelo.cartoes[0] == {"valor": "10 horas", "rotulo": "Tempo de jogo", "asterisco": True}
     assert "8 horas" in modelo.notaSemData
-    assert modelo.notaSemData.startswith("* Inclui")
+    # Sem dizer a causa: também pode ser um jogo em andamento ou o PlayStation antes do login.
+    assert modelo.notaSemData == "* Inclui 8 horas de tempo sem data conhecida; esse tempo não aparece nos outros períodos."
     assert modelo.linhas[0]["texto"] == "10 horas"
 
 
@@ -153,7 +154,7 @@ def test_entrar_e_voltar_no_caminho(abrir):
     modelo.entrar(modelo.linhas[0]["chave"])
     assert modelo.caminho == ["Gêneros", "RPG", "Hades"]
     assert modelo.detalhe["nome"] == "Hades"
-    assert modelo.detalhe["historicos"] == [{"gameId": "imported_1", "nome": "Hades"}]
+    assert modelo.detalhe["historicos"] == [{"gameId": "imported_1", "nome": "Hades", "playstation": []}]
 
     modelo.voltar()
     assert modelo.caminho == ["Gêneros", "RPG"]
@@ -204,8 +205,8 @@ def test_mesclar_e_separar_refazem_as_linhas(abrir):
     modelo.mesclar(ps, "pc:imported_1")
     assert sorted(_nomes(modelo)) == ["Astro Bot", "Elden Ring", "Hades"]
 
-    assert "pc:imported_2" in [c["chave"] for c in modelo.candidatos("had")]
-    assert modelo.candidatos("zzz") == []
+    assert "pc:imported_2" in [c["chave"] for c in modelo.candidatos("had")["jogos"]]
+    assert modelo.candidatos("zzz") == {"jogos": [], "haMais": False}
 
 
 def test_dois_jogos_do_pc_de_nome_parecido_sao_duas_linhas(abrir):
@@ -227,7 +228,8 @@ def test_a_versao_do_ps_fica_com_o_jogo_do_pc_da_grade(abrir):
     modelo = abrir(_jogo("a", "Mafia", 0), _jogo("b", "Mafia: Definitive Edition", 7200))
     modelo.escolherPeriodo("tudo")
     assert {linha["chave"]: linha["plataforma"] for linha in modelo.linhas} == {f"ps:{_CONTA}:PPSA01234_00": "PS5", "pc:b": ""}
-    assert modelo.candidatos("mafia") and "pc:a" not in [c["chave"] for c in modelo.candidatos("mafia")]
+    achados = modelo.candidatos("mafia")["jogos"]
+    assert achados and "pc:a" not in [c["chave"] for c in achados]
 
 
 def test_dois_jogos_do_pc_mesclados_a_mao_abrem_o_detalhe(abrir):
@@ -240,7 +242,8 @@ def test_dois_jogos_do_pc_mesclados_a_mao_abrem_o_detalhe(abrir):
     modelo.entrar(modelo.linhas[0]["chave"])
     assert modelo.detalhe["podeSeparar"] is True
     assert modelo.detalhe["historicos"] == [
-        {"gameId": "a", "nome": "Mafia"}, {"gameId": "b", "nome": "Mafia: Definitive Edition"},
+        {"gameId": "a", "nome": "Mafia", "playstation": []},
+        {"gameId": "b", "nome": "Mafia: Definitive Edition", "playstation": []},
     ]  # fmt: skip
     assert [p["rotulo"] for p in modelo.detalhe["plataformas"]] == ["PC · Mafia", "PC · Mafia: Definitive Edition"]
     modelo.separar("pc:a")
@@ -529,3 +532,129 @@ def test_abrir_num_jogo_sem_dados_fica_na_lista(abrir):
     modelo.fechar()
     modelo.abrirNoJogo("playstation_PPSA09999_00")
     assert (modelo.caminho, modelo.detalhe) == (["Jogos"], {})
+
+
+def test_fechar_a_pagina_antiga_nao_fecha_os_dados_da_nova(abrir):
+    """A página que sai só é destruída depois de a nova abrir."""
+    modelo = abrir(_jogo("imported_1", "Hades", 3600))
+    antiga = modelo.abrir()
+    nova = modelo.abrir()
+    assert nova != antiga
+    modelo.fechar(antiga)
+    assert modelo._aberto is True and modelo.carregando is False  # noqa: SLF001
+    modelo.fechar(nova)
+    assert modelo._aberto is False  # noqa: SLF001
+
+
+def test_a_pagina_nova_nao_herda_o_detalhe_com_que_a_antiga_abriu(abrir):
+    """Aberta no detalhe de um jogo e trocada por outra antes de fechar: a visão e o nível de antes voltam."""
+    modelo = abrir(_jogo("imported_1", "Hades", 3600))
+    modelo.escolherVisao("generos")
+    antiga = modelo.abrirNoJogo("playstation_qualquer")
+    assert modelo.visao == "jogos"
+    modelo.abrir()
+    assert (modelo.visao, modelo.periodo) == ("generos", "mes")
+    modelo.fechar(antiga)
+    assert modelo._aberto is True  # noqa: SLF001
+
+
+def test_historico_leva_as_sessoes_do_playstation_a_vista(abrir):
+    _ps(nome="Mafia")
+    fim = _ts(2026, 12, 8, 23)
+    dados.registrar(_CONTA, [Titulo("PPSA01234_00", "Mafia", "ps5", "", 4, None, None, 36000 + 7200)], fim)
+    modelo = abrir(_jogo("a", "Mafia", 3600))
+    modelo.escolherPeriodo("tudo")
+    modelo.escolherVisao("jogos")
+    modelo.entrar(modelo.linhas[0]["chave"])
+    sessoes = [{"end": fim, "seconds": 7200, "plataforma": "ps5"}]
+    assert modelo.detalhe["historicos"] == [{"gameId": "a", "nome": "Mafia", "playstation": sessoes}]
+    # Na plataforma PC o detalhe é só do PC, e o histórico também.
+    modelo.escolherVisao("plataformas")
+    modelo.entrar("pc")
+    modelo.entrar(modelo.linhas[0]["chave"])
+    assert modelo.detalhe["historicos"] == [{"gameId": "a", "nome": "Mafia", "playstation": []}]
+
+
+def test_jogo_so_do_playstation_nao_tem_historico(abrir):
+    chave = _ps()
+    modelo = abrir()
+    modelo.escolherPeriodo("tudo")
+    modelo.entrar(chave)
+    assert modelo.detalhe["nome"] == "Elden Ring" and modelo.detalhe["historicos"] == []
+
+
+def test_busca_da_mescla_ignora_acento_e_nao_troca_letra_por_numero(abrir):
+    modelo = abrir(_jogo("a", "Vampyr", 60), _jogo("b", "Left 4 Dead 5", 60), _jogo("c", "Ésquilo", 60), _jogo("d", "Zelda", 60))
+    buscar = lambda texto: [c["nome"] for c in modelo.candidatos(texto)["jogos"]]  # noqa: E731
+    assert buscar("v") == ["Vampyr"]
+    assert buscar(" esq ") == ["Ésquilo"]
+    assert buscar("") == ["Ésquilo", "Left 4 Dead 5", "Vampyr", "Zelda"]
+
+
+def test_busca_da_mescla_diz_quando_ha_mais_do_que_mostra(abrir):
+    modelo = abrir(*[_jogo(f"j{n}", f"Jogo {n}", 60) for n in range(51)])
+    achados = modelo.candidatos("")
+    assert (len(achados["jogos"]), achados["haMais"]) == (50, True)
+    assert modelo.candidatos("jogo 1")["haMais"] is False
+
+
+def test_vezes_absurdo_nao_quebra_o_detalhe(abrir):
+    chave = _ps(vezes=2**70)
+    modelo = abrir()
+    modelo.escolherPeriodo("tudo")
+    modelo.entrar(chave)
+    assert modelo.detalhe["playstation"][0]["vezes"] == "0"
+
+
+def test_nome_editado_do_jogo_do_playstation_vale(abrir):
+    _ps(nome="ELDEN RING™ PS5")
+    modelo = abrir(Jogo({"source": "playstation", "game_id": "playstation_PPSA01234_00", "name": "Elden Ring", "executable": ""}))
+    modelo.escolherPeriodo("tudo")
+    assert _nomes(modelo) == ["Elden Ring"]
+
+
+@pytest.mark.parametrize("acao", ["mesclar", "separar"])
+def test_mescla_que_nao_grava_avisa_e_nada_muda(abrir, avisos, monkeypatch, acao):
+    ps = _ps()
+    modelo = abrir(_jogo("imported_1", "Hades", 60))
+    modelo.escolherPeriodo("tudo")
+    if acao == "separar":
+        modelo.mesclar(ps, "pc:imported_1")
+    antes = _nomes(modelo)
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *_a: (_ for _ in ()).throw(PermissionError()))
+    if acao == "mesclar":
+        modelo.mesclar(ps, "pc:imported_1")
+    else:
+        modelo.separar(ps)
+    assert _nomes(modelo) == antes
+    assert avisos.textos == [f"Não foi possível {acao} as versões. Tente novamente."]
+
+
+@pytest.mark.parametrize(
+    "conteudo, comeco",
+    [("{", "Os dados do PlayStation estavam danificados"), ('{"versao": 99}', "Os dados do PlayStation foram gravados por uma versão mais recente")],
+)
+def test_dados_do_playstation_que_nao_abrem_sao_avisados_na_pagina(abrir, conteudo, comeco):
+    (modulo.dados.shared.app_dir / "playstation.json").write_text(conteudo, encoding="utf-8")
+    assert abrir(_jogo("imported_1", "Hades", 60)).avisoDosDados.startswith(comeco)
+
+
+def test_dados_do_playstation_em_ordem_nao_avisam(abrir):
+    _ps()
+    assert abrir().avisoDosDados == ""
+
+
+def test_jogo_do_pc_nunca_jogado_abre_o_historico_com_o_tempo_do_ps5(abrir):
+    chave = _ps(nome="Mafia")
+    modelo = abrir(_jogo("a", "Mafia", 0))
+    modelo.escolherPeriodo("tudo")
+    modelo.escolherVisao("jogos")
+    modelo.entrar(chave)
+    assert modelo.detalhe["historicos"] == []  # ainda sem tempo com data
+    fim = _ts(2026, 12, 8, 23)
+    dados.registrar(_CONTA, [Titulo("PPSA01234_00", "Mafia", "ps5", "", 4, None, None, 36000 + 7200)], fim)
+    modelo.recarregar()
+    sessoes = [{"end": fim, "seconds": 7200, "plataforma": "ps5"}]
+    assert modelo.detalhe["historicos"] == [{"gameId": "a", "nome": "Mafia", "playstation": sessoes}]
+    # Fora do histórico, nada muda: sem tempo, a versão do PC não aparece.
+    assert [p["rotulo"] for p in modelo.detalhe["plataformas"]] == ["PS5"]

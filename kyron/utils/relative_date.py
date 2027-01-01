@@ -20,11 +20,13 @@
 from datetime import datetime
 from typing import Any
 
-from kyron.idioma import nome_do_dia, nome_do_mes
+from kyron.idioma import nome_do_dia, nome_do_mes, primeiro_dia_da_semana
+from kyron.utils.constantes import INSTANTE_MAXIMO
 
 def relative_date(timestamp: int) -> Any:  # pylint: disable=too-many-return-statements
     today = datetime.today()
-    date = datetime.fromtimestamp(timestamp)
+    # Fora do calendário, o `fromtimestamp` do Windows levanta: o registro é saneado na carga, mas a data pode vir de outro lugar.
+    date = datetime.fromtimestamp(min(max(timestamp, 0), INSTANTE_MAXIMO - 1))
     # Dias de calendário, não períodos de 24 h; o futuro (relógio errado) vira 0 em vez de cair no dia da semana.
     days_no = max(0, (today.date() - date.date()).days)
 
@@ -33,7 +35,8 @@ def relative_date(timestamp: int) -> Any:  # pylint: disable=too-many-return-sta
         return _("hoje")
     if days_no == 1:
         return _("ontem")
-    if days_no <= (day_of_week := today.weekday()):
+    # Quantos dias da semana já passaram, na mesma semana do Tempo de jogo.
+    if days_no <= (day_of_week := (today.isoweekday() - primeiro_dia_da_semana()) % 7):
         return nome_do_dia(date.weekday())
     if days_no <= day_of_week + 7:
         return _("semana passada")

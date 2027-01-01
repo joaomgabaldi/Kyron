@@ -17,10 +17,15 @@ do PlayStation está também noutro jogo do PC de mesmo nome: é dele, continua 
 Numa mescla feita à mão (`mesclar`) a regra é a que a tela diz: vale o preenchido do PC, seja qual for o mais novo. Cada
 registro guarda o que tinha (`Jogo.antes_da_mescla`), e `separar` o devolve se ninguém editou nada depois.
 
-Tudo aqui é só da thread principal. O arquivo só é lido em `recalcular`; os grupos ficam em memória e se refazem (uma vez
-por ciclo de eventos) quando um jogo entra, sai ou muda de nome.
+Os grupos são só da thread principal: ficam em memória e se refazem (uma vez por ciclo de eventos) quando um jogo entra, sai
+ou muda de nome. O arquivo é lido em `recalcular`, na abertura; depois dela, `reler`, `mesclar` e `separar` vão ao disco
+numa thread, uma por vez, e o que leram ou gravaram chega à principal na mesma ordem.
 """
 
+import logging
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import time
@@ -38,6 +43,9 @@ from kyron.utils.tempo_de_jogo import Item, consolidar
 from kyron.utils.thread_principal import na_thread_principal
 
 _ORDEM = {"pc": 0, "ps5": 1, "ps4": 2}
+
+_disco = ThreadPoolExecutor(max_workers=1, thread_name_prefix="versoes")
+_prontos: deque[Callable[[], None]] = deque()  # o que já foi ao disco e a principal ainda não recebeu
 
 
 class _Anotado(NamedTuple):
@@ -258,17 +266,60 @@ def _atender() -> None:
 
 
 def recalcular() -> None:
-    """Relê ``playstation.json`` e refaz os grupos: na abertura, depois de uma sincronização, de uma mescla ou separação."""
+    """Relê ``playstation.json`` nesta thread e refaz os grupos."""
     # Ilegível: valem os últimos dados lidos.
     if (lido := dados.guardados()) is not None:
         _estado.lido = lido
     _refazer()
 
 
-def _item(chave: str, nome: str, jogo: Jogo) -> Item:
+def _no_disco(trabalho: Callable[[], dict[str, Any] | None], depois: Callable[[dict[str, Any] | None], None]) -> None:
+    """``trabalho()`` na thread do disco e ``depois(resultado)`` na principal."""
+
+    def rodar() -> None:
+        lido = None
+        try:
+            lido = trabalho()
+        except Exception:  # pylint: disable=broad-exception-caught
+            logging.exception("Falha no disco das versões do PlayStation")
+        _prontos.append(lambda: depois(lido))
+        na_thread_principal(_receber_prontos)
+
+    _disco.submit(rodar)
+
+
+def _receber_prontos() -> None:
+    while _prontos:
+        _prontos.popleft()()
+
+
+def encerrar() -> None:
+    """Ao fechar o app: espera a fila do disco e aplica o que ela gravou. Sem isso, uma mescla feita na hora de sair não
+    guardaria o que cada versão tinha, e separar não o devolveria."""
+    _disco.submit(lambda: None).result()
+    _receber_prontos()
+
+
+def reler() -> None:
+    """Como `recalcular`, depois de uma sincronização: lê numa thread e só refaz os grupos se os títulos ou as mesclagens mudaram."""
+    _no_disco(dados.guardados, _relido)
+
+
+def _relido(lido: dict[str, Any] | None) -> None:
+    if lido is None:
+        return
+    antes, _estado.lido = _estado.lido, lido
+    # Os jogos que entraram, saíram ou mudaram de nome já pediram o cálculo deles (`conferir`).
+    if antes is None or any(antes[parte] != lido[parte] for parte in ("titulos", "mesclas")):
+        _refazer()
+
+
+def _item(chave: str, jogo: Jogo, original: str = "") -> Item:
     # `consolidar` só olha a chave, o nome, a plataforma e se está na biblioteca.
     na_grade = _estado.vistos[jogo.game_id][1]
-    return Item(chave, nome, plataforma_de(jogo), 0, [], None, None, None, None, "", None, None, "", jogo.game_id, na_grade)
+    return Item(
+        chave, jogo.name, plataforma_de(jogo), 0, [], None, None, None, None, "", None, None, "", jogo.game_id, na_grade, original
+    )
 
 
 def _formar(jogos: dict[str, Jogo], mesclas: dict[str, str]) -> tuple[list[tuple[str, ...]], frozenset[str]]:
@@ -278,12 +329,12 @@ def _formar(jogos: dict[str, Jogo], mesclas: dict[str, str]) -> tuple[list[tuple
     if not sem_titulo:
         return [], frozenset()
     # Os removidos entram na conta, como no Tempo de jogo (uma mescla pode passar por eles), e saem do grupo.
-    itens = [_item(f"pc:{id_}", jogo.name, jogo) for id_, jogo in jogos.items() if not jogo.do_playstation]
+    itens = [_item(f"pc:{id_}", jogo) for id_, jogo in jogos.items() if not jogo.do_playstation]
     for chave, titulo in _estado.lido["titulos"].items():
         if (jogo := jogos.get(id_do_jogo(chave.split(":", 1)[1]))) is not None:
-            itens.append(_item(f"ps:{chave}", titulo["nome"], jogo))
+            itens.append(_item(f"ps:{chave}", jogo, titulo["nome"]))
             sem_titulo.discard(jogo.game_id)
-    itens += [_item(f"ps::{id_}", jogos[id_].name, jogos[id_]) for id_ in sem_titulo]
+    itens += [_item(f"ps::{id_}", jogos[id_]) for id_ in sem_titulo]
 
     candidatos, encobertos = [], set()
     for junto in consolidar(itens, mesclas):
@@ -313,20 +364,23 @@ def _refazer(mesclados: frozenset[str] = frozenset()) -> None:
     _estado.tempos = _tempos()
     _estado.grupos = {}
     formados, _estado.encobertos = _formar(jogos, _estado.lido["mesclas"])
-    mudados = []
+    mudados, lembrados = [], set()
     do_pc = [jogo for jogo in jogos.values() if jogo.marcas and not jogo.do_playstation]
     for ids in formados:
         if (grupo := antes.get(ids[0])) is None or grupo.ids != ids:
             a_mao = len(ids) > 1 and not mesclados.isdisjoint(ids)
             grupo = _Grupo(ids, _juntar(ids, jogos, do_pc, a_mao))
             mudados.append(grupo)
-            if a_mao:
+            # Com o arquivo danificado, as separações se perderam e o nome pode juntar o que a pessoa tinha separado: como na
+            # mescla, "Separar versões" devolve o de cada um.
+            if a_mao or (dados.situacao() == "danificado" and any(_anotados(jogos[id_]) != grupo.comum for id_ in ids)):
+                lembrados.add(ids)
                 _lembrar([jogos[id_] for id_ in ids], grupo.comum)
         _estado.grupos.update(dict.fromkeys(ids, grupo))
 
     for grupo in mudados:
         for id_ in grupo.ids:
-            if len(grupo.ids) > 1 and (_anotados(jogos[id_]) != grupo.comum or not mesclados.isdisjoint(grupo.ids)):
+            if len(grupo.ids) > 1 and (_anotados(jogos[id_]) != grupo.comum or grupo.ids in lembrados):
                 _por(jogos[id_], grupo.comum)
 
     def retrato(grupos: dict[str, _Grupo], tempos: dict[str, tuple[int, int]], id_: str) -> tuple | None:
@@ -404,29 +458,50 @@ def vencedor_da_mescla(chaves: list[str], com: str) -> Jogo | None:
     return None
 
 
-def mesclar(chaves: list[str], com: str) -> None:
-    """Junta os itens ``chaves`` ao jogo de ``com``. Em cada campo vale o preenchido do PC; o vazio vem da outra versão."""
-    if _estado.pedido:
-        _refazer()
-    for chave in chaves:
-        dados.mesclar(chave, com)
-    if (lido := dados.guardados()) is not None:
-        _estado.lido = lido
-        _refazer(frozenset(_id_da_chave(chave) for chave in (*chaves, com)))
+def mesclas() -> dict[str, str]:
+    """As mesclagens manuais em vigor: ``item -> outro item`` ou ``item -> "solo"``."""
+    return _estado.lido["mesclas"] if _estado.lido is not None else {}
 
 
-def separar(chaves: list[str]) -> None:
-    """Deixa cada item sozinho e devolve às versões o que tinham antes da mescla; editadas depois dela, ficam com as cópias."""
-    for chave in chaves:
-        dados.separar(chave)
-    recalcular()
+def mesclar(chaves: list[str], com: str, ao_terminar: Callable[[bool], None] = lambda _gravou: None) -> None:
+    """Junta os itens ``chaves`` ao jogo de ``com``. Em cada campo vale o preenchido do PC; o vazio vem da outra versão.
+
+    ``ao_terminar`` recebe, na thread principal, se foi gravado; sem gravar, nada muda."""
+
+    def juntar(lido: dict[str, Any] | None) -> None:
+        if lido is not None:
+            if _estado.pedido:
+                _refazer()
+            _estado.lido = lido
+            _refazer(frozenset(_id_da_chave(chave) for chave in (*chaves, com)))
+        ao_terminar(lido is not None)
+
+    _no_disco(lambda: dados.mesclar(chaves, com), juntar)
+
+
+def separar(chaves: list[str], ao_terminar: Callable[[bool], None] = lambda _gravou: None) -> None:
+    """Deixa cada item sozinho e devolve às versões o que tinham antes da mescla; editadas depois dela, ficam com as cópias.
+
+    ``ao_terminar`` é como em `mesclar`."""
+
+    def soltar(lido: dict[str, Any] | None) -> None:
+        if lido is not None:
+            _estado.lido = lido
+            _refazer()
+            _devolver(chaves)
+        ao_terminar(lido is not None)
+
+    _no_disco(lambda: dados.separar(chaves), soltar)
+
+
+def _devolver(chaves: list[str]) -> None:
     if shared.store is None:
         return
     ids = {_id_da_chave(chave) for chave in chaves}
     for mescla in {jogo.antes_da_mescla["id"] for jogo in shared.store if jogo.game_id in ids and jogo.antes_da_mescla}:
         membros = _da_mescla(mescla)
         if any((grupo := _estado.grupos.get(jogo.game_id)) and len(grupo.ids) > 1 for jogo in membros):
-            continue  # a separação não foi gravada
+            continue  # ainda há versões juntas
         devolver = _intacta(membros)
         for jogo in membros:
             antes, jogo.antes_da_mescla = jogo.antes_da_mescla, None

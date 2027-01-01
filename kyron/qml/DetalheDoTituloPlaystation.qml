@@ -14,7 +14,7 @@ Column {
 
     signal mesclar()
     signal separar()
-    signal abrirHistorico(string jogoId)
+    signal abrirHistorico(string jogoId, var doPlaystation)
 
     function focarInicial() {
         (historicosDoPc.count > 0 ? historicosDoPc.itemAt(0) : botaoMesclar).forceActiveFocus(Qt.TabFocusReason)
@@ -114,12 +114,12 @@ Column {
             model: detalhe.historicos.length
             Botao {
                 required property int index
-                readonly property var jogo: detalhe.historicos[index] || ({ gameId: "", nome: "" })
+                readonly property var jogo: detalhe.historicos[index] || ({ gameId: "", nome: "", playstation: [] })
                 objectName: "botaoHistoricoDoTitulo" + index
                 width: Math.min(implicitWidth, detalhe.width)
                 cortarRotulo: true
                 text: detalhe.historicos.length > 1 ? qsTr("Histórico de sessões de %1").arg(jogo.nome) : qsTr("Ver o histórico de sessões")
-                onClicked: detalhe.abrirHistorico(jogo.gameId)
+                onClicked: detalhe.abrirHistorico(jogo.gameId, jogo.playstation)
             }
         }
         Botao {

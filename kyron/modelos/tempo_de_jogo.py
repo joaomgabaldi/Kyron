@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from kyron import idioma
+from kyron import idioma, shared
 from kyron.playstation import capas, conta, dados, sincronizacao, versoes
 from kyron.playstation.biblioteca import id_do_jogo
 from kyron.jogo import STATUS_LABELS
@@ -38,8 +38,8 @@ from kyron.utils.tempo_de_jogo import (
     consolidar,
     intervalo,
     montar_jogo,
-    normalizar_nome,
 )
+from kyron.utils.texto import sem_acento_nem_caixa
 from kyron.utils.thread_principal import na_thread_principal
 
 _PERIODOS = ("semana", "mes", "ano", "tudo")
@@ -51,11 +51,13 @@ _ICONES = {
 _PLATAFORMAS = {"pc": "PC", "ps4": "PS4", "ps5": "PS5"}
 # Nessas visões as linhas do primeiro nível já são os jogos.
 _SO_JOGOS = ("resumo", "jogos")
+# As linhas da lista de "Mesclar versões" são criadas todas de uma vez.
+_MAXIMO_DE_CANDIDATOS = 50
 
 _PADRAO: dict[str, Any] = {
     "visoes": [], "visao": "resumo", "periodo": "mes", "rotuloDoPeriodo": "", "podeAvancar": False, "caminho": [],
     "cartoes": [], "linhas": [], "notaSemData": "", "grafico": [], "habitos": {}, "detalhe": {},
-    "contaConectada": False, "temPlaystation": False, "carregando": False,
+    "avisoDosDados": "", "contaConectada": False, "temPlaystation": False, "carregando": False,
 }  # fmt: skip
 
 
@@ -98,6 +100,7 @@ def _ler(store: Any) -> tuple[list[Item], dict[str, str]]:
         campos = {"imagem": capas.url(item.imagem)}
         if (jogo := na_biblioteca.get(id_do_jogo(item.chave.rsplit(":", 1)[1]))) is not None:
             campos |= {
+                "nome": jogo.name or item.nome, "nome_original": item.nome,  # o editado no app e o da Sony
                 "genero": jogo.genre, "desenvolvedora": jogo.developer, "ano": ano_de(jogo.release_date), "status": jogo.status or "",
             }  # fmt: skip
         do_playstation.append(dataclasses.replace(item, **campos))
@@ -106,12 +109,14 @@ def _ler(store: Any) -> tuple[list[Item], dict[str, str]]:
 
 def _consolidar(itens: list[Item], mesclas: dict[str, str]) -> list[JogoConsolidado]:
     # Os do PC sem tempo não aparecem, mas contam na junção: é com um deles que a versão do PlayStation pode estar na grade.
-    com_tempo = (
-        [item for item in jogo.itens if item.plataforma != "pc" or item.total > 0 or item.sessoes]
-        for jogo in consolidar(itens, mesclas)
-    )
-    jogos = [montar_jogo(partes) for partes in com_tempo if partes]
-    for jogo in jogos:
+    jogos = []
+    for inteiro in consolidar(itens, mesclas):
+        partes = [item for item in inteiro.itens if item.plataforma != "pc" or item.total > 0 or item.sessoes]
+        if not partes:
+            continue
+        jogos.append(jogo := montar_jogo(partes))
+        if all(item.plataforma != "pc" for item in partes):
+            jogo.sem_tempo = next((item for item in inteiro.itens if item.plataforma == "pc" and item.na_biblioteca), None)
         # Jogo mesclado com o PC: gênero, desenvolvedora e ano são só os do PC, mesmo vazios.
         if any(item.plataforma == "pc" for item in jogo.itens):
             jogo.itens = [
@@ -144,6 +149,20 @@ def _capa(itens: list[Item]) -> str:
     return next((i.imagem for i in sorted(itens, key=lambda i: i.plataforma != "pc") if i.imagem), "")
 
 
+def aviso_dos_dados() -> str:
+    return {
+        "danificado": _(
+            "Os dados do PlayStation estavam danificados e serão obtidos novamente. As versões mescladas manualmente precisam "
+            "ser mescladas de novo."
+        ),
+        "versao": _(
+            "Os dados do PlayStation foram gravados por uma versão mais recente do Kyron. Atualize o aplicativo para voltar a "
+            "registrar o tempo de jogo do PlayStation."
+        ),
+        "preso": _("Não foi possível ler os dados do PlayStation. Abra esta página novamente em alguns instantes."),
+    }.get(dados.situacao(), "")
+
+
 def _numero(valor: int) -> str:
     return idioma.qlocale().toString(valor)
 
@@ -174,6 +193,7 @@ class TempoDeJogo(QObject):
     grafico = _p("QVariantList", "grafico")
     habitos = _p("QVariantMap", "habitos")
     detalhe = _p("QVariantMap", "detalhe")
+    avisoDosDados = _p(str, "avisoDosDados")  # noqa: N815
     contaConectada = _p(bool, "contaConectada")  # noqa: N815
     temPlaystation = _p(bool, "temPlaystation")  # noqa: N815
     carregando = _p(bool, "carregando")
@@ -193,34 +213,43 @@ class TempoDeJogo(QObject):
         self._pedido = ""
         self._antes: tuple[str, str, int, list[str]] | None = None
         self._aberto = False
+        self._abertura = 0
         self._geracao = 0
         self._ouvintes: list[Callable[[], None]] = []
 
     # --- abrir, ler e ouvir ---
 
-    @Slot()
-    def abrir(self) -> None:
-        if not self._aberto:
-            self._aberto = True
-            fraco = weakref.ref(self)
-            self._ouvintes = [
-                sincronizacao.ao_terminar(lambda: (m := fraco()) is not None and m._sincronizou()),
-                conta.ao_mudar(lambda: (m := fraco()) is not None and m._refazer()),
-            ]
+    @Slot(result=int)
+    def abrir(self) -> int:
+        """Abre para uma página e devolve o número dela, que o `fechar` pede de volta. Os dados são um só: a página nova toma o
+        lugar da que ainda não fechou."""
+        self.fechar()
+        return self._abrir()
+
+    def _abrir(self) -> int:
+        self._aberto = True
+        self._abertura += 1
+        fraco = weakref.ref(self)
+        self._ouvintes = [
+            sincronizacao.ao_terminar(lambda: (m := fraco()) is not None and m._sincronizou()),
+            conta.ao_mudar(lambda: (m := fraco()) is not None and m._refazer()),
+        ]
         sincronizacao.talvez()
         self._v["carregando"] = True
         self._refazer()  # Com os dados da última abertura, até a leitura chegar.
         self._recarregar()
+        return self._abertura
 
-    @Slot(str)
-    def abrirNoJogo(self, game_id: str) -> None:  # noqa: N802
+    @Slot(str, result=int)
+    def abrirNoJogo(self, game_id: str) -> int:  # noqa: N802
         """Abre no detalhe de um jogo do PlayStation, em todo o período, como o total da página dele. Ao fechar, a visão, o
         período e o nível voltam ao que eram."""
+        self.fechar()
         self._antes = (self._v["visao"], self._v["periodo"], self._deslocamento, self._pilha)
         self._v["visao"], self._v["periodo"], self._deslocamento, self._pilha = "jogos", "tudo", 0, []
         self._pedido = game_id
         self._ir_ao_pedido()
-        self.abrir()
+        return self._abrir()
 
     def _ir_ao_pedido(self) -> None:
         for item in self._itens if self._pedido else ():
@@ -228,8 +257,11 @@ class TempoDeJogo(QObject):
                 self._pilha, self._pedido = [item.chave], ""
                 return
 
-    @Slot()
-    def fechar(self) -> None:
+    @Slot(int)
+    def fechar(self, abertura: int = 0) -> None:
+        """``abertura``: o número da página que fecha; se outra já tomou o lugar dela, nada. Sem ele, fecha a que houver."""
+        if abertura and abertura != self._abertura:
+            return
         self._pedido = ""
         if self._antes is not None:
             self._v["visao"], self._v["periodo"], self._deslocamento, self._pilha = self._antes
@@ -312,8 +344,8 @@ class TempoDeJogo(QObject):
 
     @Slot(str, str)
     def mesclar(self, item: str, com: str) -> None:
-        versoes.mesclar(self._partes(item), com)
-        self._remesclar()
+        """Nada muda na tela antes de a escolha estar gravada."""
+        versoes.mesclar(self._partes(item), com, partial(_gravou, weakref.ref(self), _("Não foi possível mesclar as versões. Tente novamente.")))
 
     @Slot(str, str, result=str)
     def conflitoDaMescla(self, item: str, com: str) -> str:  # noqa: N802
@@ -328,28 +360,26 @@ class TempoDeJogo(QObject):
     @Slot(str)
     def separar(self, item: str) -> None:
         """Separa todas as versões do jogo de ``item``."""
-        versoes.separar(self._partes(item))
-        self._remesclar()
+        versoes.separar(self._partes(item), partial(_gravou, weakref.ref(self), _("Não foi possível separar as versões. Tente novamente.")))
 
     def _remesclar(self) -> None:
-        self._mesclas = dados.mesclas()
-        versoes.recalcular()  # a mesma escolha vale na grade
+        self._mesclas = versoes.mesclas()
         self._jogos = _consolidar(self._itens, self._mesclas)
         self._refazer()
         # Uma leitura começada antes traria as mesclas antigas: ela é descartada e outra começa.
         self.recarregar()
 
-    @Slot(str, result="QVariantList")
-    def candidatos(self, busca: str) -> list[dict[str, Any]]:
-        """Os outros jogos (do PC e do PlayStation) cujo nome contém ``busca``, para "Mesclar versões"."""
+    @Slot(str, result="QVariantMap")
+    def candidatos(self, busca: str) -> dict[str, Any]:
+        """Os outros jogos (do PC e do PlayStation) cujo nome contém ``busca``, para "Mesclar versões", e se há mais deles."""
         atual = self._jogo_de(self._pilha[-1]) if self._v["detalhe"] else None
-        procurado = normalizar_nome(busca)
+        procurado = sem_acento_nem_caixa(busca.strip())
         achados = [
             {"chave": jogo.chave, "nome": jogo.nome, "plataforma": self._rotulo_das_plataformas(jogo.itens)}
-            for jogo in sorted(self._jogos, key=lambda jogo: jogo.nome.casefold())
-            if jogo is not atual and procurado in normalizar_nome(jogo.nome)
+            for jogo in sorted(self._jogos, key=lambda jogo: sem_acento_nem_caixa(jogo.nome))
+            if jogo is not atual and procurado in sem_acento_nem_caixa(jogo.nome)
         ]
-        return achados[:50]
+        return {"jogos": achados[:_MAXIMO_DE_CANDIDATOS], "haMais": len(achados) > _MAXIMO_DE_CANDIDATOS}
 
     def _jogo_de(self, chave: str) -> JogoConsolidado | None:
         return next((jogo for jogo in self._jogos if any(item.chave == chave for item in jogo.itens)), None)
@@ -377,7 +407,7 @@ class TempoDeJogo(QObject):
             "rotuloDoPeriodo": self._rotulo_do_periodo(periodo, faixa),
             "podeAvancar": periodo != "tudo" and self._deslocamento < 0,
             "caminho": [titulos[visao]], "cartoes": [], "linhas": [], "notaSemData": "", "grafico": [], "habitos": {},
-            "detalhe": {}, "contaConectada": conta.conectada(), "temPlaystation": self._tem_playstation(),
+            "detalhe": {}, "avisoDosDados": aviso_dos_dados(), "contaConectada": conta.conectada(), "temPlaystation": self._tem_playstation(),
         }  # fmt: skip
         if visao == "habitos":
             self._pilha = []
@@ -463,7 +493,7 @@ class TempoDeJogo(QObject):
         cartoes = [{"valor": format_playtime(segundos), "rotulo": _("Tempo de jogo"), "asterisco": sem_data > 0}]
         if sem_data > 0:
             v["notaSemData"] = _(
-                "* Inclui {} de tempo registrado antes do histórico de sessões; esse tempo não aparece nos outros períodos."
+                "* Inclui {} de tempo sem data conhecida; esse tempo não aparece nos outros períodos."
             ).format(format_playtime(sem_data))
         local = idioma.qlocale()
         if dentro and total_geral > 0:
@@ -488,15 +518,21 @@ class TempoDeJogo(QObject):
     @staticmethod
     def _detalhe(jogo: JogoConsolidado, itens: list[Item], faixa: tuple[int, int] | None) -> dict[str, Any]:
         do_pc = [i for i in itens if i.plataforma == "pc"]
+        do_ps = [
+            {"end": fim, "seconds": segundos, "plataforma": i.plataforma} for i in itens if i.plataforma != "pc" for fim, segundos in i.sessoes
+        ]
 
         def rotulo(item: Item) -> str:
             nome = _PLATAFORMAS[item.plataforma]
             return f"{nome} · {item.nome}" if item.plataforma == "pc" and len(do_pc) > 1 else nome
 
+        # O do PC nunca jogado também abre o histórico, se as versões do PlayStation têm o que mostrar nele.
+        com_historico = do_pc or ([jogo.sem_tempo] if jogo.sem_tempo is not None and do_ps else [])
         return {
             "chave": jogo.chave,
             "nome": jogo.nome,
-            "historicos": [{"gameId": i.game_id, "nome": i.nome} for i in do_pc],
+            # O histórico de um jogo do PC soma as versões do PlayStation à vista neste nível.
+            "historicos": [{"gameId": i.game_id, "nome": i.nome, "playstation": do_ps} for i in com_historico],
             "plataformas": [{"rotulo": rotulo(i), "texto": format_playtime(i.segundos_em(faixa))} for i in itens],
             # Tudo da PSN, de todo o período: média por sessão = tempo total ÷ vezes aberto.
             "playstation": [
@@ -574,6 +610,14 @@ class TempoDeJogo(QObject):
             if self._tem_playstation()
             else "",
         }
+
+
+def _gravou(fraco: "weakref.ref[TempoDeJogo]", falha: str, gravou: bool) -> None:
+    """O fim de uma mescla ou separação; a página pode ter fechado."""
+    if not gravou:
+        shared.aplicativo.avisos.adicionar(falha)
+    elif (modelo := fraco()) is not None:
+        modelo._remesclar()  # noqa: SLF001
 
 
 def _entregar(fraco: "weakref.ref[TempoDeJogo]", geracao: int, lido: tuple[list[Item], dict[str, str]] | None) -> None:

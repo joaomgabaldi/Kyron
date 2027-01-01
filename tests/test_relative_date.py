@@ -118,3 +118,19 @@ def test_every_hour_of_yesterday_reads_as_yesterday(at):
     for hour in range(24):
         moment = yesterday + timedelta(hours=hour)
         assert rd.relative_date(int(moment.timestamp())) == "ontem", moment
+
+
+def test_data_fora_do_calendario_nao_derruba():
+    from kyron.utils.relative_date import relative_date  # noqa: PLC0415
+
+    for absurda in (10**13, -(10**12), float("inf")):
+        assert relative_date(absurda)
+
+
+def test_em_ingles_a_semana_comeca_no_domingo_como_no_tempo_de_jogo(at, monkeypatch):
+    monkeypatch.setattr(idioma, "_atual", "en")
+    at(2026, 12, 9)  # quarta
+    assert rd.relative_date(stamp(2026, 12, 6)) == idioma.nome_do_dia(6)  # o domingo desta semana
+    assert rd.relative_date(stamp(2026, 12, 5)) == "semana passada"
+    at(2026, 12, 13)  # domingo: a semana acabou de começar
+    assert rd.relative_date(stamp(2026, 12, 11)) == "semana passada"

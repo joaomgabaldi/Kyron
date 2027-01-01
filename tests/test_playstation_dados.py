@@ -90,15 +90,23 @@ def test_data_fora_do_calendario_no_arquivo_e_ignorada(instante):
     assert (item.primeira, item.ultima) == (None, None)
 
 
-def test_total_menor_nao_vira_sessao_e_vira_referencia():
-    dados.registrar(_CONTA, [_titulo(segundos=7200)], _DIA)
-    dados.registrar(_CONTA, [_titulo(segundos=6000)], _DIA + 60)
-    dados.registrar(_CONTA, [_titulo(segundos=6600)], _DIA + 120)
+def test_so_o_que_passa_do_maior_total_ja_visto_vira_sessao():
+    """A Sony devolve às vezes um total menor, ou zero, e depois o certo: a volta não é tempo jogado."""
+    for quando, segundos in enumerate((7200, 6000, 0, 7200, 7800)):
+        dados.registrar(_CONTA, [_titulo(segundos=segundos)], _DIA + 60 * quando)
+        # O total mostrado é sempre o que a Sony informa.
+        assert _por_chave()[f"ps:{_CONTA}:PPSA01234_00"].total == segundos
+    assert _por_chave()[f"ps:{_CONTA}:PPSA01234_00"].sessoes == [(_DIA + 240, 600)]
 
-    item = _por_chave()[f"ps:{_CONTA}:PPSA01234_00"]
-    assert item.total == 6600
-    # Só os 600 s acima do total corrigido; a queda não vira sessão negativa nem nula.
-    assert item.sessoes == [(_DIA + 120, 600)]
+
+def test_titulo_que_faltou_ao_reconectar_nao_vira_sessao_quando_volta():
+    outro = _titulo("CUSA00001_00", 60)
+    dados.registrar(_CONTA, [_titulo(segundos=3600), outro], _DIA)
+    dados.marcar_partida(_CONTA, "jogador")
+    dados.registrar(_CONTA, [outro], _DIA + 86400)
+    # O tempo de quando a conta estava desconectada não tem data.
+    dados.registrar(_CONTA, [_titulo(segundos=500 * 3600), outro], _DIA + 86400 * 2)
+    assert _por_chave()[f"ps:{_CONTA}:PPSA01234_00"].sessoes == []
 
 
 def test_partida_pendente_apos_reconectar():
@@ -146,38 +154,91 @@ def test_duas_contas_somam():
 
 def test_mesclar_e_separar_persistem():
     ps = f"ps:{_CONTA}:PPSA01234_00"
-    dados.mesclar(ps, "pc:steam_1245620")
-    dados.mesclar("pc:imported_1", "pc:steam_1245620")
+    dados.mesclar([ps], "pc:steam_1245620")
+    dados.mesclar(["pc:imported_1"], "pc:steam_1245620")
     assert dados.mesclas() == {ps: "pc:steam_1245620", "pc:imported_1": "pc:steam_1245620"}
 
-    dados.separar("pc:steam_1245620")
+    dados.separar(["pc:steam_1245620"])
     # Quem apontava para o separado volta à regra automática; ele fica sozinho.
     assert dados.mesclas() == {"pc:steam_1245620": "solo"}
 
     # Nomes, chaves sem prefixo e o próprio item não entram.
-    dados.mesclar("Elden Ring", ps)
-    dados.mesclar(ps, "Elden Ring")
-    dados.mesclar(ps, ps)
+    dados.mesclar(["Elden Ring"], ps)
+    dados.mesclar([ps], "Elden Ring")
+    dados.mesclar([ps], ps)
     assert dados.mesclas() == {"pc:steam_1245620": "solo"}
 
 
-def test_arquivo_corrompido_nao_e_sobrescrito(caplog):
-    caminho = shared.app_dir / "playstation.json"
-    for conteudo in ("{nao é json", json.dumps({"versao": 99, "contas": {}})):
-        caminho.write_text(conteudo, encoding="utf-8")
-        dados._avisado = False
+def _escrever(conteudo):
+    (shared.app_dir / "playstation.json").write_text(conteudo, encoding="utf-8")
 
-        with caplog.at_level(logging.WARNING):
-            assert dados.itens() == []
-            assert dados.itens() == []
-            assert dados.registrar(_CONTA, [_titulo()], _DIA) is False
-            dados.marcar_partida(_CONTA, "jogador")
-            dados.mesclar("pc:a", "pc:b")
 
-        assert caminho.read_text(encoding="utf-8") == conteudo
-        assert dados.mesclas() == {}
-        assert len([r for r in caplog.records if "playstation.json" in r.getMessage()]) == 1
-        caplog.clear()
+def test_arquivo_de_versao_mais_nova_nao_e_sobrescrito(caplog):
+    conteudo = json.dumps({"versao": 99, "contas": {}})
+    _escrever(conteudo)
+    with caplog.at_level(logging.WARNING):
+        assert dados.itens() == dados.itens() == []
+        assert dados.registrar(_CONTA, [_titulo()], _DIA) is False
+        assert dados.marcar_partida(_CONTA, "jogador") is False
+        assert dados.mesclar(["pc:a"], "pc:b") is None
+        assert dados.sincronizado_em(_CONTA) is None
+    assert (shared.app_dir / "playstation.json").read_text(encoding="utf-8") == conteudo
+    assert dados.mesclas() == {}
+    assert dados.situacao() == "versao"
+    assert len([r for r in caplog.records if "playstation.json" in r.getMessage()]) == 1
+
+
+@pytest.mark.parametrize("conteudo", ["{nao é json", "[]", '{"versao": "1"}', '{"versao": 1e999}', "[" * 200_000])
+def test_arquivo_danificado_e_posto_de_lado_e_a_contagem_recomeca(conteudo):
+    _escrever(conteudo)
+    assert dados.registrar(_CONTA, [_titulo(segundos=3600)], _DIA) is True
+    assert (shared.app_dir / "playstation.json.corrompido").read_text(encoding="utf-8") == conteudo
+    dados.registrar(_CONTA, [_titulo(segundos=3660)], _DIA + 60)
+    assert _por_chave()[f"ps:{_CONTA}:PPSA01234_00"].sessoes == [(_DIA + 60, 60)]  # a primeira foi só a partida
+    assert dados.situacao() == "danificado"  # a pessoa ainda precisa saber
+
+
+def test_arquivo_preso_nao_e_vazio(monkeypatch):
+    dados.registrar(_CONTA, [_titulo()], _DIA)
+    with monkeypatch.context() as preso:
+        preso.setattr(dados, "ler_json", lambda _caminho: (_ for _ in ()).throw(PermissionError()))
+        assert dados.guardados() is None and dados.registrar(_CONTA, [], _DIA + 60) is False
+        assert dados.situacao() == "preso"
+    assert dados.guardados() is not None and dados.situacao() == ""
+
+
+def test_numero_absurdo_custa_so_o_campo_ou_o_titulo():
+    outro = f"{_CONTA}:CUSA00001_00"
+    dados.registrar(_CONTA, [_titulo(), _titulo("CUSA00001_00"), _titulo("CUSA00002_00", vezes=2**70)], _DIA)
+    lido = json.loads((shared.app_dir / "playstation.json").read_text(encoding="utf-8"))
+    lido["titulos"][outro]["segundos"] = 10**400
+    lido["titulos"][f"{_CONTA}:PPSA01234_00"]["primeira"] = float("inf")
+    lido["contas"][_CONTA]["sincronizado_em"] = 2**70
+    _escrever(json.dumps(lido))
+    itens = _por_chave()
+    assert set(itens) == {f"ps:{_CONTA}:PPSA01234_00", f"ps:{_CONTA}:CUSA00002_00"}
+    assert itens[f"ps:{_CONTA}:PPSA01234_00"].primeira is None
+    assert itens[f"ps:{_CONTA}:CUSA00002_00"].vezes == 0
+    assert dados.sincronizado_em(_CONTA) == 0
+
+
+def test_nome_com_meio_caractere_no_arquivo_nao_impede_a_gravacao():
+    dados.registrar(_CONTA, [_titulo()], _DIA)
+    lido = json.loads((shared.app_dir / "playstation.json").read_text(encoding="utf-8"))
+    lido["titulos"][f"{_CONTA}:PPSA01234_00"] |= {"nome": "Jogo \ud83d", "imagem": "https://x/\ud83d"}
+    lido["contas"][_CONTA]["nome"] = "\ud83d"
+    _escrever(json.dumps(lido))
+    assert dados.registrar(_CONTA, [_titulo("CUSA00001_00")], _DIA + 60) is True
+    assert _por_chave()[f"ps:{_CONTA}:PPSA01234_00"].nome == "Jogo ?"
+
+
+def test_mesclar_varios_grava_uma_vez(monkeypatch):
+    gravacoes = []
+    gravar = dados.gravar_atomico
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *a: gravacoes.append(1) or gravar(*a))
+    assert dados.mesclar(["pc:a", "pc:b"], "pc:c")["mesclas"] == {"pc:a": "pc:c", "pc:b": "pc:c"}
+    assert dados.separar(["pc:a", "pc:b"])["mesclas"] == {"pc:a": "solo", "pc:b": "solo"}
+    assert len(gravacoes) == 2
 
 
 def test_lixo_no_arquivo_e_nas_sessoes_e_ignorado():
@@ -223,3 +284,11 @@ def test_lixo_no_arquivo_e_nas_sessoes_e_ignorado():
     # A linha cortada no fim não come a próxima sessão.
     dados.registrar(_CONTA, [_titulo(segundos=120)], _DIA + 60)
     assert _por_chave()[f"ps:{conta_titulo}"].sessoes == [(_DIA, 30), (_DIA + 60, 60)]
+
+
+def test_segundo_arquivo_danificado_nao_apaga_o_primeiro_guardado():
+    for conteudo in ("{um", "{dois"):
+        _escrever(conteudo)
+        assert dados.guardados()["mesclas"] == {}
+    guardados = [p.read_text(encoding="utf-8") for p in shared.app_dir.glob("playstation.json.corrompido*")]
+    assert sorted(guardados) == ["{dois", "{um"]

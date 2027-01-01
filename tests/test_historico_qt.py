@@ -446,3 +446,105 @@ def test_fechar_so_avisa_o_aberto_e_guarda_o_conteudo_para_a_animacao_de_saida()
     # Só `aberto` muda: o cartão sai com o conteúdo intacto.
     assert contagem == {"alterado": 1, "tabelaMudou": 0, "graficoMudou": 0}
     assert historico.aberto is False and historico.nome == jogo.name and len(historico.sessoes) == 1
+
+
+def _no_ps5(fim, segundos):
+    return {"end": fim, "seconds": segundos, "plataforma": "ps5"}
+
+
+def test_soma_o_tempo_do_playstation():
+    jogo = _jogo()
+    agora = int(time())
+    session_log.record(jogo.game_id, 3600, end=agora)
+    historico = HistoricoDeSessoes(_Loja(jogo))
+    historico.abrir(jogo.game_id, [_no_ps5(float(agora - 60), 7200.0)])  # o QML devolve os números como `double`
+
+    assert historico.resumo == "Últimos 7 dias: 3 horas · últimos 30 dias: 3 horas"
+    assert historico.totalDoPeriodo == "3 horas no período"
+    pc, ps = historico.sessoes
+    assert pc["subtitulo"] == f"PC · Terminou às {datetime.fromtimestamp(agora):%H:%M} · 1 hora"
+    assert ps["subtitulo"] == "PS5 · 2 horas"
+    assert (pc["podeExcluir"], ps["podeExcluir"]) == (True, False)
+
+    # Pela página do jogo, na versão PC, só o PC; e as sessões da abertura anterior não ficam.
+    historico.abrir(jogo.game_id)
+    assert [s["subtitulo"][:8] for s in historico.sessoes] == ["Terminou"]
+    assert historico.resumo == "Últimos 7 dias: 1 hora · últimos 30 dias: 1 hora"
+
+
+def test_so_tempo_do_playstation_nao_e_historico_vazio():
+    jogo = _jogo()
+    historico = HistoricoDeSessoes(_Loja(jogo))
+    historico.abrir(jogo.game_id, [_no_ps5(int(time()), 7200)])
+    assert historico.vazio is False
+    assert len(historico.sessoes) == 1
+
+
+@pytest.mark.parametrize("hora", [0, 2])
+def test_tempo_do_playstation_conta_inteiro_no_dia_da_sincronizacao(hora):
+    """Sem horário, espalhá-lo para trás da meia-noite inventaria tempo na véspera."""
+    jogo = _jogo()
+    historico = HistoricoDeSessoes(_Loja(jogo))
+    historico.abrir(jogo.game_id, [_no_ps5(_ts(2026, 3, 10, hora), 6 * 3600)])
+    assert historico.grafico["horas"] == [6.0]
+    assert historico.dica(0) == "10 de março de 2026: 6 horas"
+
+
+def test_excluir_nao_alcanca_o_tempo_do_playstation():
+    jogo = _jogo()
+    historico = HistoricoDeSessoes(_Loja(jogo))
+    historico.abrir(jogo.game_id, [_no_ps5(1_700_000_000, 3600)])
+    historico.excluir(1_700_000_000, 3600)
+    assert jogo.playtime == 5400
+    assert len(historico.sessoes) == 1
+
+
+def test_exclusao_que_nao_grava_avisa_e_nao_desconta(avisos, monkeypatch):
+    jogo = _jogo()
+    session_log.record(jogo.game_id, 3600, end=1_700_000_000)
+    historico, _ = _aberto(jogo)
+    monkeypatch.setattr(session_log, "gravar_atomico", lambda *_a: (_ for _ in ()).throw(PermissionError()))
+    excluidas = []
+    historico.sessaoExcluida.connect(lambda: excluidas.append(1))
+    historico.excluir(1_700_000_000, 3600)
+    assert avisos.textos == ["Não foi possível excluir a sessão. Tente novamente."]
+    assert (jogo.playtime, len(historico.sessoes), excluidas) == (5400, 1, [])
+
+
+def test_excluir_a_mais_nova_volta_o_jogado_por_ultimo():
+    jogo = _jogo(playtime=7200)
+    for fim in (1_700_000_000, 1_700_100_000):
+        session_log.record(jogo.game_id, 3600, end=fim)
+    jogo.last_played = 1_700_100_000 - 3600
+    historico, _ = _aberto(jogo)
+    historico.excluir(1_700_100_000, 3600)
+    assert jogo.last_played == 1_700_000_000 - 3600
+    historico.excluir(1_700_000_000, 3600)
+    assert (jogo.playtime, jogo.last_played) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "fim, playtime, jogado_em",
+    [
+        (1_700_000_000, 9000, 1_700_096_400),  # não era a mais nova
+        (1_700_100_000, 9000, 1_700_200_000),  # o jogo foi aberto depois dela
+    ],
+)
+def test_excluir_nao_mexe_no_jogado_por_ultimo_que_nao_e_dela(fim, playtime, jogado_em):
+    jogo = _jogo(playtime=playtime)
+    for quando in (1_700_000_000, 1_700_100_000):
+        session_log.record(jogo.game_id, 3600, end=quando)
+    jogo.last_played = jogado_em
+    historico, _ = _aberto(jogo)
+    historico.excluir(fim, 3600)
+    assert jogo.last_played == jogado_em
+
+
+def test_sem_sessao_que_sobre_mas_com_tempo_sem_data_o_jogado_por_ultimo_fica():
+    """O jogo foi jogado antes do histórico: "nunca" seria falso."""
+    jogo = _jogo(playtime=5400)
+    session_log.record(jogo.game_id, 3600, end=1_700_000_000)
+    jogo.last_played = 1_699_996_400
+    historico, _ = _aberto(jogo)
+    historico.excluir(1_700_000_000, 3600)
+    assert (jogo.playtime, jogo.last_played) == (1800, 1_699_996_400)

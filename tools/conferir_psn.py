@@ -44,7 +44,7 @@ def _etapa(nome, funcao, *args, **kwargs):
 
 
 def _trofeus(acesso, caminho, **params):
-    """Uma resposta da API de troféus (a do app ainda não existe: este script decide se ela serve)."""
+    """Uma resposta crua da API de troféus."""
     # pylint: disable=protected-access
     resposta = api._pedir("trophy", "GET", f"{TROFEUS}/{caminho}", params=params, headers=api._cabecalhos(acesso))
     return api._conferir("trophy", resposta)

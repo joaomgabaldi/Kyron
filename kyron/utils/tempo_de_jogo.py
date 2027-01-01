@@ -12,74 +12,40 @@ conta no período em que **termina**, como no histórico de sessões. Datas em h
 
 import functools
 import re
-import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-SUFIXOS_DE_EDICAO: tuple[str, ...] = (
-    "remastered",
-    "remaster",
-    "remasterizado",
-    "remasterizada",
-    "goty",
-    "goty edition",
-    "game of the year",
-    "game of the year edition",
-    "jogo do ano",
-    "edição jogo do ano",
-    "deluxe",
-    "deluxe edition",
-    "digital deluxe edition",
-    "edição deluxe",
-    "definitive edition",
-    "edição definitiva",
-    "complete edition",
-    "edição completa",
-    "ultimate edition",
-    "edição suprema",
-    "gold edition",
-    "edição de ouro",
-    "standard edition",
-    "edição padrão",
-    "director's cut",
-    "versão do diretor",
-    "ps4 & ps5",
-    "ps4",
-    "ps5",
-)
+from kyron.utils.title_match import SUFIXOS_DE_EDICAO, tokenize
 
 # Quem dá o nome e os metadados de um jogo mesclado: o PC, senão o PS5, senão o PS4.
 _PRIORIDADE = {"pc": 0, "ps5": 1, "ps4": 2}
 
 
-def _limpar(nome: str) -> str:
-    """Minúsculas, sem acento, sem ™ ® e sem pontuação, com espaços únicos."""
-    # ™ antes do NFKD, que o transformaria em "TM".
-    decomposto = unicodedata.normalize("NFKD", re.sub(r"[™®©℠]", " ", nome).lower())
-    sem_acento = "".join(c for c in decomposto if not unicodedata.combining(c))
-    # Apóstrofo some ("director's" → "directors"); o resto da pontuação vira espaço.
-    sem_apostrofo = re.sub(r"['’]", "", sem_acento)
-    return " ".join(re.sub(r"[\W_]+", " ", sem_apostrofo).split())
+def _palavras(nome: str) -> tuple[str, ...]:
+    return tuple(palavra for palavra in tokenize(nome, x_e_numero=False) if palavra != "and")
 
 
-_SUFIXOS = sorted({_limpar(sufixo) for sufixo in SUFIXOS_DE_EDICAO}, key=len, reverse=True)
+_SUFIXOS = sorted({_palavras(sufixo) for sufixo in SUFIXOS_DE_EDICAO}, key=len, reverse=True)
+# Com estes, o PC costuma ter os dois ("Skyrim" e "Skyrim Special Edition"): a versão do PlayStation procura antes a mesma edição.
+_RELANCAMENTOS = {
+    tuple(tokenize(sufixo))
+    for sufixo in (
+        "redux", "enhanced", "enhanced edition", "anniversary edition", "edição de aniversário", "special edition", "edição especial",
+    )
+}  # fmt: skip
 
 
 @functools.lru_cache(maxsize=16384)  # a biblioteca inteira passa por aqui a cada junção das versões
-def normalizar_nome(nome: str) -> str:
-    """O nome que decide se dois títulos são o mesmo jogo; sem os sufixos de edição, tirados do fim."""
-    resto = _limpar(nome)
-    tirou = True
-    while tirou:
-        tirou = False
-        for sufixo in _SUFIXOS:
-            # O espaço exigido antes do sufixo deixa sempre uma palavra: "Deluxe Edition" continua ele mesmo.
-            if resto.endswith(" " + sufixo):
-                resto = resto[: -len(sufixo) - 1]
-                tirou = True
-                break
-    return resto
+def normalizar_nome(nome: str, com_relancamento: bool = False) -> str:
+    """O nome que decide se dois títulos são o mesmo jogo: as palavras de `title_match.tokenize` ("&" = "and", "VII" = "7", mas "X" é letra),
+    menos o "and" (há quem escreva "Ratchet Clank"), sem os sufixos de edição, tirados do fim; ``com_relancamento`` mantém os de `_RELANCAMENTOS`. Não serve para busca a cada tecla: use `texto.sem_acento_nem_caixa`."""
+    resto = _palavras(nome)
+    sufixos = [s for s in _SUFIXOS if not com_relancamento or s not in _RELANCAMENTOS]
+    # Sobra sempre uma palavra: "Deluxe Edition" continua ele mesmo.
+    while sufixo := next((s for s in sufixos if len(resto) > len(s) and resto[-len(s) :] == s), None):
+        resto = resto[: -len(sufixo)]
+    return " ".join(resto)
 
 
 _ANO = re.compile(r"(?<!\d)(1[89]\d\d|2\d\d\d)(?!\d)")
@@ -114,6 +80,7 @@ class Item:
     imagem: str
     game_id: str | None
     na_biblioteca: bool = True  # só importa no PC: a versão do PlayStation prefere um jogo que está na biblioteca
+    nome_original: str = ""  # o da Sony, se ``nome`` foi editado no app: a junção vale por qualquer um dos dois
 
     @property
     def sem_data(self) -> int:
@@ -137,6 +104,7 @@ class JogoConsolidado:
     chave: str
     nome: str
     itens: list[Item]
+    sem_tempo: Item | None = None  # o do PC nunca jogado que é este jogo, fora dos ``itens``
 
     def segundos_em(self, intervalo: tuple[int, int] | None) -> int:
         return sum(item.segundos_em(intervalo) for item in self.itens)
@@ -185,25 +153,41 @@ def consolidar(itens: list[Item], mesclas: dict[str, str]) -> list[JogoConsolida
 
     Dois itens do PC só se juntam pela escolha manual: o original e a Definitive Edition são dois jogos. As versões do
     PlayStation ficam com um só deles (`_repartir`).
+
+    Primeiro vale o nome original, com o relançamento. Só a versão do PlayStation que assim ficou sem jogo do PC na biblioteca
+    é procurada pelo nome sem o relançamento e pelo editado no app: nenhum dos dois desfaz uma junção.
     """
     chaves = {item.chave for item in itens}
     grupos, a_mao = _Grupos(itens), _Grupos(itens)
     por_nome: dict[str, str] = {}
+    fixos = set()  # os que a pessoa mesclou ou separou: o nome não os move
     for item in itens:
         manual = mesclas.get(item.chave)
         if manual == "solo":
+            fixos.add(item.chave)
             continue
         if manual in chaves and manual != item.chave:
+            fixos.add(item.chave)
             grupos.juntar(item.chave, manual)
             a_mao.juntar(item.chave, manual)
             continue
-        nome = normalizar_nome(item.nome)
+        nome = normalizar_nome(item.nome_original or item.nome, com_relancamento=True)
         if not nome:
             continue  # Nome só de símbolos ("™", "..."): mesclar por ele juntaria jogos sem relação.
         if nome in por_nome:
             grupos.juntar(item.chave, por_nome[nome])
         else:
             por_nome[nome] = item.chave
+    com_pc = {grupos.raiz(item.chave) for item in itens if item.plataforma == "pc" and item.na_biblioteca}
+    por_nome = {}
+    # Os do PC que estão na biblioteca antes: é com um deles que a versão do PlayStation deve ficar.
+    for item in sorted(itens, key=lambda item: (item.plataforma != "pc", not item.na_biblioteca, item.chave)):
+        for nome in dict.fromkeys((normalizar_nome(item.nome_original or item.nome), normalizar_nome(item.nome))):
+            if not nome or item.chave in fixos:
+                continue
+            outro = por_nome.setdefault(nome, item.chave)
+            if item.plataforma != "pc" and grupos.raiz(item.chave) not in com_pc:
+                grupos.juntar(item.chave, outro)
     return [montar_jogo(parte) for membros in grupos.separados(itens) for parte in _repartir(membros, a_mao)]
 
 

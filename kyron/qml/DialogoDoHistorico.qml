@@ -20,21 +20,10 @@ Item {
             - (manchete.implicitHeight + resumo.implicitHeight + 5 * 12)
         readonly property real pisoDoPainel: 34 + 12 + totalDoPeriodo.implicitHeight + 12 + 240
 
-        function contem(pai, item) {
-            for (var p = item; p; p = p.parent)
-                if (p === pai) return true
-            return false
-        }
         function garantirFoco() {
             var f = Window.window ? Window.window.activeFocusItem : null
             if (visible && !(f && f.visible && dentro(f)))
                 cabecalho.botaoFechar.forceActiveFocus(Qt.TabFocusReason)
-        }
-        function trazer(rolagem, item) {
-            var topo = item.mapToItem(rolagem.contentItem, 0, 0).y
-            var base = topo + item.height
-            if (topo < rolagem.contentY) rolagem.contentY = Math.max(0, topo - 8)
-            else if (base > rolagem.contentY + rolagem.height) rolagem.contentY = base - rolagem.height + 8
         }
         function pedirExclusao(sessao) {
             excluindo = sessao
@@ -45,7 +34,7 @@ Item {
             if (linha) linha.alvo.forceActiveFocus(Qt.TabFocusReason)
         }
         function irParaLinhaPorTecla(indice, tecla) {
-            var passo = Math.max(1, Math.floor(rolagem.height / Math.max(1, repetidor.itemAt(indice).height)))
+            var passo = Math.max(1, Math.floor(tabela.height / Math.max(1, repetidor.itemAt(indice).height)))
             var destino = tecla === Qt.Key_Home ? 0 : tecla === Qt.Key_End ? repetidor.count - 1
                 : tecla === Qt.Key_PageUp ? indice - passo : indice + passo
             irParaLinha(Math.max(0, Math.min(repetidor.count - 1, destino)))
@@ -59,16 +48,6 @@ Item {
         onAbertoChanged: if (aberto) {
             rolagem.contentY = 0
             tabela.contentY = 0
-        }
-
-        Connections {
-            target: dialogo.Window.window
-            function onActiveFocusItemChanged() {
-                var foco = dialogo.Window.window.activeFocusItem
-                if (!dialogo.visible || !foco || !dialogo.dentro(foco)) return
-                if (dialogo.contem(rolagem.contentItem, foco)) dialogo.trazer(rolagem, foco)
-                if (dialogo.contem(tabela.contentItem, foco)) dialogo.trazer(tabela, foco)
-            }
         }
 
         CabecalhoDoDialogo {
@@ -91,6 +70,7 @@ Item {
             contentHeight: conteudo.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             RolagemDaRoda { alvo: rolagem }
+            RolagemAoFoco { alvo: rolagem }  // e a `tabela`, que fica dentro dela
             clip: true
             ScrollBar.vertical: BarraDeRolagem {}
 
@@ -168,7 +148,7 @@ Item {
                                         property alias alvo: alvoDaLinha
                                         titulo: modelData.titulo
                                         subtitulo: modelData.subtitulo
-                                        reservaADireita: lixeira.width
+                                        reservaADireita: lixeira.visible ? lixeira.width : 0
                                         Button {
                                             id: alvoDaLinha
                                             objectName: "alvoDaLinhaDaSessao"
@@ -190,6 +170,7 @@ Item {
                                         Botao {
                                             id: lixeira
                                             objectName: "botaoExcluirSessao"
+                                            visible: linha.modelData.podeExcluir
                                             anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                                             estilo: "plano"
                                             icone: "user-trash"

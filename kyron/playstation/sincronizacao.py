@@ -39,26 +39,27 @@ def ao_terminar(ouvinte: Callable[[], None]) -> Callable[[], None]:
     return aviso_da_conta.inscrever(_ouvintes, ouvinte)
 
 
-def talvez(forcar: bool = False) -> bool:
-    """Começa uma sincronização se há conta, nenhuma em curso e a última foi há uma hora ou mais; devolve se começou."""
-    global _rodando  # pylint: disable=global-statement
+def talvez(forcar: bool = False) -> None:
+    """Sincroniza numa thread se há conta, nenhuma sincronização em curso e a última foi há uma hora ou mais."""
     id_ = conta.id_da_conta()
-    if id_ is None:
-        return False
-    if not forcar:
-        # Relógio que voltou (diferença negativa) não segura a sincronização.
-        if 0 <= time.time() - dados.sincronizado_em(id_) < INTERVALO:
-            return False
+    if id_ is not None:
+        _iniciar(lambda: _rodar(id_, forcar))
+
+
+def _na_hora(id_: str) -> bool:
+    ultima = dados.sincronizado_em(id_)
+    # Sem poder ler o arquivo, nada do que viesse seria gravado. Relógio que voltou (diferença negativa) não segura.
+    return ultima is not None and not 0 <= time.time() - ultima < INTERVALO
+
+
+def _rodar(id_: str, forcar: bool) -> None:
+    global _rodando  # pylint: disable=global-statement
+    if not forcar and not _na_hora(id_):
+        return
     with _trava:
         if _rodando:
-            return False
+            return
         _rodando = True
-    _iniciar(_rodar)
-    return True
-
-
-def _rodar() -> None:
-    global _rodando  # pylint: disable=global-statement
     feita = None
     try:
         feita = _sincronizar()

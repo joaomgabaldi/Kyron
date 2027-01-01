@@ -7,6 +7,7 @@
 import itertools
 import json
 import random
+import threading
 
 import pytest
 
@@ -19,6 +20,7 @@ from kyron.modelos.detalhes import DetalhesDoJogo
 from kyron.modelos.tempo_de_jogo import TempoDeJogo
 from kyron.modelos.zerados_manuais import candidatos, descricao
 from kyron.playstation import biblioteca, dados, versoes
+from kyron.store.managers import async_manager
 from kyron.store.managers.exibicao_manager import ExibicaoManager
 from kyron.store.managers.file_manager import FileManager
 from kyron.store.store import Store
@@ -26,6 +28,8 @@ from kyron.utils import restauracao, zerado_manual
 from kyron.utils.ligacao_zerado import ligar_zerado
 from tests.apoio_edicao import girar
 from tests.apoio_playstation import _CONTA, _ID4, _ID5, _PS4, _PS5, Papel, _App, _titulo, app_do_playstation
+
+_NO_DISCO = versoes._no_disco  # noqa: SLF001  (o `conftest.py` o troca por um sem thread)
 
 
 def _mudar(jogo, **campos):
@@ -138,8 +142,7 @@ def test_mescla_e_separacao_do_tempo_de_jogo_valem(app):
     pagina.mesclar(f"ps:{_CONTA}:{_PS5}", "pc:shortcuts_1")
     girar(0.03)
     assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
-    dados.separar(f"ps:{_CONTA}:{_PS5}")
-    pagina._remesclar()  # noqa: SLF001
+    pagina.separar(f"ps:{_CONTA}:{_PS5}")
     girar(0.03)
     assert sorted(app.cartoes()) == [(_ID5, ("ps5",)), ("shortcuts_1", ("pc",))]
 
@@ -163,7 +166,7 @@ def test_o_mesmo_titulo_em_duas_contas_soma(app):
     assert versoes.do_jogo(_ID5) == (versoes.Versao("ps5", _ID5, _PS5, 17, 9),)
     # Separado numa conta e mesclado na outra: o jogo é um só na biblioteca, e fica com o do PC.
     app.pc()
-    dados.separar(f"ps:222:{_PS5}")
+    dados.separar([f"ps:222:{_PS5}"])
     versoes.recalcular()
     assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
 
@@ -300,15 +303,15 @@ def test_instalar_no_pc_assume_o_cartao(app):
 
 
 def test_reinstalado_recebe_os_dados_de_volta(app):
-    """O registro novo nasce vazio com o mesmo id: não é a pessoa que limpou os campos."""
+    """O atalho mais novo devolve o registro que já existia, e o do PlayStation continua igual a ele."""
     pc = app.pc()
     app.sincronizar(_titulo())
     _mudar(pc, status="playing", rating=3, notes="aqui")
     pc.remove_game()
     girar(0.03)
-    novo = app.pc(added=9999, shortcut_mtime=99)
-    assert app.store.get("shortcuts_1") is novo
-    assert _comum(novo) == _comum(app.ps()) == ("playing", 3, "aqui")
+    app.pc(added=9999, shortcut_mtime=99)
+    assert app.store.get("shortcuts_1") is pc and not pc.removed
+    assert _comum(pc) == _comum(app.ps()) == ("playing", 3, "aqui")
 
 
 def test_o_que_mudou_no_ps_enquanto_o_pc_estava_fora_vale(app):
@@ -340,7 +343,7 @@ def test_tirar_a_marca_do_zerado_do_pc_nao_e_desfeito_pela_versao_do_ps(app, tmp
 def test_separar_deixa_copias_independentes(app):
     pc = app.pc(rating=4, notes="n")
     app.sincronizar(_titulo())
-    dados.separar(f"ps:{_CONTA}:{_PS5}")
+    dados.separar([f"ps:{_CONTA}:{_PS5}"])
     versoes.recalcular()
     assert _comum(app.ps()) == ("", 4, "n")
     _mudar(pc, rating=1)
@@ -348,7 +351,7 @@ def test_separar_deixa_copias_independentes(app):
     _mudar(app.ps(), notes="outra")
     assert pc.notes == "n"
     # Juntos de novo: cada lado traz o que mudou nele.
-    dados.mesclar(f"ps:{_CONTA}:{_PS5}", "pc:shortcuts_1")
+    dados.mesclar([f"ps:{_CONTA}:{_PS5}"], "pc:shortcuts_1")
     versoes.recalcular()
     assert _comum(pc) == _comum(app.ps()) == ("", 1, "outra")
 
@@ -385,11 +388,26 @@ def test_o_zerado_do_pc_vence_o_que_veio_do_ps(app):
     assert _comum(novo) == _comum(app.ps()) == ("beaten", 5, "do pc")
 
 
+def test_mescla_feita_a_mao_acompanha_o_zerado_ligado(app):
+    zerado = app.pc(1, "Elden Ring (edição do PC)", status="beaten", steam_appid="1")
+    app.sincronizar(_titulo())
+    versoes.mesclar([f"ps:{_CONTA}:{_PS5}"], "pc:shortcuts_1")
+    girar(0.05)
+    assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
+    zerado.remove_game()
+    girar(0.05)
+    novo = app.pc(2, "Elden Ring (edição do PC)", steam_appid="1")
+    assert ligar_zerado(novo) is True
+    girar(0.1)
+    assert app.cartoes() == [("shortcuts_2", ("pc", "ps5"))]
+
+
 # --- disco -------------------------------------------------------------------------------------------
 
 
 def _reabrir(monkeypatch):
     girar(0.2)
+    async_manager.esperar_gravacoes()
     monkeypatch.setattr(versoes, "_estado", versoes._Estado())  # noqa: SLF001
     novo = _App()
     monkeypatch.setattr(shared, "store", novo.store, raising=False)
@@ -432,11 +450,25 @@ def test_a_volta_do_pc_depois_de_reabrir_tambem_respeita_o_que_mudou(app, monkey
     assert pc.rating == novo.ps().rating == 1
 
 
-def test_arquivo_ilegivel_nao_junta_nem_altera_nada(app):
+def test_arquivo_danificado_perde_as_separacoes_mas_separar_devolve_o_de_cada_um(app):
+    """A contagem recomeça e o nome volta a juntar: o que era só de um não pode sumir com isso."""
+    app.sincronizar(_titulo())
+    _mudar(app.ps(), notes="do ps5")
+    (shared.app_dir / "playstation.json").write_text("{", encoding="utf-8")
+    versoes._estado = versoes._Estado()  # noqa: SLF001
+    versoes.recalcular()
+    pc = app.pc(notes="do pc")
+    assert len(app.cartoes()) == 1 and app.ps().notes == "do pc"
+    app.sincronizar(_titulo())
+    versoes.separar([_DO_PS5, "pc:shortcuts_1"])
+    assert (pc.notes, app.ps().notes) == ("do pc", "do ps5")
+
+
+def test_arquivo_de_versao_mais_nova_nao_junta_nem_altera_nada(app):
     """Sem as separações guardadas, juntar pelo nome misturaria jogos que a pessoa separou."""
     app.sincronizar(_titulo())
     _mudar(app.ps(), rating=2)
-    (shared.app_dir / "playstation.json").write_text("{", encoding="utf-8")
+    (shared.app_dir / "playstation.json").write_text('{"versao": 99}', encoding="utf-8")
     versoes._estado = versoes._Estado()  # noqa: SLF001
     versoes.recalcular()
     pc = app.pc(rating=4)
@@ -566,10 +598,12 @@ def test_queda_entre_as_duas_gravacoes_fica_com_a_mais_nova(app, monkeypatch):
     pc = app.pc(1, rating=2)
     app.sincronizar(_titulo())
     girar(0.1)
+    async_manager.esperar_gravacoes()
     arquivo = shared.games_dir / "shortcuts_1.json"
     antes = arquivo.read_bytes()
     _mudar(app.ps(), rating=0, notes="nova")
     girar(0.1)
+    async_manager.esperar_gravacoes()
     arquivo.write_bytes(antes)
     novo = _reabrir(monkeypatch)
     assert _comum(novo.store.get(pc.game_id)) == _comum(novo.ps()) == ("", 0, "nova")
@@ -594,11 +628,11 @@ def test_o_registro_esvaziado_do_ps_nao_apaga_os_dados_do_pc(app):
 def test_mudancas_dos_dois_lados_vale_a_mais_nova(app):
     pc = app.pc(rating=1)
     app.sincronizar(_titulo())
-    dados.separar(f"ps:{_CONTA}:{_PS5}")
+    dados.separar([f"ps:{_CONTA}:{_PS5}"])
     versoes.recalcular()
     _mudar(pc, rating=2, notes="do pc")
     _mudar(app.ps(), rating=5)
-    dados.mesclar(f"ps:{_CONTA}:{_PS5}", "pc:shortcuts_1")
+    dados.mesclar([f"ps:{_CONTA}:{_PS5}"], "pc:shortcuts_1")
     versoes.recalcular()
     assert _comum(pc) == _comum(app.ps()) == ("", 5, "do pc")
 
@@ -606,10 +640,10 @@ def test_mudancas_dos_dois_lados_vale_a_mais_nova(app):
 def test_empate_na_data_fica_com_o_preenchido(app):
     pc = app.pc(notes="n")
     app.sincronizar(_titulo())
-    dados.separar(f"ps:{_CONTA}:{_PS5}")
+    dados.separar([f"ps:{_CONTA}:{_PS5}"])
     versoes.recalcular()
     pc.receber("notes", "", pc.marcas["notes"])
-    dados.mesclar(f"ps:{_CONTA}:{_PS5}", "pc:shortcuts_1")
+    dados.mesclar([f"ps:{_CONTA}:{_PS5}"], "pc:shortcuts_1")
     versoes.recalcular()
     assert pc.notes == app.ps().notes == "n"
 
@@ -844,13 +878,16 @@ def test_separar_com_o_do_pc_removido_ou_com_outro_id(app):
 
 def test_mescla_que_nao_foi_gravada_nao_muda_nada(app, monkeypatch):
     pc, ps = _dois_jogos(app)
+    respostas = []
     with monkeypatch.context() as sem_disco:
         sem_disco.setattr(dados, "_gravar", lambda _dados: False)
-        versoes.mesclar([_DO_PS5], "pc:shortcuts_1")
+        versoes.mesclar([_DO_PS5], "pc:shortcuts_1", respostas.append)
     assert (_comum(pc), _comum(ps)) == (("beaten", 4, "do pc"), ("playing", 2, "do ps5"))
-    versoes.mesclar([_DO_PS5], "pc:shortcuts_1")
+    versoes.mesclar([_DO_PS5], "pc:shortcuts_1", respostas.append)
     monkeypatch.setattr(dados, "_gravar", lambda _dados: False)
-    versoes.separar([_DO_PS5, "pc:shortcuts_1"])
+    versoes.separar([_DO_PS5, "pc:shortcuts_1"], respostas.append)
+    assert respostas == [False, True, False]  # quem pediu avisa a pessoa
+    assert versoes.mesclas() == {_DO_PS5: "pc:shortcuts_1"}
     assert _comum(pc) == _comum(ps) == ("beaten", 4, "do pc")
     assert ps.antes_da_mescla is not None
 
@@ -882,8 +919,8 @@ def test_mesclar_e_separar_nunca_perdem_o_que_estava_escrito(app_qt, monkeypatch
         monkeypatch.setattr(versoes, "_estado", versoes._Estado())  # noqa: SLF001
         lido = {"titulos": {f"{_CONTA}:{_PS5}": titulo}, "mesclas": {}}
         monkeypatch.setattr(dados, "guardados", lambda lido=lido: lido)
-        monkeypatch.setattr(dados, "mesclar", lambda item, com, lido=lido: lido["mesclas"].update({item: com}))
-        monkeypatch.setattr(dados, "separar", lambda item, lido=lido: lido["mesclas"].update({item: "solo"}))
+        monkeypatch.setattr(dados, "mesclar", lambda itens, com, lido=lido: lido["mesclas"].update(dict.fromkeys(itens, com)) or lido)
+        monkeypatch.setattr(dados, "separar", lambda itens, lido=lido: lido["mesclas"].update(dict.fromkeys(itens, "solo")) or lido)
         ps = Jogo({"game_id": _ID5, "source": "playstation", "name": "Outro nome", "executable": "", "notes": "ps"})
         pc = Jogo({"game_id": "s_1", "source": "s", "name": "Elden Ring", "executable": "x", "notes": "pc"})
         for jogo in (ps, pc):
@@ -929,13 +966,17 @@ def test_quatro_versoes_ao_acaso_nunca_perdem_o_que_estava_escrito(app_qt, monke
             "mesclas": {},
         }  # fmt: skip
 
-        def mesclar(item, com, mesclas=lido["mesclas"]):
-            mesclas[item] = com
+        def mesclar(itens, com, lido=lido):
+            lido["mesclas"].update(dict.fromkeys(itens, com))
+            return lido
 
-        def separar(item, mesclas=lido["mesclas"]):
-            for outro in [outro for outro, alvo in mesclas.items() if alvo == item]:
-                del mesclas[outro]
-            mesclas[item] = "solo"
+        def separar(itens, lido=lido):
+            mesclas = lido["mesclas"]
+            for item in itens:
+                for outro in [outro for outro, alvo in mesclas.items() if alvo == item]:
+                    del mesclas[outro]
+                mesclas[item] = "solo"
+            return lido
 
         monkeypatch.setattr(dados, "guardados", lambda lido=lido: lido)
         monkeypatch.setattr(dados, "mesclar", mesclar)
@@ -953,7 +994,7 @@ def test_quatro_versoes_ao_acaso_nunca_perdem_o_que_estava_escrito(app_qt, monke
         feito = []
         for i in range(9):
             acao, quem = sorte.choice(["editar", "limpar", "alternar", *["mesclar", "separar"] * 2]), sorte.choice([*jogos])
-            itens = [versoes._item(chave, jogo.name, jogo) for chave, jogo in jogos.items()]  # noqa: SLF001
+            itens = [versoes._item(chave, jogo) for chave, jogo in jogos.items()]  # noqa: SLF001
             juntos = [[item.chave for item in jogo.itens] for jogo in versoes.consolidar(itens, lido["mesclas"])]
             partes = next(partes for partes in juntos if quem in partes)
             escritos = {jogo.notes for jogo in jogos.values()} - {""}
@@ -1078,3 +1119,91 @@ def test_tirar_a_marca_de_zerado_do_ps_o_devolve_a_biblioteca(app):
     girar(0.03)
     assert app.cartoes() == [(_ID5, ("ps5",))]
     assert app.cartoes(app.zerados) == []
+
+
+# --- o disco fora da thread da tela --------------------------------------------------------------------
+
+
+def test_a_mescla_e_gravada_fora_da_thread_da_tela(app, monkeypatch):
+    monkeypatch.setattr(versoes, "_no_disco", _NO_DISCO)
+    _dois_jogos(app)
+    onde, respostas, gravar = [], [], dados.gravar_atomico
+    monkeypatch.setattr(dados, "gravar_atomico", lambda *a: onde.append(threading.current_thread()) or gravar(*a))
+    versoes.mesclar([_DO_PS5], "pc:shortcuts_1", respostas.append)
+    assert len(app.cartoes()) == 2  # até gravar, nada muda na tela
+    for _ in range(50):
+        girar(0.02)
+        if respostas:
+            break
+    assert respostas == [True]
+    assert onde and threading.main_thread() not in onde
+    assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
+
+
+def test_reler_depois_da_sincronizacao_so_refaz_os_grupos_se_algo_mudou(app, monkeypatch):
+    app.pc()
+    app.sincronizar(_titulo(segundos=100))
+    refeitos, refazer = [], versoes._refazer  # noqa: SLF001
+    monkeypatch.setattr(versoes, "_refazer", lambda *a: refeitos.append(1) or refazer(*a))
+    versoes.reler()
+    assert refeitos == []
+    dados.registrar(_CONTA, [_titulo(segundos=200)], 1_700_000_100)
+    versoes.reler()
+    assert refeitos == [1] and versoes.tempo_e_ultima(app.ps())[0] == 200
+
+
+def test_o_nome_editado_no_app_decide_a_juncao(app):
+    app.pc(nome="Directive 8020")
+    app.sincronizar(_titulo(nome="The Dark Pictures: D8020"))
+    assert len(app.cartoes()) == 2
+    _mudar(app.ps(), name="Directive 8020")
+    girar(0.03)
+    assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
+
+
+def test_arquivo_da_2_3_0_com_o_jogo_do_ps_renomeado_continua_num_cartao_so(app):
+    """Na 2.3.0 só o nome da Sony juntava as versões: renomear o do PlayStation não separava nada."""
+    app.pc()
+    app.sincronizar(_titulo())
+    _mudar(app.ps(), name="Elden Ring (meu console)")
+    titulo = {
+        "nome": "ELDEN RING™", "plataforma": "ps5", "imagem": "", "vezes": 4, "primeira": 1_650_000_000, "ultima": 1_700_000_000,
+        "segundos": 7200,
+    }  # fmt: skip
+    conta = {"nome": "jogador", "totais": {_PS5: 7200}, "partida_pendente": False, "sincronizado_em": 1_700_000_000, "trofeus": {}}
+    arquivo = {"versao": 1, "contas": {_CONTA: conta}, "titulos": {f"{_CONTA}:{_PS5}": titulo}, "mesclas": {}}
+    (shared.app_dir / "playstation.json").write_text(json.dumps(arquivo, ensure_ascii=False, indent=1), encoding="utf-8")
+    sessao = {"item": f"ps:{_CONTA}:{_PS5}", "end": 1_690_000_000, "seconds": 1800}
+    (shared.app_dir / "playstation_sessions.jsonl").write_text(json.dumps(sessao) + "\n", encoding="utf-8")
+    versoes._estado = versoes._Estado()  # noqa: SLF001  (o app abre de novo)
+    versoes.recalcular()
+    girar(0.03)
+    assert app.cartoes() == [("shortcuts_1", ("pc", "ps5"))]
+    assert dados.guardados() == arquivo
+    assert [(item.total, item.sessoes) for item in dados.itens()] == [(7200, [(1_690_000_000, 1800)])]
+    # A sincronização seguinte conta só o que passou do total da 2.3.0.
+    dados.registrar(_CONTA, [_titulo(segundos=7260)], 1_700_003_600)
+    assert dados.itens()[0].sessoes[1:] == [(1_700_003_600, 60)]
+
+
+def test_mescla_na_hora_de_fechar_e_aplicada_e_pode_ser_desfeita(app, monkeypatch):
+    monkeypatch.setattr(versoes, "_no_disco", _NO_DISCO)
+    pc, ps = _dois_jogos(app)
+    versoes.mesclar([_DO_PS5], "pc:shortcuts_1")
+    versoes.encerrar()  # sem passar pelo ciclo de eventos
+    assert _comum(ps) == ("beaten", 4, "do pc") and ps.antes_da_mescla is not None
+    versoes.separar([_DO_PS5])
+    versoes.encerrar()
+    assert (_comum(pc), _comum(ps)) == (("beaten", 4, "do pc"), ("playing", 2, "do ps5"))
+
+
+def test_duas_mesclas_seguidas_ficam_as_duas(app, monkeypatch):
+    monkeypatch.setattr(versoes, "_no_disco", _NO_DISCO)
+    _dois_jogos(app)
+    app.sincronizar(_titulo(), _titulo(_PS4, "D8020", "ps4"))
+    respostas = []
+    for chave in (f"ps:{_CONTA}:{_PS5}", f"ps:{_CONTA}:{_PS4}"):
+        versoes.mesclar([chave], "pc:shortcuts_1", respostas.append)
+    versoes.encerrar()
+    assert respostas == [True, True]
+    assert app.cartoes() == [("shortcuts_1", ("pc", "ps5", "ps4"))]

@@ -1,5 +1,6 @@
 """Cálculo do tempo consolidado: nomes, mesclagem, períodos de calendário, agrupamentos e hábitos."""
 
+from dataclasses import replace
 from datetime import date, datetime
 
 from kyron.utils.tempo_de_jogo import (
@@ -46,12 +47,41 @@ def _item(chave: str, nome: str, plataforma: str = "pc", total: int = 0, sessoes
 def test_normalizar_tira_sufixos_pt_e_en():
     assert normalizar_nome("ELDEN RING™ Deluxe Edition") == normalizar_nome("Elden Ring") == "elden ring"
     assert normalizar_nome("Death Stranding - Director's Cut") == "death stranding"
-    assert normalizar_nome("Final Fantasy VII Remake – Edição Definitiva") == "final fantasy vii remake"
+    assert normalizar_nome("Final Fantasy VII Remake – Edição Definitiva") == "final fantasy 7 remake"
     assert normalizar_nome("Ghost of Tsushima PS4 & PS5") == "ghost of tsushima"
     assert normalizar_nome("The Witcher 3: Wild Hunt — Game of the Year Edition") == "the witcher 3 wild hunt"
     assert normalizar_nome("Pokémon®") == "pokemon"
+    assert normalizar_nome("Tom Clancy’s The Division®2") == normalizar_nome("Tom Clancy's The Division 2")
+    assert normalizar_nome("PAC-MAN™'s World") == normalizar_nome("PAC-MAN's World")
     # Só sufixo: não esvazia o nome.
     assert normalizar_nome("Deluxe Edition") == "deluxe edition"
+
+
+def test_normalizar_iguala_e_comercial_romanos_e_extenso():
+    assert normalizar_nome("Ratchet & Clank") == normalizar_nome("Ratchet and Clank")
+    assert normalizar_nome("FINAL FANTASY VII") == normalizar_nome("Final Fantasy 7") != normalizar_nome("Final Fantasy")
+    assert normalizar_nome("The Last of Us Part I") == normalizar_nome("The Last of Us Part 1")
+    assert normalizar_nome("It Takes Two") == normalizar_nome("It Takes 2")
+    assert normalizar_nome("Metro 2033 Redux") == normalizar_nome("Metro 2033")
+
+
+def test_x_isolado_e_letra_e_nao_dez():
+    for x, dez in (("Mega Man X", "Mega Man 10"), ("Mega Man X Deluxe Edition", "Mega Man 10"), ("Mega Man X 2", "Mega Man 10 2")):
+        assert normalizar_nome(x) != normalizar_nome(dez)
+    assert normalizar_nome("FINAL FANTASY X") == normalizar_nome("Final Fantasy X Remastered")
+    assert normalizar_nome("Final Fantasy XII") == normalizar_nome("Final Fantasy 12")
+    itens = [_item("pc:1", "Mega Man X"), _item("ps:c:A", "Mega Man 10", "ps4"), _item("ps:c:B", "MEGA MAN X", "ps4")]
+    assert sorted(_juntos(itens, {})) == [["pc:1", "ps:c:B"], ["ps:c:A"]]
+
+
+def test_numero_igual_junta_as_plataformas_mas_nunca_dois_do_pc():
+    itens = [
+        _item("pc:1", "Final Fantasy VII"),
+        _item("pc:2", "Final Fantasy 7"),
+        _item("ps:c:A", "FINAL FANTASY 7", "ps5"),
+        _item("ps:c:B", "FINAL FANTASY VIII", "ps4"),
+    ]
+    assert sorted(_juntos(itens, {})) == [["pc:1", "ps:c:A"], ["pc:2"], ["ps:c:B"]]
 
 
 def test_consolidar_junta_pc_ps4_ps5():
@@ -262,3 +292,28 @@ def test_ano_de_uma_data_em_qualquer_formato():
     assert ano_de("") is None
     assert ano_de(None) is None
     assert ano_de("12345") is None
+
+
+def test_o_nome_editado_junta_mas_nunca_desfaz_a_juncao_do_original():
+    hades, outro = _item("pc:1", "Hades"), _item("pc:0", "Meu Hades")
+    editado = replace(_item("ps:c:H5", "Meu Hades", "ps5"), nome_original="HADES™")
+    for itens in ([hades, outro, editado], [editado, outro, hades]):
+        assert sorted(_juntos(itens, {})) == [["pc:0"], ["pc:1", "ps:c:H5"]]
+    # Sem jogo do PC pelo nome original, vale o editado, e as versões já juntas vão com ele.
+    ps4 = _item("ps:c:H4", "Hades", "ps4")
+    for itens in ([outro, editado, ps4], [ps4, editado, outro]):
+        assert _juntos(itens, {}) == [["pc:0", "ps:c:H4", "ps:c:H5"]]
+    assert sorted(_juntos([outro, editado], {"ps:c:H5": "solo"})) == [["pc:0"], ["ps:c:H5"]]
+
+
+def test_a_versao_do_ps_fica_com_o_relancamento_do_mesmo_nome():
+    """Dois jogos no PC: o sufixo de um relançamento não leva a versão do PlayStation para o outro."""
+    itens = [_item("pc:1", "Skyrim"), _item("pc:2", "Skyrim Special Edition"), _item("ps:c:S", "Skyrim Special Edition PS4", "ps4")]
+    assert sorted(_juntos(itens, {})) == [["pc:1"], ["pc:2", "ps:c:S"]]
+    itens[1].na_biblioteca = False
+    assert sorted(_juntos(itens, {})) == [["pc:1", "ps:c:S"], ["pc:2"]]
+
+
+def test_normalizar_nao_depende_do_e():
+    assert normalizar_nome("Ratchet & Clank") == normalizar_nome("Ratchet Clank")
+    assert normalizar_nome("Hades PS5 & PS4") == "hades"

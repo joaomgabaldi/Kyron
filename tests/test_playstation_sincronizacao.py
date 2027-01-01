@@ -43,12 +43,24 @@ def test_nao_sincroniza_antes_de_uma_hora(listadas, monkeypatch):
     agora = [1_800_000_000]
     monkeypatch.setattr(sincronizacao.time, "time", lambda: agora[0])
 
-    assert sincronizacao.talvez() is True
+    avisados = []
+    sincronizacao.ao_terminar(lambda: avisados.append(True))
+    sincronizacao.talvez()
+    antes = len(avisados)
     agora[0] += 3599
-    assert sincronizacao.talvez() is False
+    sincronizacao.talvez()
+    assert (len(listadas), len(avisados)) == (1, antes)
     agora[0] += 1
-    assert sincronizacao.talvez() is True
+    sincronizacao.talvez()
     assert len(listadas) == 2
+
+
+def test_o_disco_so_e_lido_na_thread(monkeypatch, listadas):
+    pendentes = []
+    monkeypatch.setattr(sincronizacao, "_iniciar", pendentes.append)
+    monkeypatch.setattr(dados, "ler_json", lambda _caminho: pytest.fail("leu o disco na thread da tela"))
+    sincronizacao.talvez()
+    assert len(pendentes) == 1
 
 
 def test_relogio_que_volta_nao_trava_a_sincronizacao(listadas, monkeypatch):
@@ -56,31 +68,34 @@ def test_relogio_que_volta_nao_trava_a_sincronizacao(listadas, monkeypatch):
     monkeypatch.setattr(sincronizacao.time, "time", lambda: agora[0])
     sincronizacao.talvez()
     agora[0] -= 86400
-
-    assert sincronizacao.talvez() is True
+    sincronizacao.talvez()
+    assert len(listadas) == 2
 
 
 def test_forcar_ignora_o_intervalo(listadas):
-    assert sincronizacao.talvez() is True
-    assert sincronizacao.talvez(forcar=True) is True
+    sincronizacao.talvez()
+    sincronizacao.talvez(forcar=True)
     assert len(listadas) == 2
 
 
 def test_sem_conta_nao_comeca(listadas, monkeypatch):
     monkeypatch.setattr(sincronizacao.conta, "id_da_conta", lambda: None)
 
-    assert sincronizacao.talvez(forcar=True) is False
+    sincronizacao.talvez(forcar=True)
     assert listadas == []
 
 
 def test_uma_de_cada_vez(listadas, monkeypatch):
-    pendentes = []
-    monkeypatch.setattr(sincronizacao, "_iniciar", pendentes.append)
+    def listar(_acesso):
+        sincronizacao.talvez(forcar=True)  # outra, com a primeira em curso
+        listadas.append(1)
+        return [_titulo()]
 
-    assert sincronizacao.talvez(forcar=True) is True
-    assert sincronizacao.talvez(forcar=True) is False
-    pendentes[0]()
-    assert sincronizacao.talvez(forcar=True) is True
+    monkeypatch.setattr(sincronizacao.api, "listar_titulos", listar)
+    sincronizacao.talvez(forcar=True)
+    assert len(listadas) == 1
+    sincronizacao.talvez(forcar=True)
+    assert len(listadas) == 2
 
 
 def test_falha_de_rede_nao_grava(monkeypatch, caplog):
@@ -91,12 +106,13 @@ def test_falha_de_rede_nao_grava(monkeypatch, caplog):
     avisados = []
     sincronizacao.ao_terminar(lambda: avisados.append(True))
 
-    assert sincronizacao.talvez() is True
+    sincronizacao.talvez()
     assert not (shared.app_dir / "playstation.json").exists()
     assert avisados == [True]
     assert "segredo" not in caplog.text
     # Sem gravar, a próxima tentativa não espera uma hora.
-    assert sincronizacao.talvez() is True
+    sincronizacao.talvez()
+    assert avisados == [True, True]
 
 
 def test_token_recusado_renova_uma_vez(monkeypatch):
@@ -128,21 +144,23 @@ def test_conectar_a_conta_sincroniza_na_hora(monkeypatch):
     pedidos = []
     monkeypatch.setattr(sincronizacao, "talvez", lambda forcar=False: pedidos.append(forcar))
 
-    contas._dados_da_loja("playstation").ao_conectar()  # noqa: SLF001
+    contas._dados_da_loja("playstation", lambda *_textos: None).ao_conectar()  # noqa: SLF001
 
     assert pedidos == [True]
 
 
-def test_arquivo_ilegivel_nao_poe_nada_na_biblioteca(listadas, monkeypatch):
+def test_arquivo_de_versao_mais_nova_nao_busca_nem_poe_nada_na_biblioteca(listadas, monkeypatch):
     importados = []
     monkeypatch.setattr(sincronizacao.biblioteca, "importar", importados.append)
     caminho = shared.app_dir / "playstation.json"
-    caminho.write_text("{nao é json", encoding="utf-8")
+    caminho.write_text('{"versao": 99}', encoding="utf-8")
 
+    sincronizacao.talvez()
+    assert listadas == []  # nada do que viesse seria gravado
     sincronizacao.talvez(forcar=True)
 
     assert importados == []
-    assert caminho.read_text(encoding="utf-8") == "{nao é json"
+    assert caminho.read_text(encoding="utf-8") == '{"versao": 99}'
 
 
 def test_falha_da_psn_nao_mexe_na_biblioteca(monkeypatch):
@@ -220,10 +238,11 @@ def test_falha_nos_trofeus_nao_mexe_no_resto(listadas, monkeypatch, caplog):
         raise RuntimeError("segredo")
 
     monkeypatch.setattr(sincronizacao.trofeus, "atualizar", estoura)
-    assert sincronizacao.talvez(forcar=True) is True
+    sincronizacao.talvez(forcar=True)
     assert len(dados.itens()) == 1
     assert "RuntimeError" in caplog.text and "segredo" not in caplog.text
-    assert sincronizacao.talvez(forcar=True) is True
+    sincronizacao.talvez(forcar=True)
+    assert len(listadas) == 2
 
 
 def test_sem_titulos_novos_da_psn_nao_ha_trofeus(monkeypatch):
