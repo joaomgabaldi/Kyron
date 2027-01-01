@@ -38,12 +38,12 @@ def period_range(
     dele só há dias vazios); o início nunca é anterior à primeira sessão.
     """
     first = min(
-        (max(0, entry["end"] - entry["seconds"]) for entry in sessions),
+        (entry["end"] if entry.get("so_o_dia") else max(0, entry["end"] - entry["seconds"]) for entry in sessions),
         default=None,
     )
     # O dia do último segundo jogado: uma sessão que termina à meia-noite em ponto não abre um dia vazio a mais.
     last = max(
-        (max(0, entry["end"] - (1 if entry["seconds"] else 0)) for entry in sessions),
+        (max(0, entry["end"] - (1 if entry["seconds"] and not entry.get("so_o_dia") else 0)) for entry in sessions),
         default=None,
     )
     # Uma sessão "no futuro" (relógio adiantado, arquivo editado) não pode inverter a faixa nem passar de hoje.
@@ -100,8 +100,9 @@ def nice_step(max_hours: float) -> float:
 
 
 def format_hours(hours: float) -> str:
-    """"1,5 h" — a vírgula decimal do resto da interface."""
-    return f"{hours:g} h".replace(".", ",")
+    """"1,5 h", só com as casas que o valor tem."""
+    casas = len(f"{hours:g}".partition(".")[2])
+    return f"{idioma.decimal(hours, casas)} h"
 
 
 PAGINA = 100

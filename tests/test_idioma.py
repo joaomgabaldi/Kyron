@@ -80,3 +80,20 @@ def test_qm_corrompido_fica_em_portugues(tmp_path, monkeypatch):
     (tmp_path / "kyron_en.qm").write_bytes(b"lixo")
     monkeypatch.setenv("KYRON_IDIOMA", "en")
     assert idioma.ativar(tmp_path) == "pt-BR"
+
+
+def test_numeros_com_o_separador_do_idioma(monkeypatch):
+    from kyron.conquistas.progresso import porcentagem_em_texto  # noqa: PLC0415
+    from kyron.session_history import format_hours  # noqa: PLC0415
+    from kyron.utils.busca_do_seletor import tamanho_baixado  # noqa: PLC0415
+    from kyron.utils.hltb import format_hltb_time  # noqa: PLC0415
+
+    def textos():
+        return [
+            *map(format_hours, (0, 0.25, 1.5, 24)), format_hltb_time(81000), format_hltb_time(57600),
+            porcentagem_em_texto(12.3), tamanho_baixado(1536 * 1024, None), idioma.decimal(1234.5),
+        ]  # fmt: skip
+
+    assert textos() == ["0 h", "0,25 h", "1,5 h", "24 h", "22,5 h", "16 h", "12,3%", "1,5 MB", "1234,5"]
+    monkeypatch.setattr(idioma, "_atual", "en")
+    assert textos() == ["0 h", "0.25 h", "1.5 h", "24 h", "22.5 h", "16 h", "12.3%", "1.5 MB", "1234.5"]

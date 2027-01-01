@@ -23,8 +23,9 @@ String equality is too brittle (``Game™``, ``Game: Definitive Edition``, ``VI`
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass
+
+from kyron.utils.texto import sem_acento_nem_caixa
 
 SCORE_EXACT = 100  # same game, same edition
 SCORE_EDITION = 90  # same game, a repackaged edition of it
@@ -37,38 +38,61 @@ CONFIDENT_SCORE = SCORE_EDITION
 # Palavras sem identidade própria, descartadas dos dois lados ("Witcher 3" vs "The Witcher 3").
 _STOPWORDS = frozenset({"the", "a", "an", "of", "and"})
 
-_EDITION_WORDS = frozenset(
+# Os sufixos de uma edição do mesmo jogo, em inglês e português: a lista única, também de `tempo_de_jogo` e `wallhaven`.
+# Só o que continua sendo o mesmo jogo: "Legendary Edition" (Mass Effect) e "Collection" reúnem vários.
+SUFIXOS_DE_EDICAO: tuple[str, ...] = (
+    "remastered",
+    "remaster",
+    "remasterizado",
+    "remasterizada",
+    "redux",
+    "enhanced",
+    "enhanced edition",
+    "goty",
+    "goty edition",
+    "game of the year",
+    "game of the year edition",
+    "jogo do ano",
+    "edição jogo do ano",
+    "deluxe",
+    "deluxe edition",
+    "digital deluxe edition",
+    "edição deluxe",
+    "definitive edition",
+    "edição definitiva",
+    "complete edition",
+    "edição completa",
+    "ultimate edition",
+    "edição suprema",
+    "gold edition",
+    "edição de ouro",
+    "anniversary edition",
+    "edição de aniversário",
+    "special edition",
+    "edição especial",
+    "standard edition",
+    "edição padrão",
+    "director's cut",
+    "versão do diretor",
+    "ps4 & ps5",
+    "ps4",
+    "ps5",
+)
+
+# Soltas, entre as palavras que sobram depois do título numa loja; as dos sufixos acima somam-se a elas em `_EDITION_WORDS`.
+_OUTRAS_PALAVRAS_DE_EDICAO = frozenset(
     {
-        "edition",
         "editions",
-        "goty",
-        "year",
-        "game",
-        "definitive",
-        "complete",
         "collection",
-        "deluxe",
-        "ultimate",
         "premium",
-        "anniversary",
-        "enhanced",
         "extended",
-        "remastered",
-        "remaster",
         "hd",
         "4k",
-        "redux",
         "director",
-        "directors",
-        "cut",
-        "standard",
-        "gold",
         "platinum",
         "legacy",
         "classic",
         "original",
-        "special",
-        "digital",
         "full",
         "version",
         "pc",
@@ -128,7 +152,8 @@ _NUMBER_WORDS = {
     "seven": 7, "eight": 8, "nine": 9, "ten": 10,
 }  # fmt: skip
 
-_TRADEMARK_RE = re.compile("[™®©]")  # ™ ® ©
+# Colada à palavra seguinte ("The Division®2"), a marca separa as duas.
+_TRADEMARK_RE = re.compile(r"[™®©℠]+(?=(\w)?)")
 _APOSTROPHE_RE = re.compile("['’ʼ´`]")
 # Separa em tudo que não é caractere de palavra (unicode) e no underscore, que serve de separador em nomes de arquivo.
 # Uma classe [^a-z0-9] apagaria scripts não-latinos: "ペルソナ5" viraria ["5"] e casaria com qualquer título japonês com um 5.
@@ -141,26 +166,23 @@ _POSSESSIVE_PREFIX_RE = re.compile(r"^[^:\-–—]{1,30}['’]s\s")
 _MAX_BRANDING_PREFIX_WORDS = 2
 
 
-def _strip_accents(text: str) -> str:
-    """Acentos viram a base ASCII (``Pokémon`` → ``Pokemon``)."""
-    decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
+def tokenize(title: str, x_e_numero: bool = True) -> list[str]:
+    """Tokens comparáveis de ``title``, com todo numeral canonizado. Apóstrofos são apagados (``Spacer's`` → ``spacers``), não trocados por espaço.
 
-
-def tokenize(title: str) -> list[str]:
-    """Tokens comparáveis de ``title``, com todo numeral canonizado. Apóstrofos são apagados (``Spacer's`` → ``spacers``), não trocados por espaço."""
-    text = _strip_accents(_TRADEMARK_RE.sub("", title or ""))
-    text = _APOSTROPHE_RE.sub("", text).casefold()
+    ``x_e_numero=False``: um "X" sozinho continua letra, para quem junta jogos sem perguntar ("Mega Man X" não é o 10)."""
+    # As marcas e os apóstrofos antes: sem acento, "™" viraria "tm" e "´", um espaço.
+    text = _APOSTROPHE_RE.sub("", _TRADEMARK_RE.sub(lambda marca: " " if marca[1] else "", title or ""))
+    text = sem_acento_nem_caixa(text)
     text = text.replace("&", " and ")
     tokens = [token for token in _NON_ALNUM_RE.split(text) if token]
 
     canonical = []
     for index, token in enumerate(tokens):
         is_last = index == len(tokens) - 1
-        if token.isdigit():
+        if token.isdecimal():  # `isdigit` aceita algarismos que `int` recusa ("፩")
             # Sem zeros à esquerda ("07" = "7"), mantendo o "0".
             canonical.append(str(int(token)))
-        elif token in _ROMAN_NUMERALS:
+        elif token in _ROMAN_NUMERALS and (x_e_numero or token != "x"):
             canonical.append(str(_ROMAN_NUMERALS[token]))
         elif token in _NUMBER_WORDS:
             canonical.append(str(_NUMBER_WORDS[token]))
@@ -172,16 +194,19 @@ def tokenize(title: str) -> list[str]:
     return canonical
 
 
+_EDITION_WORDS = _OUTRAS_PALAVRAS_DE_EDICAO.union(*map(tokenize, SUFIXOS_DE_EDICAO))
+
+
 def numeric_signature(tokens: list[str]) -> list[str]:
     """Os tokens numéricos em ordem, o que identifica uma sequência (``Left 4 Dead`` é ``["4"]``, ``Left 4 Dead 2`` é ``["4", "2"]``)."""
-    return [token for token in tokens if token.isdigit()]
+    return [token for token in tokens if token.isdecimal()]
 
 
 def core_words(tokens: list[str]) -> list[str]:
     return [
         token
         for token in tokens
-        if not token.isdigit() and token not in _STOPWORDS
+        if not token.isdecimal() and token not in _STOPWORDS
     ]
 
 

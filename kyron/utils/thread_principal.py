@@ -8,8 +8,10 @@ De qualquer thread, inclusive da principal, a função é enfileirada e roda no 
 """
 
 import threading
+import weakref
 from typing import Any, Callable
 
+import shiboken6
 from PySide6.QtCore import QObject, Qt, Signal
 
 
@@ -41,3 +43,19 @@ def na_thread_principal(funcao: Callable[..., Any], *args: Any) -> None:
             raise RuntimeError("na_thread_principal: a ponte ainda não existe; chame uma vez da thread principal")
         _ponte = _Ponte()
     _ponte._chamar.emit((funcao, args))  # noqa: SLF001
+
+
+def entregar_ao_objeto(fraco: "weakref.ref[Any]", funcao: Callable[..., Any], *args: Any) -> None:
+    """Agenda ``funcao(objeto, *args)`` na thread principal, se o objeto ainda existir quando a vez chegar.
+
+    Para a thread de trabalho de um modelo, que só guarda ``weakref.ref(self)`` e assim não o prende na memória:
+    ``entregar_ao_objeto(fraco, Modelo._mostrar, geracao, dados)``. Objeto coletado, ou ``QObject`` já destruído pelo Qt:
+    a entrega é descartada. Se ele fechou ou começou outra busca, quem confere é a função.
+    """
+    na_thread_principal(_entregar, fraco, funcao, args)
+
+
+def _entregar(fraco: "weakref.ref[Any]", funcao: Callable[..., Any], args: tuple) -> None:
+    objeto = fraco()
+    if objeto is not None and shiboken6.isValid(objeto):
+        funcao(objeto, *args)

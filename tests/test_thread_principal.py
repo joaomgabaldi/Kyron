@@ -7,13 +7,14 @@
 import threading
 import types
 import time
+import weakref
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
 
 from kyron.store.managers.async_manager import AsyncManager
 from kyron.store.pipeline import Pipeline
-from kyron.utils.na_tela import entregar_na_tela
-from kyron.utils.thread_principal import eh_thread_principal, na_thread_principal
+from kyron.utils.thread_principal import eh_thread_principal, entregar_ao_objeto, na_thread_principal
 
 
 def _rodar_ate(condicao, limite=5.0):
@@ -142,13 +143,13 @@ def test_encerrar_descarta_sem_quebrar_quem_chama(app_qt, monkeypatch):
 
 
 def test_entrega_passa_na_frente_do_redesenho_continuo(app_qt):
-    """`entregar_na_tela` chega à thread principal mesmo com algo sempre pronto no laço (um spinner animando)."""
+    """A entrega chega à thread principal mesmo com algo sempre pronto no laço (um spinner animando)."""
     ocupado = QTimer()
     ocupado.setInterval(0)
     ocupado.timeout.connect(lambda: None)
     ocupado.start()
     visto = []
-    thread = threading.Thread(target=lambda: entregar_na_tela(lambda: visto.append(eh_thread_principal())))
+    thread = threading.Thread(target=lambda: na_thread_principal(lambda: visto.append(eh_thread_principal())))
     thread.start()
     thread.join()
     try:
@@ -164,10 +165,52 @@ def test_entregas_da_mesma_thread_chegam_na_ordem(app_qt):
 
     def trabalho():
         for numero in range(5):
-            entregar_na_tela(vistos.append, numero)
+            na_thread_principal(vistos.append, numero)
 
     thread = threading.Thread(target=trabalho)
     thread.start()
     thread.join()
     assert _rodar_ate(lambda: len(vistos) == 5)
     assert vistos == [0, 1, 2, 3, 4]
+
+
+class _Alvo(QObject):
+    def __init__(self):
+        super().__init__()
+        self.visto = []
+
+    def receber(self, *args):
+        self.visto.append((args, eh_thread_principal()))
+
+
+def test_entrega_ao_objeto_vivo(app_qt):
+    alvo = _Alvo()
+    thread = threading.Thread(target=entregar_ao_objeto, args=(weakref.ref(alvo), _Alvo.receber, 1, "a"))
+    thread.start()
+    thread.join()
+    assert _rodar_ate(lambda: alvo.visto)
+    assert alvo.visto == [((1, "a"), True)]
+
+
+def test_entrega_a_objeto_que_ja_se_foi_e_descartada(app_qt):
+    chamadas = []
+    coletado, destruido = _Alvo(), _Alvo()
+    for alvo in (coletado, destruido):
+        entregar_ao_objeto(weakref.ref(alvo), lambda _alvo: chamadas.append(1))
+    shiboken6.delete(destruido)  # o objeto Python continua; o do Qt, não
+    del alvo, coletado
+    fim = []
+    na_thread_principal(fim.append, 1)
+    assert _rodar_ate(lambda: fim)
+    assert chamadas == []
+
+
+def test_entrega_a_objeto_comum(app_qt):
+    """Nem todo modelo é `QObject`."""
+
+    class Comum:
+        visto = False
+
+    comum = Comum()
+    entregar_ao_objeto(weakref.ref(comum), lambda alvo: setattr(alvo, "visto", True))
+    assert _rodar_ate(lambda: comum.visto)

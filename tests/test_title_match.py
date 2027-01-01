@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from kyron.utils.title_match import (  # noqa: E402
     compare_titles,
     rank_candidates,
+    tokenize,
 )
 
 # Verbatim store search output, so these tests keep describing what the API
@@ -327,6 +328,26 @@ class TestDirectionality(unittest.TestCase):
             with self.subTest(pair=(left, right)):
                 self.assertEqual(0, compare_titles(left, right).score)
                 self.assertEqual(0, compare_titles(right, left).score)
+
+
+class TestUnusualCharacters(unittest.TestCase):
+    def test_a_digit_int_refuses_does_not_break_the_comparison(self):
+        self.assertEqual(["jogo", "፩"], tokenize("Jogo ፩"))
+        self.assertFalse(compare_titles("Hades", "Hades ፩").confident)
+
+    def test_other_decimal_digits_are_numbers(self):
+        self.assertTrue(compare_titles("Hades ２", "Hades II").confident)
+
+
+class TestPortugueseEditions(unittest.TestCase):
+    def test_portuguese_edition_suffixes_are_editions(self):
+        for titulo in ("Hades Edição Definitiva", "Hades: Edição Jogo do Ano", "Hades Remasterizado", "Hades - Versão do Diretor"):
+            with self.subTest(titulo=titulo):
+                self.assertTrue(compare_titles("Hades", titulo).confident)
+
+    def test_a_compilation_is_not_an_edition(self):
+        """"Legendary Edition" de Mass Effect são três jogos."""
+        self.assertFalse(compare_titles("Mass Effect", "Mass Effect Legendary Edition").confident)
 
 
 class TestNonLatinScripts(unittest.TestCase):

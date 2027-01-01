@@ -30,12 +30,9 @@ from html.parser import HTMLParser
 # pylint: disable=protected-access
 # O leitor de digests é dono do transporte e das convenções de data e título do feed.
 from kyron.utils.updates_feed import (
-    FEED_URL,
-    _MAX_FEED_BYTES,
     _MAX_TITLE_CHARS,
     _parse_timestamp,
     _safe_url,
-    fetch_feed_text,
     is_update_digest,
     parse_xml,
 )
@@ -167,10 +164,3 @@ def parse_news(xml_text: str) -> list[NewsPost]:
     posts.sort(key=lambda post: post.timestamp, reverse=True)
     logging.debug("Repack feed yielded %d news posts", len(posts))
     return posts
-
-
-def fetch_news(
-    url: str = FEED_URL, timeout: float = 15, max_bytes: int = _MAX_FEED_BYTES
-) -> list[NewsPost]:
-    """Baixa e lê o feed. Levanta ``requests.RequestException`` em falha de rede; quem chama a trata como "nada novo"."""
-    return parse_news(fetch_feed_text(url, timeout, max_bytes))

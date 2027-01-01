@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from kyron.utils import rate_limiter
 from kyron.utils.rate_limiter import PickHistory, RateLimiter
 
 
@@ -88,3 +89,41 @@ def test_spacing_respects_the_documented_limit():
     period = limiter.refill_period_seconds / limiter.refill_period_tokens
 
     assert limiter.refill_spacing >= period
+
+
+class _SemRecarga(Limiter):
+    def refill_thread_func(self):
+        pass
+
+
+@pytest.mark.parametrize("adiantado", [30, 3 * 3600, float("inf")])
+def test_restored_history_from_a_fast_clock_waits_at_most_one_period(adiantado):
+    limiter = _SemRecarga(seeded=[time.time() + adiantado] * 10)
+    assert limiter.n_tokens == 0, "o histórico restaurado ainda custa tokens"
+    assert limiter.refill_spacing <= 6  # 60 s para os 10 que restam do período
+
+
+def test_future_entries_expire_after_one_period(monkeypatch):
+    agora = [1_000_000.0]
+    monkeypatch.setattr(rate_limiter, "time", lambda: agora[0])
+    history = PickHistory(60)
+    history.add(agora[0] + 10_000)
+    assert len(history) == 1
+    agora[0] += 61
+    assert len(history) == 0
+
+
+def test_clock_set_back_while_running_keeps_the_pace(monkeypatch):
+    agora = [1_000_000.0]
+    monkeypatch.setattr(rate_limiter, "time", lambda: agora[0])
+    limiter = _SemRecarga()
+    limiter.pick_history.add(*[agora[0]] * 10)
+    agora[0] -= 3600
+    assert limiter.refill_spacing <= 6
+
+
+def test_full_history_waits_at_most_one_period(monkeypatch):
+    agora = [1_000_000.0]
+    monkeypatch.setattr(rate_limiter, "time", lambda: agora[0])
+    limiter = _SemRecarga(seeded=[agora[0] + 500] * 20)
+    assert 59 <= limiter.refill_spacing <= 60

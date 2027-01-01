@@ -89,3 +89,12 @@ def test_fetch_usa_o_transporte_comum(monkeypatch):
     monkeypatch.setattr(elamigos_feed, "fetch_feed_text", lambda url: _PAGINA)
     monkeypatch.setattr(elamigos_feed, "time", lambda: _AGORA)
     assert elamigos_feed.fetch_elamigos()
+
+
+def test_link_quebrado_nao_derruba_a_pagina():
+    pagina = (
+        '<h1>07.11.2026</h1><h3>Bom ElAmigos <a href="data/b.html">DOWNLOAD</a></h3>'
+        '<h3>Ruim ElAmigos <a href="http://[x">DOWNLOAD</a></h3>'
+    )
+    posts = parse_page(pagina, now=timegm((2026, 11, 8, 0, 0, 0)))
+    assert [(post.title, post.url) for post in posts] == [("Bom", "https://elamigos.site/data/b.html"), ("Ruim", "")]

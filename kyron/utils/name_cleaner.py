@@ -63,10 +63,9 @@ _SHORTCUT_SUFFIX_RE = re.compile(
     r"(shortcut|atalho|acceso\s+directo|raccourci|verkn[üu]pfung)\s*$",
     re.IGNORECASE,
 )
-_LAUNCH_PREFIX_RE = re.compile(
-    r"^\s*(play|launch|start|jogar|iniciar)\s+", re.IGNORECASE
-)
-_DIRECTX_PHRASE_RE = re.compile(r"\bdirectx\s*1?[0-2]\b", re.IGNORECASE)
+# "Play" e "Start" ficam: há jogos que começam assim ("Start Again", "Play Together").
+_LAUNCH_PREFIX_RE = re.compile(r"^\s*(launch|jogar|iniciar)\s+", re.IGNORECASE)
+_DIRECTX_PHRASE_RE = re.compile(r"\bdirectx\s*(?:[7-9]|1[0-2])\b", re.IGNORECASE)
 _WS_RE = re.compile(r"\s{2,}")
 _SEARCH_SEPARATORS_RE = re.compile(r"[-–—:;,./]+")
 # Apóstrofos tipográficos viram o ASCII nas buscas: as lojas indexam a forma reta ("Assassin’s" não achava nada).

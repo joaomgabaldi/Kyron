@@ -21,7 +21,7 @@ def _abrir_negando(monkeypatch, vezes: int) -> list[int]:
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", abrir)
-    monkeypatch.setattr(ler_json.time, "sleep", lambda _s: None)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
     return chamadas
 
 
@@ -41,6 +41,22 @@ def test_acesso_negado_de_vez_levanta(tmp_path, monkeypatch):
 
     with pytest.raises(PermissionError):
         ler_json.ler_json(arquivo)
+
+
+def test_texto_le_com_a_mesma_insistencia(tmp_path, monkeypatch):
+    arquivo = tmp_path / "a.jsonl"
+    arquivo.write_text("é\n{}", encoding="utf-8")
+    chamadas = _abrir_negando(monkeypatch, 2)
+
+    assert ler_json.ler_texto(arquivo) == "é\n{}"
+    assert len(chamadas) == 3
+
+
+def test_arquivo_ausente_falha_na_hora(tmp_path, monkeypatch):
+    chamadas = _abrir_negando(monkeypatch, 0)
+    with pytest.raises(FileNotFoundError):
+        ler_json.ler_json(tmp_path / "a.json")
+    assert len(chamadas) == 1
 
 
 def test_logo_lido_durante_a_troca_nao_vira_aviso(app_dirs, monkeypatch, caplog):

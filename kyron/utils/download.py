@@ -20,12 +20,20 @@
 """Lê corpos HTTP para a memória com limite de tamanho.
 
 O limite evita que uma URL gigante esgote a memória; a leitura em fluxo o impõe mesmo quando o servidor mente
-sobre (ou omite) o Content-Length. O timeout não limita o tamanho, só o silêncio entre bytes.
+sobre (ou omite) o Content-Length. O ``timeout`` não limita a duração, só o silêncio entre bytes: para isso há o
+``prazo_total``, em segundos, contado do começo da leitura do corpo; ao passar dele, levanta ``requests.Timeout``
+(com o servidor mudo, só quando o ``timeout`` também vence).
+
+Redirecionamentos são seguidos, menos os que desceriam de ``https`` para ``http`` e os que levariam a outro endereço um
+cabeçalho próprio (um ``AuthToken``) ou o corpo do pedido: esses levantam :class:`RedirecionamentoRecusado`. Quem envia
+credenciais e não espera redirecionamento passa ``allow_redirects=False`` e recebe a própria resposta 3xx.
 """
 
 import threading
 import time
-from typing import Any, Callable, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator, Optional
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -41,6 +49,14 @@ MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
 # Quem mostra o progresso redesenha a cada chamada; dez por segundo bastam.
 INTERVALO_DO_PROGRESSO = 0.1
+
+# Os que podem seguir para outro endereço: nada secreto, ou (os dois últimos) já retirados pelo `requests`.
+_CABECALHOS_SEM_SEGREDO = frozenset(
+    {
+        "user-agent", "accept", "accept-encoding", "accept-language", "connection", "content-type", "content-length",
+        "authorization", "cookie",
+    }
+)  # fmt: skip
 
 _local = threading.local()
 
@@ -62,6 +78,71 @@ class ResponseTooLargeError(requests.RequestException):
     """
 
 
+class RedirecionamentoRecusado(requests.RequestException):
+    """O servidor mandou seguir para um endereço que exporia o pedido."""
+
+
+def _conferir_redirecionamento(response: requests.Response, **_kwargs: Any) -> None:
+    """Gancho de resposta: roda a cada salto, antes de o `requests` seguir para o próximo."""
+    if not response.is_redirect:
+        return
+    try:
+        de, para = urlsplit(response.url), urlsplit(urljoin(response.url, response.headers["Location"]))
+    except ValueError as erro:
+        response.close()
+        raise RedirecionamentoRecusado("invalid redirect address") from erro
+    pedido = response.request
+    leva_segredo = any(nome.lower() not in _CABECALHOS_SEM_SEGREDO for nome in pedido.headers) or (
+        response.status_code in (307, 308) and pedido.body
+    )
+    if (de.scheme == "https" and para.scheme != "https") or (leva_segredo and de.netloc.lower() != para.netloc.lower()):
+        response.close()
+        # Sem o endereço inteiro: a consulta pode trazer um código de acesso, e a mensagem vai para o log.
+        raise RedirecionamentoRecusado(f"refused redirect from {de.scheme}://{de.hostname} to {para.scheme}://{para.hostname}")
+
+
+def _com_conferencia(kwargs: dict[str, Any]) -> dict[str, Any]:
+    if not kwargs.get("allow_redirects", True):
+        return kwargs
+    return {**kwargs, "hooks": {"response": _conferir_redirecionamento}}
+
+
+@contextmanager
+def _prazo(response: requests.Response, segundos: Optional[float]) -> Iterator[threading.Event]:
+    """Corta a leitura da ``response`` depois de ``segundos``; o evento diz se cortou.
+
+    De outra thread, porque a leitura só volta com o pedaço inteiro: quem envia um byte por vez a seguraria por horas.
+    """
+    cortou = threading.Event()
+    if segundos is None:
+        yield cortou
+        return
+
+    def cortar() -> None:
+        cortou.set()
+        try:
+            response.raw.shutdown()
+        except Exception:  # noqa: BLE001  (a leitura acabou neste instante: não há o que cortar)
+            pass
+
+    relogio = threading.Timer(segundos, cortar)
+    relogio.daemon = True
+    relogio.start()
+    try:
+        yield cortou
+    except DownloadCancelado:
+        raise
+    except Exception as erro:
+        if cortou.is_set():
+            raise requests.Timeout(f"body took longer than {segundos} s") from erro
+        raise
+    finally:
+        relogio.cancel()
+    # Sem tamanho declarado, o corte parece o fim normal do corpo.
+    if cortou.is_set():
+        raise requests.Timeout(f"body took longer than {segundos} s")
+
+
 def _get(url: str, **kwargs: Any) -> requests.Response:
     """``requests.get`` pela sessão da própria thread, reaproveitando conexões.
 
@@ -72,7 +153,7 @@ def _get(url: str, **kwargs: Any) -> requests.Response:
     if session is None:
         session = _local.session = requests.Session()
     try:
-        return session.get(url, **kwargs)
+        return session.get(url, **_com_conferencia(kwargs))
     finally:
         # Cookie (país, sessão da Steam) não pode mudar a resposta seguinte.
         session.cookies.clear()
@@ -82,6 +163,7 @@ def read_capped(
     response: requests.Response,
     max_bytes: int,
     ao_progredir: Optional[Callable[[int], None]] = None,
+    prazo_total: Optional[float] = None,
 ) -> bytes:
     """Lê um corpo em fluxo (``stream=True``), levantando :class:`ResponseTooLargeError` acima de ``max_bytes``.
 
@@ -90,26 +172,29 @@ def read_capped(
     buffer = bytearray()
     ultima: Optional[float] = None
     informado = 0
-    for chunk in response.iter_content(chunk_size=64 * 1024):
-        buffer.extend(chunk)
-        if len(buffer) > max_bytes:
-            raise ResponseTooLargeError(f"body exceeded {max_bytes} bytes")
-        if ao_progredir is not None:
-            agora = time.monotonic()
-            if ultima is None or agora - ultima >= INTERVALO_DO_PROGRESSO:
-                ultima = agora
-                informado = len(buffer)
-                ao_progredir(informado)
+    with _prazo(response, prazo_total) as cortou:
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if cortou.is_set():
+                break
+            buffer.extend(chunk)
+            if len(buffer) > max_bytes:
+                raise ResponseTooLargeError(f"body exceeded {max_bytes} bytes")
+            if ao_progredir is not None:
+                agora = time.monotonic()
+                if ultima is None or agora - ultima >= INTERVALO_DO_PROGRESSO:
+                    ultima = agora
+                    informado = len(buffer)
+                    ao_progredir(informado)
     # O fim sempre chega a quem mostra o progresso, senão a barra para nos últimos MB.
     if ao_progredir is not None and informado != len(buffer):
         ao_progredir(len(buffer))
     return bytes(buffer)
 
 
-def _with_body(response: requests.Response, max_bytes: int) -> requests.Response:
+def _with_body(response: requests.Response, max_bytes: int, prazo_total: Optional[float]) -> requests.Response:
     """Lê a ``response`` sob o limite e guarda o corpo nela; fecha-a se a leitura falhar ou passar de ``max_bytes``."""
     try:
-        body = read_capped(response, max_bytes)
+        body = read_capped(response, max_bytes, prazo_total=prazo_total)
     except BaseException:
         response.close()
         raise
@@ -119,17 +204,17 @@ def _with_body(response: requests.Response, max_bytes: int) -> requests.Response
 
 
 def get_capped(
-    url: str, max_bytes: int = MAX_RESPONSE_BYTES, **kwargs: Any
+    url: str, max_bytes: int = MAX_RESPONSE_BYTES, prazo_total: Optional[float] = None, **kwargs: Any
 ) -> requests.Response:
     """Um GET cujo corpo é lido sob o limite antes de voltar. Levanta :class:`ResponseTooLargeError` acima de ``max_bytes``."""
-    return _with_body(_get(url, stream=True, **kwargs), max_bytes)
+    return _with_body(_get(url, stream=True, **kwargs), max_bytes, prazo_total)
 
 
 def request_capped(
-    method: str, url: str, max_bytes: int = MAX_RESPONSE_BYTES, **kwargs: Any
+    method: str, url: str, max_bytes: int = MAX_RESPONSE_BYTES, prazo_total: Optional[float] = None, **kwargs: Any
 ) -> requests.Response:
     """Como :func:`get_capped` para qualquer método, em conexão nova: leva credenciais e não divide sessão com as capas."""
-    return _with_body(requests.request(method, url, stream=True, **kwargs), max_bytes)
+    return _with_body(requests.request(method, url, stream=True, **_com_conferencia(kwargs)), max_bytes, prazo_total)
 
 
 def download_bytes(
@@ -137,6 +222,7 @@ def download_bytes(
     timeout: float = 10,
     max_bytes: int = MAX_IMAGE_BYTES,
     ao_progredir: Optional[Callable[[int, Optional[int]], None]] = None,
+    prazo_total: Optional[float] = None,
 ) -> bytes:
     """Baixa ``url`` para a memória, abortando acima de ``max_bytes``.
 
@@ -160,7 +246,7 @@ def download_bytes(
             total = None
 
         if ao_progredir is None:
-            return read_capped(response, max_bytes)
+            return read_capped(response, max_bytes, prazo_total=prazo_total)
         return read_capped(
-            response, max_bytes, lambda recebido: ao_progredir(recebido, total)
+            response, max_bytes, lambda recebido: ao_progredir(recebido, total), prazo_total
         )

@@ -42,7 +42,7 @@ from time import time
 from typing import Optional
 from xml.etree import ElementTree
 
-import requests
+from kyron.utils.download import get_capped
 
 # O TLS importa: tudo o que este módulo devolve é confiado adiante (nomes guiam o casador, URLs vão ao JSON do jogo e ao
 # navegador, corpos são exibidos). Em texto claro um proxy poderia reescrever os três, então o feed só é lido por https.
@@ -380,27 +380,20 @@ def fetch_feed_text(
     Shared by the digest parser here and :mod:`kyron.utils.news_feed`, so the transport (cap, user agent,
     encoding fallback) exists once. Raises ``requests.RequestException``; callers treat a failed poll as "no news".
     """
-    with requests.get(
+    with get_capped(
         url,
+        max_bytes,
         timeout=timeout,
-        stream=True,
         headers={"User-Agent": _USER_AGENT, "Accept": "application/rss+xml, */*"},
     ) as response:
         response.raise_for_status()
-
-        buffer = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            buffer.extend(chunk)
-            if len(buffer) > max_bytes:
-                logging.warning("Repack feed exceeded %d bytes; truncating", max_bytes)
-                break
 
         # `response.encoding` é palpite do requests: sem charset explícito devolve ISO-8859-1 (RFC 2616) e estraga um feed UTF-8,
         # e um título com mojibake não casa mais com o da biblioteca. Só vale o cabeçalho que declara charset.
         content_type = response.headers.get("Content-Type", "")
         declared = response.encoding if "charset=" in content_type.lower() else None
 
-    return _decode(bytes(buffer), declared)
+        return _decode(response.content, declared)
 
 
 def _decode(raw: bytes, declared: Optional[str]) -> str:
@@ -420,10 +413,3 @@ def _declared_xml_encoding(raw: bytes) -> Optional[str]:
         rb"""\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._\-]+)["']""", raw[:512]
     )
     return match.group(1).decode("ascii", errors="replace") if match else None
-
-
-def fetch_feed(
-    url: str = FEED_URL, timeout: float = 15, max_bytes: int = _MAX_FEED_BYTES
-) -> list[UpdatePost]:
-    """Download and parse the feed into digest posts. Raises as :func:`fetch_feed_text`."""
-    return parse_feed(fetch_feed_text(url, timeout, max_bytes))

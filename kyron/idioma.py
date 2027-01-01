@@ -114,11 +114,11 @@ def primeiro_dia_da_semana() -> int:
     return 1 if _atual == "pt-BR" else 7
 
 
-def decimal(valor: float) -> str:
-    """Uma casa decimal, com o separador do idioma e sem separador de milhar ("1234,5" / "1234.5")."""
+def decimal(valor: float, casas: int = 1) -> str:
+    """O número com ``casas`` decimais, com o separador do idioma e sem separador de milhar ("1234,5" / "1234.5")."""
     local = qlocale()
     local.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
-    return local.toString(valor, "f", 1)
+    return local.toString(float(valor), "f", casas)
 
 
 _LOJAS = {

@@ -19,9 +19,11 @@ instead of the spoiler header, which found no titles at all.
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from kyron.utils import updates_feed  # noqa: E402
 from kyron.utils.title_match import CONFIDENT_SCORE, compare_titles  # noqa: E402
 from kyron.utils.updates_feed import (  # noqa: E402
     extract_entries,
@@ -222,6 +224,36 @@ class TestDoctypeGuard(unittest.TestCase):
 
         doc = '<?xml version="1.0"?><!-- gerado às 3h --><rss><channel/></rss>'
         self.assertIsNotNone(parse_xml(doc))
+
+
+class TestTransport(unittest.TestCase):
+    def _baixar(self, corpo, tipo):
+        import requests
+
+        resposta = requests.Response()
+        resposta.status_code, resposta._content = 200, corpo
+        resposta.headers["Content-Type"] = tipo
+        resposta.encoding = requests.utils.get_encoding_from_headers(resposta.headers)
+        with mock.patch.object(updates_feed, "get_capped", return_value=resposta) as pedido:
+            return updates_feed.fetch_feed_text(), pedido
+
+    def test_goes_through_the_shared_download(self):
+        texto, pedido = self._baixar("<rss>Pokémon</rss>".encode(), "application/rss+xml")
+        self.assertEqual("<rss>Pokémon</rss>", texto)
+        self.assertEqual(updates_feed.FEED_URL, pedido.call_args.args[0])
+        self.assertIn("User-Agent", pedido.call_args.kwargs["headers"])
+
+    def test_declared_charset_wins(self):
+        texto, _pedido = self._baixar("Pokémon".encode("latin-1"), "text/xml; charset=ISO-8859-1")
+        self.assertEqual("Pokémon", texto)
+
+    def test_an_oversized_feed_is_a_failure_not_a_cut_document(self):
+        import requests
+
+        with mock.patch("kyron.utils.download._get") as pedido:
+            pedido.return_value.iter_content = lambda chunk_size: iter([b"x" * 11])
+            with self.assertRaises(requests.RequestException):
+                updates_feed.fetch_feed_text(max_bytes=10)
 
 
 if __name__ == "__main__":

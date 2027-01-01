@@ -85,6 +85,8 @@ def versoes_do_teste(monkeypatch):
     from kyron.playstation import versoes  # noqa: PLC0415
 
     monkeypatch.setattr(versoes, "_estado", versoes._Estado())  # noqa: SLF001
+    monkeypatch.setattr(versoes, "_no_disco", lambda trabalho, depois: depois(trabalho()))  # sem thread
+    monkeypatch.setattr(versoes.dados, "_situacao", "")
 
 
 @pytest.fixture(autouse=True)
@@ -148,7 +150,7 @@ def app_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(
         shared, "tuya_conta_arquivo", tmp_path / "tuya_conta.json", raising=False
     )
-    return types.SimpleNamespace(
+    yield types.SimpleNamespace(
         root=tmp_path,
         games=games,
         covers=covers,
@@ -156,6 +158,10 @@ def app_dirs(tmp_path, monkeypatch):
         wallpapers=wallpapers,
         logs=logs,
     )
+    # O que ainda está na fila é deste teste: na pasta do seguinte, seria um jogo a mais.
+    from kyron.store.managers import async_manager  # noqa: PLC0415
+
+    async_manager.esperar_gravacoes()
 
 
 @pytest.fixture(autouse=True)
@@ -433,6 +439,12 @@ def sem_navegador_de_verdade(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_espera_do_disco(monkeypatch):
+    """O `fsync` do `gravar_atomico` só serve a uma queda de energia; num disco lento, atrasaria cada gravação dos testes."""
+    monkeypatch.setattr("os.fsync", lambda _descritor: None)
+
+
+@pytest.fixture(autouse=True)
 def sem_rede(monkeypatch):
     """Tudo do app sai por `requests`; o envio vira uma falha de conexão."""
     import requests  # noqa: PLC0415
@@ -607,6 +619,14 @@ class FakeGame:
         self.ludusavi_nome = overrides.pop("ludusavi_nome", "")
         self.saves_local_desconhecido_avisado = overrides.pop("saves_local_desconhecido_avisado", False)
         self.backup_dos_saves_desligado = overrides.pop("backup_dos_saves_desligado", False)
+        self.ausente = overrides.pop("ausente", False)
+        self.removido_em = overrides.pop("removido_em", 0)
+        self.zerado_removido = overrides.pop("zerado_removido", False)
+        self.preterido = overrides.pop("preterido", False)
+        self.incorporado = overrides.pop("incorporado", None)
+        self.marcas = overrides.pop("marcas", None)
+        self.capa_manual = overrides.pop("capa_manual", False)
+        self.capa_da_sessao = None
         for key, value in overrides.items():
             setattr(self, key, value)
         self.base_source = self.source.split("_")[0]
@@ -623,13 +643,29 @@ class FakeGame:
     def update(self) -> None:
         self.updates += 1
 
+    def marcar_removido(self, ausente=False) -> None:
+        from kyron.jogo import Jogo  # noqa: PLC0415
+
+        Jogo.marcar_removido(self, ausente)
+
+    def restaurar(self) -> None:
+        from kyron.jogo import Jogo  # noqa: PLC0415
+
+        Jogo.restaurar(self)
+
+    def carimbar(self) -> None:
+        pass
+
+    def receber(self, campo, valor, marca) -> None:  # noqa: ARG002
+        setattr(self, campo, valor)
+
     def update_values(self, data: dict) -> None:
         for key, value in data.items():
             setattr(self, key, value)
 
     @property
     def zerado(self) -> bool:
-        return self.removed and not self.blacklisted and self.status == "beaten"
+        return self.removed and not self.blacklisted and self.status == "beaten" and not (self.zerado_removido or self.preterido)
 
     def get_cover_path(self) -> Path | None:
         from kyron.utils.save_cover import ANIMATED_SUFFIXES  # noqa: PLC0415

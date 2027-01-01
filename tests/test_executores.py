@@ -18,7 +18,7 @@ from PySide6.QtCore import QCoreApplication
 
 from kyron import shared
 from kyron.jogo import Jogo
-from kyron.store.managers import async_manager
+from kyron.store.managers import async_manager, file_manager
 from kyron.store.managers.file_manager import FileManager
 
 _RAIZ = Path(__file__).resolve().parent.parent
@@ -40,13 +40,13 @@ def _jogo(i):
 
 
 def test_encerrar_espera_as_gravacoes(monkeypatch):
-    principal = FileManager.main
+    gravar = file_manager.gravar_atomico
 
-    def lento(self, game, dados):
+    def lento(destino, conteudo):
         time.sleep(0.2)
-        principal(self, game, dados)
+        gravar(destino, conteudo)
 
-    monkeypatch.setattr(FileManager, "main", lento)
+    monkeypatch.setattr(file_manager, "gravar_atomico", lento)
     gerente = FileManager()
     for i in range(3):
         gerente.process_game(_jogo(i), {}, lambda _m: None)

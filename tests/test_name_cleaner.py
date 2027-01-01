@@ -53,6 +53,23 @@ class TestBracketedNoise(unittest.TestCase):
         )
 
 
+class TestPrefixesAndDirectX(unittest.TestCase):
+    def test_every_directx_version_goes_whole(self) -> None:
+        for versao in range(7, 13):
+            with self.subTest(versao=versao):
+                self.assertEqual("Hades", clean_game_name(f"Hades DirectX {versao}"))
+
+    def test_titles_that_start_like_a_command_are_kept(self) -> None:
+        for nome in ("Start Again", "Play Together"):
+            with self.subTest(nome=nome):
+                self.assertEqual(nome, clean_game_name(nome))
+
+    def test_launcher_verbs_are_dropped(self) -> None:
+        for nome in ("Launch Hades", "Jogar Hades", "Iniciar Hades"):
+            with self.subTest(nome=nome):
+                self.assertEqual("Hades", clean_game_name(nome))
+
+
 class TestUnbracketedWords(unittest.TestCase):
     def test_pc_is_kept_when_part_of_the_title(self) -> None:
         # The reason "pc" is bracket-only noise: stripping it everywhere would

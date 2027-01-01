@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 
 import winsound
 
+from kyron.utils.texto import sem_acento_nem_caixa
+
 if TYPE_CHECKING:  # `ordem` e `shared` puxam o Qt: aqui só a tipagem, para o módulo ficar sem Qt nem gi
     from kyron.modelos.ordem import Linha
 
@@ -81,9 +83,8 @@ def jogos_da_biblioteca(linhas: Iterable[Linha]) -> list[Linha]:
     que só existem no PlayStation, que não abrem daqui.
     """
     visiveis = [linha for linha in linhas if not linha.removido and "pc" in linha.plataformas]
-    # Duas ordenações estáveis: nome crescente primeiro, depois jogado_em decrescente.
-    visiveis.sort(key=lambda linha: linha.nome.casefold())
-    visiveis.sort(key=lambda linha: linha.jogado_em, reverse=True)
+    # A mesma ordem de `ordem.chave` no modo "last_played".
+    visiveis.sort(key=lambda linha: (-linha.jogado_em, sem_acento_nem_caixa(linha.nome), linha.jogo_id))
     return visiveis
 
 

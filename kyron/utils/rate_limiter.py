@@ -25,7 +25,11 @@ from typing import Any, Sized
 
 
 class PickHistory(Sized):
-    """Conta quantas retiradas houve num período."""
+    """Conta quantas retiradas houve num período.
+
+    Os instantes são os do relógio do Windows, para valerem entre execuções. Um que está no futuro (o relógio estava
+    adiantado e foi corrigido) passa a valer como feito agora: ainda custa um token e vence em um período.
+    """
 
     period: int
 
@@ -41,7 +45,7 @@ class PickHistory(Sized):
         now = time()
         cutoff = now - self.period
         with self.timestamps_lock:
-            self.timestamps = [entry for entry in self.timestamps if entry > cutoff]
+            self.timestamps = [min(entry, now) for entry in self.timestamps if entry > cutoff]
 
     def add(self, *new_timestamps: float) -> None:
         """Sem argumentos, adiciona o instante atual."""
@@ -59,11 +63,7 @@ class PickHistory(Sized):
     def start(self) -> float:
         self.remove_old_entries()
         with self.timestamps_lock:
-            try:
-                entry = self.timestamps[0]
-            except IndexError:
-                entry = time()
-        return entry
+            return min(self.timestamps, default=time())
 
     def copy_timestamps(self) -> list[float]:
         self.remove_old_entries()
@@ -137,17 +137,15 @@ class RateLimiter(AbstractContextManager):
 
     @property
     def refill_spacing(self) -> float:
-        """O intervalo de recarga atual: mesmo após uma rajada, o limite do período não é excedido."""
+        """O intervalo de recarga atual, de no máximo um período: mesmo após uma rajada, o limite não é excedido."""
         tokens_left = self.refill_period_tokens - len(self.pick_history)  # type: ignore
         seconds_left = self.pick_history.start + self.refill_period_seconds - time()  # type: ignore
-        try:
-            spacing_seconds = seconds_left / tokens_left
-        except ZeroDivisionError:
-            # Sem tokens restantes: espera o fim do período
-            spacing_seconds = seconds_left
+        # Sem tokens restantes: espera o fim do período
+        spacing_seconds = seconds_left / tokens_left if tokens_left > 0 else seconds_left
 
         natural_spacing = self.refill_period_seconds / self.refill_period_tokens
-        return max(natural_spacing, spacing_seconds)
+        # O relógio pode recuar entre as leituras acima.
+        return min(max(natural_spacing, spacing_seconds), self.refill_period_seconds)
 
     def refill(self) -> None:
         sleep(self.refill_spacing)

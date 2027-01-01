@@ -144,7 +144,10 @@ def _post(stamp: int, text: str, href: Optional[str]) -> Optional[NewsPost]:
     title = _GROUP_RE.sub("", _MARK_RE.sub("", text)).strip(" +")
     if len(title) < 2:
         return None
-    url = _safe_url(urljoin(PAGE_URL, href)) if href else ""
+    try:
+        url = _safe_url(urljoin(PAGE_URL, href)) if href else ""
+    except ValueError:  # endereço malformado ("http://[x"): a linha fica, sem o link
+        url = ""
     return NewsPost(
         identifier=url or title,
         timestamp=stamp,

@@ -13,6 +13,7 @@ O atraso corre numa ``threading.Timer``; quem dispara é sempre a thread princip
 import threading
 from typing import Any, Optional
 
+from kyron import idioma
 from kyron.utils.download import DownloadCancelado
 from kyron.utils.thread_principal import na_thread_principal
 
@@ -25,7 +26,7 @@ def _tamanho(n: int) -> str:
     kb = -(-n // 1024)
     if kb < 1024:
         return f"{kb} KB"
-    return f"{n / _MB:.1f} MB".replace(".", ",")
+    return f"{idioma.decimal(n / _MB)} MB"
 
 
 def tamanho_baixado(recebido: int, total: Optional[int]) -> str:

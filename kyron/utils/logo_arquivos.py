@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from kyron import shared
+from kyron.utils.gravar_atomico import apagar_insistindo
 
 IMAGE_SUFFIXES = (".png", ".webp", ".jpg", ".jpeg")
 
@@ -20,7 +21,7 @@ def remove_logo(game_id: str, keep: Optional[str] = None) -> None:
     for suffix in IMAGE_SUFFIXES:
         path = shared.logos_dir / f"{game_id}{suffix}"
         if path.name != keep:
-            path.unlink(missing_ok=True)
+            apagar_insistindo(path)
 
     if keep is None:
-        sidecar_path(game_id).unlink(missing_ok=True)
+        apagar_insistindo(sidecar_path(game_id))

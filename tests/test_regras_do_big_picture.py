@@ -364,3 +364,12 @@ def test_embaralhar_sem_capas_nao_toca(tiques):
 def test_som_e_o_aprovado():
     dados = (DADOS / "sons" / "tique.wav").read_bytes()
     assert hashlib.sha256(dados).hexdigest() == "5b894a70465ead3b6a74724c3fd1c5a4c17d5b5bc7b737cd2c8762d64c3ac9ef"
+
+
+def test_mesma_ordem_da_grade_com_acentos():
+    from kyron.modelos import ordem  # noqa: PLC0415
+
+    linhas = [_linha("3", nome="Zelda"), _linha("2", nome="Ésquilo"), _linha("4", nome="Alien"), _linha("1", nome="Alien")]
+    grade = sorted(linhas, key=lambda linha: ordem.chave(linha, "last_played"))
+    assert [linha.jogo_id for linha in regras.jogos_da_biblioteca(linhas)] == [linha.jogo_id for linha in grade]
+    assert [linha.jogo_id for linha in grade] == ["1", "4", "2", "3"]

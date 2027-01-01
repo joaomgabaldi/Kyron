@@ -4,6 +4,8 @@
 
 """Regras puras de ordenação, filtro e opções da biblioteca (sem Qt)."""
 
+from dataclasses import replace
+
 from kyron.jogo import Jogo
 from kyron.modelos import ordem
 from kyron.modelos.ordem import Linha
@@ -153,6 +155,19 @@ def test_busca_acha_anotacao_e_publicadora():
 
 def test_busca_acha_desenvolvedora():
     assert ordem.passa(_linha("a", desenvolvedora="Nintendo"), "ninten", "", "", "")
+
+
+def test_busca_ignora_acentos_e_espacos_nas_pontas():
+    linha = _linha("a", "Pokémon Legends", anotacoes="Fase da agua")
+    for texto in ("pokemon", "pokémon ", " POKÉMON", "água", "   "):
+        assert ordem.passa(linha, texto, "", "", ""), texto
+    assert not ordem.passa(linha, "legends fase", "", "", ""), "um campo não emenda no outro"
+
+
+def test_busca_acompanha_a_linha_trocada():
+    linha = _linha("a", "Pokémon")
+    assert ordem.passa(linha, "pokemon", "", "", "")
+    assert not ordem.passa(replace(linha, nome="Hades"), "pokemon", "", "", "")
 
 
 def test_busca_ignora_caixa():

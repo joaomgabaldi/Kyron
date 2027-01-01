@@ -1,12 +1,15 @@
 """As consultas online reaproveitam a conexão da thread e não carregam cookie."""
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import requests
 
 from kyron.utils import download
+
+_ENVIAR = requests.sessions.Session.send  # antes da recusa do conftest
 
 
 @pytest.fixture
@@ -83,7 +86,8 @@ def test_request_capped_guarda_o_corpo_para_json_e_text(monkeypatch):
     monkeypatch.setattr(requests, "request", falso)
     lida = download.request_capped("POST", "http://x/", timeout=5, data={"k": "v"})
     assert lida is resposta and lida.json() == {"a": 1} and lida.text == '{"a": 1}'
-    assert chamadas == [("POST", "http://x/", {"stream": True, "timeout": 5, "data": {"k": "v"}})]
+    metodo, url, opcoes = chamadas[0]
+    assert (metodo, url, opcoes["stream"], opcoes["timeout"], opcoes["data"]) == ("POST", "http://x/", True, 5, {"k": "v"})
 
 
 def test_request_capped_acima_do_teto_levanta_e_fecha(monkeypatch):
@@ -197,6 +201,151 @@ def test_sem_callback_nao_le_o_relogio(monkeypatch):
     monkeypatch.setattr(download, "_get", lambda *_a, **_k: _Baixando([b"ab"]))
     monkeypatch.setattr(download.time, "monotonic", lambda: pytest.fail("leu o relógio"))
     assert download.download_bytes("http://x/") == b"ab"
+
+
+# endregion
+
+
+# region Redirecionamento
+
+
+@pytest.fixture
+def redes(monkeypatch):
+    """``{endereço: (status, Location)}``; devolve o dicionário e os pedidos que saíram. O resto responde 200."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    rotas, pedidos = {}, []
+
+    def enviar(_self, pedido, **_kwargs):
+        pedidos.append(pedido)
+        resposta = requests.Response()
+        resposta.status_code, destino = rotas.get(pedido.url, (200, None))
+        if destino:
+            resposta.headers["Location"] = destino
+        resposta.request, resposta.url = pedido, pedido.url
+        resposta.raw = SimpleNamespace(
+            stream=lambda *_a, **_k: iter([b"ok"]), release_conn=lambda: None, close=lambda: None, read=lambda *_a, **_k: b""
+        )
+        return resposta
+
+    # Com o adaptador falso nada sai do processo; a recusa do conftest fica em `Session.send`.
+    monkeypatch.setattr(requests.sessions.Session, "send", _ENVIAR)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", enviar)
+    return rotas, pedidos
+
+
+_CHAMADAS = [
+    lambda url, **k: download.get_capped(url, **k),
+    lambda url, **k: download.request_capped("GET", url, **k),
+]
+
+
+@pytest.mark.parametrize("chamar", [*_CHAMADAS, lambda url: download.download_bytes(url)])
+def test_nao_desce_de_https_para_http(redes, chamar):
+    rotas, pedidos = redes
+    rotas["https://a.example/1"] = (302, "https://b.example/2")
+    rotas["https://b.example/2"] = (301, "http://b.example/3")
+    with pytest.raises(requests.RequestException):
+        chamar("https://a.example/1")
+    assert [p.url for p in pedidos] == ["https://a.example/1", "https://b.example/2"]
+
+
+@pytest.mark.parametrize("chamar", _CHAMADAS)
+def test_segue_os_redirecionamentos_comuns(redes, chamar):
+    rotas, pedidos = redes
+    rotas["http://a.example/1"] = (301, "https://a.example/1")
+    rotas["https://a.example/1"] = (302, "//b.example/2")
+    rotas["https://b.example/2"] = (302, "/3")
+    assert chamar("http://a.example/1", headers={"User-Agent": "x", "Authorization": "t"}).content == b"ok"
+    assert pedidos[-1].url == "https://b.example/3"
+    assert "Authorization" not in pedidos[-1].headers
+
+
+@pytest.mark.parametrize("chamar", _CHAMADAS)
+def test_cabecalho_proprio_nao_vai_a_outro_endereco(redes, chamar):
+    rotas, pedidos = redes
+    rotas["https://a.example/1"] = (302, "https://a.example/2")
+    rotas["https://a.example/2"] = (302, "https://b.example/3")
+    with pytest.raises(requests.RequestException):
+        chamar("https://a.example/1", headers={"AuthToken": "segredo"})
+    assert [p.url for p in pedidos] == ["https://a.example/1", "https://a.example/2"]
+
+
+def test_corpo_do_pedido_nao_vai_a_outro_endereco(redes):
+    rotas, pedidos = redes
+    rotas["https://a.example/1"] = (307, "https://b.example/2")
+    with pytest.raises(requests.RequestException):
+        download.request_capped("POST", "https://a.example/1", data={"refresh_token": "segredo"})
+    assert len(pedidos) == 1
+
+
+def test_sem_seguir_devolve_o_redirecionamento(redes):
+    """O login das lojas lê o ``Location``, que pode ser `http://127.0.0.1` ou um esquema próprio."""
+    rotas, pedidos = redes
+    rotas["https://a.example/1"] = (302, "http://127.0.0.1/volta?code=x")
+    resposta = download.request_capped("GET", "https://a.example/1", allow_redirects=False, headers={"AuthToken": "t"})
+    assert resposta.headers["Location"] == "http://127.0.0.1/volta?code=x" and len(pedidos) == 1
+
+
+def test_endereco_de_redirecionamento_invalido_e_falha_de_rede(redes):
+    rotas, _pedidos = redes
+    rotas["https://a.example/1"] = (302, "http://[x")
+    with pytest.raises(requests.RequestException):
+        download.get_capped("https://a.example/1")
+
+
+# endregion
+
+# region Prazo total
+
+
+@pytest.fixture
+def conta_gotas():
+    """Servidor que manda um byte a cada 50 ms, sem nunca estourar o limite entre bytes."""
+    acabou = threading.Event()
+
+    class Resposta(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            self.send_response(200)
+            if self.path == "/com-tamanho":
+                self.send_header("Content-Length", "100000")
+            else:
+                self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                while not acabou.wait(0.05):
+                    self.wfile.write(b"x")
+            except OSError:
+                pass
+            self.close_connection = True
+
+        def log_message(self, *_args):
+            pass
+
+    servico = ThreadingHTTPServer(("127.0.0.1", 0), Resposta)
+    servico.daemon_threads = True
+    threading.Thread(target=servico.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{servico.server_port}"
+    acabou.set()
+    servico.shutdown()
+    servico.server_close()
+
+
+@pytest.mark.parametrize("caminho", ["/com-tamanho", "/sem-tamanho"])
+@pytest.mark.parametrize("baixar", [download.download_bytes, download.get_capped])
+def test_prazo_total_corta_quem_envia_aos_poucos(conta_gotas, caminho, baixar):
+    inicio = time.monotonic()
+    with pytest.raises(requests.Timeout):
+        baixar(conta_gotas + caminho, timeout=5, prazo_total=0.4)
+    assert time.monotonic() - inicio < 3
+
+
+def test_prazo_total_folgado_nao_muda_nada(servidor):
+    url, _conexoes, _cookies = servidor
+    assert download.download_bytes(url, timeout=5, prazo_total=30) == b"ok"
+    assert download.request_capped("GET", url, timeout=5, prazo_total=30).content == b"ok"
 
 
 # endregion

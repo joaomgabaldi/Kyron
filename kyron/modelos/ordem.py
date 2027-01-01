@@ -6,7 +6,6 @@
 jogo; o modelo e os proxies (`biblioteca.py`) só as aplicam."""
 
 import functools
-import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
@@ -18,6 +17,7 @@ from kyron.playstation import versoes
 from kyron.playstation.versoes import Versao
 from kyron.utils import copias_animadas, miniaturas
 from kyron.utils.steam import parse_release_date
+from kyron.utils.texto import sem_acento_nem_caixa
 
 MODOS = (
     "last_played", "a-z", "z-a", "released_newest", "released_oldest",
@@ -55,6 +55,11 @@ class Linha:
     pode_abrir: bool = True
     # As versões que o cartão junta (vazio com uma só): o tempo é a soma delas, e a data, a mais nova.
     versoes: tuple[Versao, ...] = ()
+
+    @functools.cached_property
+    def procuravel(self) -> str:
+        """Os campos em que a busca olha, um por linha; guardado porque cada tecla passa por todos os jogos."""
+        return sem_acento_nem_caixa("\n".join((self.nome, self.desenvolvedora, self.publicadora, self.anotacoes)))
 
     @classmethod
     def de(cls, jogo: Jogo) -> "Linha":
@@ -163,7 +168,7 @@ def _data_de_lancamento(linha: Linha) -> int:
 def chave(linha: Linha, modo: str, vista: str = "") -> tuple:
     """Chave de ordenação: a ordem crescente das chaves é a ordem da grade. ``vista`` como em `passa`."""
     linha = na_vista(linha, vista)
-    nome = (chave_alfabetica(linha.nome), linha.jogo_id)  # o id desempata dois jogos de mesmo nome
+    nome = (sem_acento_nem_caixa(linha.nome), linha.jogo_id)  # o id desempata dois jogos de mesmo nome
     if modo == "a-z":
         return (nome,)
     if modo == "z-a":
@@ -195,21 +200,13 @@ def passa(linha: Linha, busca: str, genero: str, ano: str, status: str, vista: s
     """
     if vista and vista not in {"pc" if plataforma == "pc" else "ps" for plataforma in linha.plataformas}:
         return False
-    if busca:
-        busca = busca.lower()
-        if not any(busca in campo.lower() for campo in (linha.nome, linha.desenvolvedora, linha.publicadora, linha.anotacoes)):
-            return False
+    if busca and sem_acento_nem_caixa(busca.strip()) not in linha.procuravel:
+        return False
     if genero and linha.genero != genero:
         return False
     if ano and str(parse_release_date(linha.lancamento)[0] or "") != ano:
         return False
     return not (status and linha.status != status)
-
-
-def chave_alfabetica(texto: str) -> str:
-    """Ordem alfabética que não exila os acentos: NFKD separa a marca da letra-base e a marca é descartada."""
-    decomposto = unicodedata.normalize("NFKD", texto.casefold())
-    return "".join(c for c in decomposto if not unicodedata.combining(c))
 
 
 def opcoes(linhas: Iterable[Linha]) -> tuple[list[str], list[str]]:
@@ -221,4 +218,4 @@ def opcoes(linhas: Iterable[Linha]) -> tuple[list[str], list[str]]:
             generos.add(linha.genero)
         if ano := parse_release_date(linha.lancamento)[0]:
             anos.add(str(ano))
-    return sorted(generos, key=lambda g: (chave_alfabetica(g), g)), sorted(anos, reverse=True)
+    return sorted(generos, key=lambda g: (sem_acento_nem_caixa(g), g)), sorted(anos, reverse=True)
