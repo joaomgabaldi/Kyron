@@ -28,7 +28,7 @@
   </requires>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="2.4.0">
+    <release version="2.4.0" date="2027-01-01">
       <description translate="no">
         <ul>
           <li>Reinstalar um jogo agora traz de volta o tempo, a nota, a anotação, a capa e o histórico de sessões.</li>
