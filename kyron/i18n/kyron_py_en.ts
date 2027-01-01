@@ -32,6 +32,37 @@
             <translation>The save copies from the backup were moved to the default folder. To use {} again, select it again in Preferences.</translation>
         </message>
         <message>
+            <source>Backup restaurado sem os caminhos de rede</source>
+            <translation>Backup restored without the network paths</translation>
+        </message>
+        <message>
+            <source>Por segurança, os caminhos de atalhos em pastas de rede não foram restaurados. Se necessário, selecione novamente a pasta de atalhos em Preferências &gt; Importação.</source>
+            <translation>For security, shortcut paths in network folders were not restored. If needed, select the shortcut folder again in Preferences &gt; Import.</translation>
+        </message>
+        <message>
+            <source>Não foi possível restaurar a cópia. Tente novamente.</source>
+            <translation>The copy could not be restored. Please try again.</translation>
+        </message>
+        <message>
+            <source>Alterações não salvas</source>
+            <translation>Unsaved changes</translation>
+        </message>
+        <message>
+            <source>Não foi possível ler alguns jogos</source>
+            <translation>Some games could not be read</translation>
+        </message>
+        <message numerus="yes">
+            <source>Os dados de {} jogo estão danificados e não foram carregados. O arquivo foi preservado em {}.</source>
+            <translation>
+                <numerusform>The data for {} game is damaged and was not loaded. The file was kept in {}.</numerusform>
+                <numerusform>The data for {} games is damaged and was not loaded. The files were kept in {}.</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Tempo de jogo do PlayStation</source>
+            <translation>PlayStation playtime</translation>
+        </message>
+        <message>
             <source>Não foi possível redefinir</source>
             <translation>Unable to reset</translation>
         </message>
@@ -62,6 +93,10 @@
         <message>
             <source>O arquivo não é um backup válido do Kyron.</source>
             <translation>The file is not a valid Kyron backup.</translation>
+        </message>
+        <message>
+            <source>Não há espaço livre em disco suficiente para restaurar este backup.</source>
+            <translation>There is not enough free disk space to restore this backup.</translation>
         </message>
         <message>
             <source>Vermelho</source>
@@ -126,6 +161,10 @@
         <message>
             <source>Assim o aviso aparece durante o jogo.</source>
             <translation>This is how the notification appears during the game.</translation>
+        </message>
+        <message>
+            <source>Não foi possível atualizar os dados da conta {}. Se o problema persistir, saia da conta nas Preferências e entre novamente.</source>
+            <translation>Could not update the data from the {} account. If the problem persists, sign out of the account in Preferences and sign in again.</translation>
         </message>
         <message>
             <source>Conquista Escondida</source>
@@ -311,6 +350,18 @@
             <translation>The file could not be read as a video.</translation>
         </message>
         <message>
+            <source>Não foi possível salvar o logo de {}.</source>
+            <translation>Could not save the logo for {}.</translation>
+        </message>
+        <message>
+            <source>Não foi possível salvar o papel de parede de {}.</source>
+            <translation>Could not save the wallpaper for {}.</translation>
+        </message>
+        <message>
+            <source>Não foi possível salvar a capa de {}.</source>
+            <translation>Could not save the cover for {}.</translation>
+        </message>
+        <message>
             <source>Português (Brasil)</source>
             <translation>Portuguese (Brazil)</translation>
         </message>
@@ -439,12 +490,72 @@
             <translation>Language and player name</translation>
         </message>
         <message>
+            <source>Não foi possível ler os dispositivos configurados. Tente novamente.</source>
+            <translation>The configured devices could not be read. Please try again.</translation>
+        </message>
+        <message>
+            <source>As credenciais foram aceitas, mas a Tuya não forneceu a lista de dispositivos. Verifique no painel da Tuya se a assinatura do serviço está ativa e se o projeto tem permissão de acesso.</source>
+            <translation>The credentials were accepted, but Tuya did not provide the device list. In the Tuya dashboard, check that the service subscription is active and that the project has access permission.</translation>
+        </message>
+        <message>
+            <source>Não encontrado na conta</source>
+            <translation>Not found in the account</translation>
+        </message>
+        <message>
             <source>Não encontrado na rede. Verifique se o dispositivo está ligado.</source>
             <translation>Not found on the network. Check that the device is turned on.</translation>
         </message>
         <message>
+            <source>Nenhum dispositivo encontrado. Confira as credenciais e a região.</source>
+            <translation>No devices found. Check the credentials and the region.</translation>
+        </message>
+        <message>
+            <source>Não foi possível salvar os dispositivos. Tente novamente.</source>
+            <translation>The devices could not be saved. Please try again.</translation>
+        </message>
+        <message>
             <source>Importação</source>
             <translation>Import</translation>
+        </message>
+        <message>
+            <source>Não foi possível ler a pasta de atalhos</source>
+            <translation>The shortcut folder could not be read</translation>
+        </message>
+        <message>
+            <source>Verifique se a pasta está disponível e tente importar novamente.</source>
+            <translation>Check that the folder is available and try importing again.</translation>
+        </message>
+        <message>
+            <source>Removido: {}</source>
+            <translation>Removed: {}</translation>
+        </message>
+        <message>
+            <source>Removidos: {}</source>
+            <translation>Removed: {}</translation>
+        </message>
+        <message>
+            <source>Desfazer</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>Não foram encontrados os atalhos de {} jogos. Deseja removê-los da biblioteca?</source>
+            <translation>The shortcuts for {} games were not found. Do you want to remove them from the library?</translation>
+        </message>
+        <message>
+            <source>Você poderá restaurá-los depois em Preferências &gt; Importação.</source>
+            <translation>You can restore them later in Preferences &gt; Import.</translation>
+        </message>
+        <message>
+            <source>Atalhos não encontrados</source>
+            <translation>Shortcuts not found</translation>
+        </message>
+        <message>
+            <source>Remover</source>
+            <translation>Remove</translation>
+        </message>
+        <message>
+            <source>Manter na biblioteca</source>
+            <translation>Keep in library</translation>
         </message>
         <message>
             <source>Aviso</source>
@@ -470,18 +581,6 @@
             <translation>Imported: {}</translation>
         </message>
         <message>
-            <source>Removido: {}</source>
-            <translation>Removed: {}</translation>
-        </message>
-        <message>
-            <source>Removidos: {}</source>
-            <translation>Removed: {}</translation>
-        </message>
-        <message>
-            <source>Desfazer</source>
-            <translation>Undo</translation>
-        </message>
-        <message>
             <source>Nenhum jogo novo encontrado</source>
             <translation>No new games found</translation>
         </message>
@@ -504,6 +603,14 @@
         <message>
             <source>O problema afeta jogos da Microsoft Store e do Game Pass. Verifique se o PowerShell está disponível e tente importar novamente.</source>
             <translation>The problem affects Microsoft Store and Game Pass games. Check that PowerShell is available and try importing again.</translation>
+        </message>
+        <message>
+            <source>Alguns atalhos não foram importados</source>
+            <translation>Some shortcuts were not imported</translation>
+        </message>
+        <message>
+            <source>O destino ou os argumentos contêm caracteres não permitidos: {}</source>
+            <translation>The target or arguments contain characters that are not allowed: {}</translation>
         </message>
         <message>
             <source>Atalhos</source>
@@ -538,6 +645,10 @@
             <translation>Wait for the save restore of {} to finish.</translation>
         </message>
         <message>
+            <source>Não foi possível iniciar {}.</source>
+            <translation>Could not start {}.</translation>
+        </message>
+        <message>
             <source>{} iniciado</source>
             <translation>{} started</translation>
         </message>
@@ -564,6 +675,17 @@
                 <numerusform>Metadata updated: {} games</numerusform>
             </translation>
         </message>
+        <message numerus="yes">
+            <source>Não foi possível obter todos os dados de {} jogo</source>
+            <translation>
+                <numerusform>Could not get all the data for {} game</numerusform>
+                <numerusform>Could not get all the data for {} games</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>{} às {}</source>
+            <translation>{} at {}</translation>
+        </message>
         <message>
             <source>Aguarde o fim do backup ou da restauração dos saves e tente novamente.</source>
             <translation>Wait for the save backup or restore to finish and try again.</translation>
@@ -581,16 +703,28 @@
             <translation>Restore this backup?</translation>
         </message>
         <message>
-            <source>Tem certeza que deseja restaurar este backup? Esta ação é irreversível.</source>
-            <translation>Are you sure you want to restore this backup? This action cannot be undone.</translation>
+            <source>Tem certeza que deseja restaurar este backup? A biblioteca, as configurações e as cópias dos saves incluídas nele substituirão as atuais. Esta ação é irreversível.</source>
+            <translation>Are you sure you want to restore this backup? The library, settings and save copies it contains will replace the current ones. This action cannot be undone.</translation>
         </message>
         <message>
             <source>Restaurar</source>
             <translation>Restore</translation>
         </message>
         <message>
+            <source>Restaurar esta cópia?</source>
+            <translation>Restore this copy?</translation>
+        </message>
+        <message>
+            <source>Tem certeza que deseja restaurar esta cópia? Os dados atuais dos jogos serão substituídos.</source>
+            <translation>Are you sure you want to restore this copy? The current game data will be replaced.</translation>
+        </message>
+        <message>
             <source>Preparando a restauração…</source>
             <translation>Preparing the restore…</translation>
+        </message>
+        <message>
+            <source>Movendo as cópias dos saves</source>
+            <translation>Moving the save copies</translation>
         </message>
         <message>
             <source>Não foi possível trocar a pasta dos saves.</source>
@@ -645,6 +779,14 @@
             <translation>Backup exported</translation>
         </message>
         <message>
+            <source>Cópia danificada</source>
+            <translation>Damaged copy</translation>
+        </message>
+        <message>
+            <source>Esta cópia está danificada e não pode ser restaurada.</source>
+            <translation>This copy is damaged and cannot be restored.</translation>
+        </message>
+        <message>
             <source>{} de {}</source>
             <translation>{} of {}</translation>
         </message>
@@ -691,6 +833,14 @@
         <message>
             <source>O login da conta Microsoft expirou. Tente novamente.</source>
             <translation>The Microsoft account sign-in expired. Please try again.</translation>
+        </message>
+        <message>
+            <source>Não foi possível iniciar o login da conta Microsoft: outro programa está bloqueando a conexão local. Tente novamente.</source>
+            <translation>Could not start the Microsoft account sign-in: another program is blocking the local connection. Please try again.</translation>
+        </message>
+        <message>
+            <source>A PlayStation Network informa somente o tempo total de cada jogo. O tempo jogado a partir de agora será registrado pelo Kyron e exibido por semana, mês e ano.</source>
+            <translation>PlayStation Network only reports the total time for each game. From now on, Kyron will record the time you play and show it by week, month and year.</translation>
         </message>
         <message>
             <source>Não foi possível sair da conta Epic.</source>
@@ -755,6 +905,10 @@
         <message>
             <source>Conta PlayStation</source>
             <translation>PlayStation account</translation>
+        </message>
+        <message>
+            <source>Não foi possível sair da conta Microsoft.</source>
+            <translation>Could not sign out of the Microsoft account.</translation>
         </message>
         <message>
             <source>História</source>
@@ -829,10 +983,6 @@
             <translation>Note where you left off in this game</translation>
         </message>
         <message>
-            <source>{} excluído</source>
-            <translation>{} deleted</translation>
-        </message>
-        <message>
             <source>Imagens e vídeos</source>
             <translation>Images and videos</translation>
         </message>
@@ -877,6 +1027,14 @@
             <translation>None</translation>
         </message>
         <message>
+            <source>Verifique a conexão e tente novamente.</source>
+            <translation>Check your connection and try again.</translation>
+        </message>
+        <message>
+            <source>Não foi possível consultar a Steam</source>
+            <translation>Could not reach Steam</translation>
+        </message>
+        <message>
             <source>Jogo não encontrado na Steam</source>
             <translation>Game not found on Steam</translation>
         </message>
@@ -913,6 +1071,10 @@
             <translation>Logo images</translation>
         </message>
         <message>
+            <source>Imagens</source>
+            <translation>Images</translation>
+        </message>
+        <message>
             <source>Escolhido manualmente</source>
             <translation>Chosen manually</translation>
         </message>
@@ -941,6 +1103,14 @@
             <translation>Unable to use the video</translation>
         </message>
         <message>
+            <source>Não foi possível abrir a imagem</source>
+            <translation>Unable to open the image</translation>
+        </message>
+        <message>
+            <source>O arquivo está danificado ou não é compatível. A imagem atual foi mantida.</source>
+            <translation>The file is damaged or not supported. The current image was kept.</translation>
+        </message>
+        <message>
             <source>Não foi possível abrir a pasta</source>
             <translation>Unable to open the folder</translation>
         </message>
@@ -963,6 +1133,50 @@
         <message>
             <source>{} no período</source>
             <translation>{} in the period</translation>
+        </message>
+        <message>
+            <source>Não foi possível excluir a sessão. Tente novamente.</source>
+            <translation>The session could not be deleted. Please try again.</translation>
+        </message>
+        <message>
+            <source>Removido em {}</source>
+            <translation>Removed on {}</translation>
+        </message>
+        <message>
+            <source>{} devolvido a Jogos Zerados</source>
+            <translation>{} returned to Completed Games</translation>
+        </message>
+        <message>
+            <source>{} restaurado</source>
+            <translation>{} restored</translation>
+        </message>
+        <message>
+            <source>Pasta de atalhos não encontrada</source>
+            <translation>Shortcut folder not found</translation>
+        </message>
+        <message>
+            <source>Selecione a pasta de atalhos em Preferências &gt; Importação e tente novamente.</source>
+            <translation>Select the shortcut folder in Preferences &gt; Import and try again.</translation>
+        </message>
+        <message>
+            <source>Excluir {}?</source>
+            <translation>Delete {}?</translation>
+        </message>
+        <message>
+            <source>Tem certeza que deseja excluir este jogo? Esta ação é irreversível.</source>
+            <translation>Are you sure you want to delete this game? This action cannot be undone.</translation>
+        </message>
+        <message>
+            <source>Excluir</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>{} excluído</source>
+            <translation>{} deleted</translation>
+        </message>
+        <message>
+            <source>Não foi possível excluir {}. Tente novamente.</source>
+            <translation>Could not delete {}. Please try again.</translation>
         </message>
         <message>
             <source>Atualizando novidades…</source>
@@ -997,12 +1211,49 @@
             <translation>A metadata update is already in progress</translation>
         </message>
         <message>
+            <source>Nenhuma capa a atualizar</source>
+            <translation>No covers to update</translation>
+        </message>
+        <message>
+            <source>Atualizar capas</source>
+            <translation>Update covers</translation>
+        </message>
+        <message numerus="yes">
+            <source>Atualizar a capa de {} jogo? A capa atual será substituída, exceto se marcada como escolhida manualmente.</source>
+            <translation>
+                <numerusform>Update the cover of {} game? The current cover will be replaced, unless it is marked as manually chosen.</numerusform>
+                <numerusform>Update the covers of {} games? The current covers will be replaced, except those marked as manually chosen.</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Atualizar</source>
+            <translation>Update</translation>
+        </message>
+        <message>
             <source>Baixando capas…</source>
             <translation>Downloading covers…</translation>
         </message>
         <message>
-            <source>Capas atualizadas</source>
-            <translation>Covers updated</translation>
+            <source>Capas</source>
+            <translation>Covers</translation>
+        </message>
+        <message numerus="yes">
+            <source>Capas atualizadas: {} jogo</source>
+            <translation>
+                <numerusform>Covers updated: {} game</numerusform>
+                <numerusform>Covers updated: {} games</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>Não foi possível buscar a capa de {} jogo</source>
+            <translation>
+                <numerusform>Could not get the cover of {} game</numerusform>
+                <numerusform>Could not get the covers of {} games</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Nenhuma capa nova encontrada</source>
+            <translation>No new covers found</translation>
         </message>
         <message numerus="yes">
             <source>{} dispositivo configurado</source>
@@ -1020,12 +1271,16 @@
             <translation>Test interrupted</translation>
         </message>
         <message>
-            <source>Sem resposta: {}. Se o dispositivo estiver ligado, o endereço dele na rede pode ter mudado; configure a iluminação inteligente novamente.</source>
-            <translation>No response: {}. If the device is turned on, its network address may have changed; set up smart lighting again.</translation>
+            <source>Sem resposta: {}. Verifique se o dispositivo está ligado; o aplicativo continuará tentando automaticamente. Se o problema persistir, configure a iluminação inteligente novamente.</source>
+            <translation>No response: {}. Check that the device is turned on; the app will keep trying automatically. If the problem persists, set up smart lighting again.</translation>
         </message>
         <message>
             <source>Teste concluído</source>
             <translation>Test completed</translation>
+        </message>
+        <message>
+            <source>Não foi possível salvar os ajustes da iluminação inteligente. Tente novamente.</source>
+            <translation>The smart lighting settings could not be saved. Please try again.</translation>
         </message>
         <message numerus="yes">
             <source>{} sessão</source>
@@ -1051,18 +1306,6 @@
             <translation>Restore completed</translation>
         </message>
         <message>
-            <source>Excluir {}?</source>
-            <translation>Delete {}?</translation>
-        </message>
-        <message>
-            <source>Tem certeza que deseja excluir este jogo? Esta ação é irreversível.</source>
-            <translation>Are you sure you want to delete this game? This action cannot be undone.</translation>
-        </message>
-        <message>
-            <source>Excluir</source>
-            <translation>Delete</translation>
-        </message>
-        <message>
             <source>Já existe um atalho com este nome. Selecione-o na lista.</source>
             <translation>A shortcut with this name already exists. Select it from the list.</translation>
         </message>
@@ -1071,8 +1314,28 @@
             <translation>A shortcut with this name already exists in the shortcuts folder.</translation>
         </message>
         <message>
+            <source>Backup</source>
+            <translation>Backup</translation>
+        </message>
+        <message>
+            <source>Jogo removido</source>
+            <translation>Removed game</translation>
+        </message>
+        <message>
+            <source>Manter backup</source>
+            <translation>Keep backup</translation>
+        </message>
+        <message>
+            <source>Manter jogo removido</source>
+            <translation>Keep removed game</translation>
+        </message>
+        <message>
             <source>Mesclar dados: {} em {}</source>
             <translation>Merge data: {} into {}</translation>
+        </message>
+        <message>
+            <source>Não foi possível salvar as alterações de {}.</source>
+            <translation>Could not save the changes to {}.</translation>
         </message>
         <message>
             <source>{data} às {hora}</source>
@@ -1115,10 +1378,6 @@
             <translation>Unable to complete the search</translation>
         </message>
         <message>
-            <source>Verifique a conexão e tente novamente.</source>
-            <translation>Check your connection and try again.</translation>
-        </message>
-        <message>
             <source>Chave da API inválida</source>
             <translation>Invalid API key</translation>
         </message>
@@ -1147,6 +1406,10 @@
             <translation>Unable to download the cover</translation>
         </message>
         <message>
+            <source>Tente outra imagem.</source>
+            <translation>Try another image.</translation>
+        </message>
+        <message>
             <source>Nenhum logo encontrado</source>
             <translation>No logos found</translation>
         </message>
@@ -1161,14 +1424,6 @@
         <message>
             <source>Não foi possível baixar a imagem</source>
             <translation>Unable to download the image</translation>
-        </message>
-        <message>
-            <source>Não foi possível abrir a imagem</source>
-            <translation>Unable to open the image</translation>
-        </message>
-        <message>
-            <source>Tente outra imagem.</source>
-            <translation>Try another image.</translation>
         </message>
         <message>
             <source>Arraste para escolher a faixa da imagem</source>
@@ -1303,12 +1558,32 @@
             <translation>No genre</translation>
         </message>
         <message>
+            <source>Os dados do PlayStation estavam danificados e serão obtidos novamente. As versões mescladas manualmente precisam ser mescladas de novo.</source>
+            <translation>The PlayStation data was damaged and will be retrieved again. Versions you merged manually need to be merged again.</translation>
+        </message>
+        <message>
+            <source>Os dados do PlayStation foram gravados por uma versão mais recente do Kyron. Atualize o aplicativo para voltar a registrar o tempo de jogo do PlayStation.</source>
+            <translation>The PlayStation data was saved by a newer version of Kyron. Update the app to resume recording PlayStation playtime.</translation>
+        </message>
+        <message>
+            <source>Não foi possível ler os dados do PlayStation. Abra esta página novamente em alguns instantes.</source>
+            <translation>The PlayStation data could not be read. Open this page again in a few moments.</translation>
+        </message>
+        <message>
+            <source>Não foi possível mesclar as versões. Tente novamente.</source>
+            <translation>The versions could not be merged. Please try again.</translation>
+        </message>
+        <message>
+            <source>Não foi possível separar as versões. Tente novamente.</source>
+            <translation>The versions could not be separated. Please try again.</translation>
+        </message>
+        <message>
             <source>Tempo de jogo</source>
             <translation>Playtime</translation>
         </message>
         <message>
-            <source>* Inclui {} de tempo registrado antes do histórico de sessões; esse tempo não aparece nos outros períodos.</source>
-            <translation>* Includes {} recorded before the session history began; this time does not appear in the other periods.</translation>
+            <source>* Inclui {} de tempo sem data conhecida; esse tempo não aparece nos outros períodos.</source>
+            <translation>* Includes {} of playtime with no known date; it does not appear in the other periods.</translation>
         </message>
         <message>
             <source>do total</source>
@@ -1550,6 +1825,10 @@ The game will run as administrator.</translation>
             <translation>no sessions</translation>
         </message>
         <message>
+            <source>Não foi possível salvar as alterações de {} jogos.</source>
+            <translation>Could not save the changes to {} games.</translation>
+        </message>
+        <message>
             <source>Não foi possível autenticar no SteamGridDB</source>
             <translation>Unable to authenticate with SteamGridDB</translation>
         </message>
@@ -1578,6 +1857,10 @@ The game will run as administrator.</translation>
             <translation>Version {} is available. Finish the game, backup or save restoration in progress to update.</translation>
         </message>
         <message>
+            <source>Não há espaço livre suficiente para a atualização. São necessários {} livres em {}.</source>
+            <translation>There is not enough free space for the update. {} of free space is required on {}.</translation>
+        </message>
+        <message>
             <source>Não foi possível baixar a atualização</source>
             <translation>Unable to download the update</translation>
         </message>
@@ -1594,12 +1877,12 @@ The game will run as administrator.</translation>
             <translation>ffmpeg was not found.</translation>
         </message>
         <message>
-            <source>A conversão do vídeo demorou demais e foi interrompida.</source>
-            <translation>The video conversion took too long and was stopped.</translation>
-        </message>
-        <message>
             <source>Não foi possível iniciar o ffmpeg.</source>
             <translation>Unable to start ffmpeg.</translation>
+        </message>
+        <message>
+            <source>A conversão do vídeo demorou demais e foi interrompida.</source>
+            <translation>The video conversion took too long and was stopped.</translation>
         </message>
         <message>
             <source>Capas animadas</source>
@@ -1648,6 +1931,10 @@ The game will run as administrator.</translation>
         <message>
             <source>Os dados de {} em Jogos Zerados foram transferidos para a biblioteca</source>
             <translation>The data for {} in Completed Games was transferred to the library</translation>
+        </message>
+        <message>
+            <source>O serviço limitou temporariamente as consultas. Tente novamente em alguns minutos.</source>
+            <translation>The service has temporarily limited requests. Try again in a few minutes.</translation>
         </message>
         <message>
             <source>hoje</source>

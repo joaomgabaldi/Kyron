@@ -22,6 +22,8 @@ save backups. The interface is available in English and Brazilian Portuguese.
 
 - Imports a folder of shortcuts (`.lnk`, `.url` and Microsoft Store and Game Pass apps), when the application
   opens or when you drag shortcuts onto the window. Uninstalled games can be removed from the library automatically.
+- **Removed Games**: whatever leaves the library is kept with its playtime, rating, cover and history. Reinstalling
+  the game brings everything back; you can also restore or delete it in Preferences.
 - A game remains recognized when its shortcut changes (update, moved folder, replaced executable), without
   losing playtime, cover or history.
 - Search, sorting (title, date added, recently played, most played, release date, rating and size on disk)
@@ -142,8 +144,8 @@ backup is unavailable. To use it, copy into that folder the `ludusavi.exe` that 
 The official installer is produced by the **Gerar instalador (beta)** GitHub Actions workflow
 (`.github/workflows/instalador.yml`), triggered manually. It downloads the embedded Python, `ffmpeg` and
 Ludusavi (verified by SHA-256), first updates all dependencies to the newest compatible versions
-(`build-aux/windows/atualizar_versoes.py`; the workflow's `sem_atualizar` field skips this step, for an urgent
-release), builds `qwk_ponte.dll`, assembles the application folder with
+(`build-aux/windows/atualizar_versoes.py`; versions published less than 7 days ago wait, unless the
+workflow's `urgente` field is set; `sem_atualizar` skips the step), builds `qwk_ponte.dll`, assembles the application folder with
 `build-aux/windows/montar_app_qt.py`, packages it with [Inno Setup 7](https://jrsoftware.org/isinfo.php)
 (version 6 will not work) and publishes a pre-release. Once tested, the pre-release is promoted to a final release.
 

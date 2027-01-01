@@ -23,6 +23,8 @@ backup dos saves. A interface é em português do Brasil e em inglês.
 
 - Importa uma pasta de atalhos (`.lnk`, `.url` e aplicativos da Microsoft Store e do Game Pass), ao abrir o
   aplicativo ou ao arrastar atalhos para a janela. Jogos desinstalados podem ser removidos da biblioteca automaticamente.
+- **Jogos removidos**: o que sai da biblioteca fica guardado com tempo de jogo, nota, capa e histórico. Ao reinstalar o
+  jogo, tudo volta; também é possível restaurá-lo ou excluí-lo em Preferências.
 - Um jogo continua reconhecido quando o atalho muda (atualização, pasta movida, executável trocado), sem
   perder tempo de jogo, capa nem histórico.
 - Busca, ordenação (título, data de adição, jogados recentemente, mais jogados, lançamento, nota e tamanho
@@ -143,8 +145,8 @@ saves fica indisponível. Para usá-lo, copie para essa pasta o `ludusavi.exe` q
 O instalador oficial é gerado pelo workflow **Gerar instalador (beta)** do GitHub Actions
 (`.github/workflows/instalador.yml`), disparado à mão. Ele baixa o Python embutido, o `ffmpeg` e o
 Ludusavi (conferidos por SHA-256), antes atualiza todas as dependências para as versões mais novas compatíveis
-(`build-aux/windows/atualizar_versoes.py`; o campo `sem_atualizar` do workflow pula esse passo, para uma
-versão urgente), compila a `qwk_ponte.dll`, monta a pasta do aplicativo com
+(`build-aux/windows/atualizar_versoes.py`; versões publicadas há menos de 7 dias esperam, a não ser com
+o campo `urgente` do workflow; `sem_atualizar` pula o passo), compila a `qwk_ponte.dll`, monta a pasta do aplicativo com
 `build-aux/windows/montar_app_qt.py`, empacota com o [Inno Setup 7](https://jrsoftware.org/isinfo.php)
 (o 6 não serve) e publica uma pré-release. Depois de testada, a pré-release é promovida a versão final.
 

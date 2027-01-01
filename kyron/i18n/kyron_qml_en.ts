@@ -385,6 +385,25 @@
     </message>
 </context>
 <context>
+    <name>BarraDeTitulo</name>
+    <message>
+        <source>Minimizar</source>
+        <translation>Minimize</translation>
+    </message>
+    <message>
+        <source>Restaurar</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Maximizar</source>
+        <translation>Maximize</translation>
+    </message>
+    <message>
+        <source>Fechar</source>
+        <translation>Close</translation>
+    </message>
+</context>
+<context>
     <name>BigPicture</name>
     <message>
         <source>Voltar</source>
@@ -523,14 +542,6 @@
         <translation>Access Secret (Client Secret)</translation>
     </message>
     <message>
-        <source>Ocultar o texto</source>
-        <translation>Hide text</translation>
-    </message>
-    <message>
-        <source>Mostrar o texto</source>
-        <translation>Show text</translation>
-    </message>
-    <message>
         <source>Região</source>
         <translation>Region</translation>
     </message>
@@ -549,10 +560,6 @@
     <message>
         <source>Índia (in)</source>
         <translation>India (in)</translation>
-    </message>
-    <message>
-        <source>Nenhum dispositivo encontrado. Confira as credenciais e a região.</source>
-        <translation>No devices found. Check the credentials and the region.</translation>
     </message>
     <message>
         <source>Buscar dispositivos</source>
@@ -593,20 +600,12 @@
         <translation>Game data</translation>
     </message>
     <message>
-        <source>Backup</source>
-        <translation>Backup</translation>
-    </message>
-    <message>
         <source>Este PC</source>
         <translation>This PC</translation>
     </message>
     <message>
         <source>Este jogo já possui dados locais. Escolha qual versão deseja manter ou mescle as duas fontes.</source>
         <translation>This game already has local data. Choose which version to keep, or merge the two sources.</translation>
-    </message>
-    <message>
-        <source>Manter backup</source>
-        <translation>Keep backup</translation>
     </message>
     <message>
         <source>Mesclar dados</source>
@@ -692,6 +691,14 @@
     <message>
         <source>Nova versão disponível: %1</source>
         <translation>New version available: %1</translation>
+    </message>
+    <message>
+        <source>Atualização pronta para instalar</source>
+        <translation>Update ready to install</translation>
+    </message>
+    <message>
+        <source>A instalação começará ao término do jogo, do backup ou da restauração dos saves em andamento. O aplicativo será fechado durante a instalação.</source>
+        <translation>The installation will start when the running game or the save backup or restoration ends. The app will close during the installation.</translation>
     </message>
     <message>
         <source>Deseja baixar e instalar a atualização agora? O aplicativo será fechado durante a instalação.</source>
@@ -1169,6 +1176,10 @@
         <translation>If one of them is a PlayStation version, both will share the same status, rating and note. If they differ, the ones from the PC version are kept or, without a PC version, the ones from the PS5 version. Between two PC games, only the playtime is added together.</translation>
     </message>
     <message>
+        <source>Há mais jogos do que os exibidos. Refine a busca para encontrá-los.</source>
+        <translation>There are more games than shown. Refine the search to find them.</translation>
+    </message>
+    <message>
         <source>PC</source>
         <translation>PC</translation>
     </message>
@@ -1400,6 +1411,10 @@
         <translation>API key</translation>
     </message>
     <message>
+        <source>A chave contém espaços ou caracteres inválidos.</source>
+        <translation>The key contains spaces or invalid characters.</translation>
+    </message>
+    <message>
         <source>Capas animadas</source>
         <translation>Animated covers</translation>
     </message>
@@ -1515,12 +1530,31 @@
         <translation>Choose shortcut…</translation>
     </message>
     <message>
-        <source>Excluir</source>
-        <translation>Delete</translation>
+        <source>Remover</source>
+        <translation>Remove</translation>
     </message>
     <message>
         <source>Lembrar mais tarde</source>
         <translation>Remind me later</translation>
+    </message>
+</context>
+<context>
+    <name>JanelaDosRemovidos</name>
+    <message>
+        <source>Jogos removidos</source>
+        <translation>Removed Games</translation>
+    </message>
+    <message>
+        <source>Nenhum jogo removido.</source>
+        <translation>No removed games.</translation>
+    </message>
+    <message>
+        <source>Restaurar jogo</source>
+        <translation>Restore game</translation>
+    </message>
+    <message>
+        <source>Excluir</source>
+        <translation>Delete</translation>
     </message>
 </context>
 <context>
@@ -1534,8 +1568,24 @@
         <translation>Restoring the backup</translation>
     </message>
     <message>
+        <source>A biblioteca não pôde ser aberta</source>
+        <translation>The library could not be opened</translation>
+    </message>
+    <message>
+        <source>Uma restauração anterior foi interrompida, e um arquivo da biblioteca está em uso por outro programa. Feche os outros programas e tente novamente. Nenhum dado foi perdido.</source>
+        <translation>A previous restoration was interrupted, and a library file is in use by another program. Close other programs and try again. No data was lost.</translation>
+    </message>
+    <message>
         <source>O aplicativo será aberto quando a restauração terminar.</source>
         <translation>The app will open when the restore finishes.</translation>
+    </message>
+    <message>
+        <source>Fechar</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Tentar novamente</source>
+        <translation>Try again</translation>
     </message>
 </context>
 <context>
@@ -1558,6 +1608,17 @@
     <message>
         <source>Voltar à cor padrão</source>
         <translation>Reset to the default color</translation>
+    </message>
+</context>
+<context>
+    <name>LinhaDeSegredo</name>
+    <message>
+        <source>Ocultar o texto</source>
+        <translation>Hide text</translation>
+    </message>
+    <message>
+        <source>Mostrar o texto</source>
+        <translation>Show text</translation>
     </message>
 </context>
 <context>
@@ -1714,10 +1775,6 @@
         <translation>Search</translation>
     </message>
     <message>
-        <source>Limpar</source>
-        <translation>Clear</translation>
-    </message>
-    <message>
         <source>Nenhum jogo</source>
         <translation>No games</translation>
     </message>
@@ -1807,6 +1864,10 @@
     <message>
         <source>Ligar a iluminação inteligente</source>
         <translation>Turn on smart lighting</translation>
+    </message>
+    <message>
+        <source>Parar o teste</source>
+        <translation>Stop the test</translation>
     </message>
     <message>
         <source>Cores</source>
@@ -2006,6 +2067,14 @@
         <translation>Remove uninstalled games</translation>
     </message>
     <message>
+        <source>Jogos removidos</source>
+        <translation>Removed Games</translation>
+    </message>
+    <message>
+        <source>Restaure jogos que saíram da biblioteca ou exclua-os definitivamente.</source>
+        <translation>Restore games that left the library or delete them permanently.</translation>
+    </message>
+    <message>
         <source>Atalhos</source>
         <translation>Shortcuts</translation>
     </message>
@@ -2064,6 +2133,10 @@
         <translation>Kyron backup (*.zip)</translation>
     </message>
     <message>
+        <source>O arquivo contém chaves de acesso a serviços e aos dispositivos de iluminação. Não o compartilhe.</source>
+        <translation>The file contains access keys for services and lighting devices. Do not share it.</translation>
+    </message>
+    <message>
         <source>Biblioteca</source>
         <translation>Library</translation>
     </message>
@@ -2082,6 +2155,22 @@
     <message>
         <source>Importar de arquivo</source>
         <translation>Import from file</translation>
+    </message>
+    <message>
+        <source>Cópias da biblioteca</source>
+        <translation>Library copies</translation>
+    </message>
+    <message>
+        <source>Criadas automaticamente antes de cada importação que altera a biblioteca. Não incluem imagens.</source>
+        <translation>Created automatically before each import that changes the library. They do not include images.</translation>
+    </message>
+    <message>
+        <source>Nenhuma cópia disponível.</source>
+        <translation>No copies available.</translation>
+    </message>
+    <message>
+        <source>Restaurar</source>
+        <translation>Restore</translation>
     </message>
     <message>
         <source>Saves</source>
@@ -2131,8 +2220,8 @@
         <translation>Big Picture</translation>
     </message>
     <message>
-        <source>Abrir o Big Picture ao usar um controle</source>
-        <translation>Open Big Picture when using a controller</translation>
+        <source>Abrir o Big Picture ao conectar um controle</source>
+        <translation>Open Big Picture when a controller is connected</translation>
     </message>
     <message>
         <source>Abre o Big Picture ao iniciar o aplicativo com um controle conectado ou ao conectar um controle na biblioteca</source>
@@ -2210,10 +2299,6 @@
         <translation>Edit</translation>
     </message>
     <message>
-        <source>Excluir</source>
-        <translation>Delete</translation>
-    </message>
-    <message>
         <source>Remover</source>
         <translation>Remove</translation>
     </message>
@@ -2236,18 +2321,6 @@
     <message>
         <source>PCGamingWiki</source>
         <translation>PCGamingWiki</translation>
-    </message>
-    <message>
-        <source>Excluir %1?</source>
-        <translation>Delete %1?</translation>
-    </message>
-    <message>
-        <source>Tem certeza que deseja excluir este jogo? Esta ação é irreversível.</source>
-        <translation>Are you sure you want to delete this game? This action cannot be undone.</translation>
-    </message>
-    <message>
-        <source>Cancelar</source>
-        <translation>Cancel</translation>
     </message>
     <message>
         <source>Você instalou a atualização?</source>
@@ -2384,6 +2457,10 @@
         <translation>API key</translation>
     </message>
     <message>
+        <source>A chave contém espaços ou caracteres inválidos.</source>
+        <translation>The key contains spaces or invalid characters.</translation>
+    </message>
+    <message>
         <source>Usar o SteamGridDB</source>
         <translation>Use SteamGridDB</translation>
     </message>
@@ -2419,8 +2496,8 @@
         <translation>Moves Kyron to another monitor (if available) instead of minimizing it to the taskbar.</translation>
     </message>
     <message>
-        <source>Mover para outro monitor</source>
-        <translation>Move to another monitor</translation>
+        <source>Mover o aplicativo para outro monitor ao iniciar um jogo</source>
+        <translation>Move the app to another monitor when a game starts</translation>
     </message>
     <message>
         <source>Requer um segundo monitor</source>
@@ -2567,10 +2644,6 @@
         <translation>Choose a game on Steam</translation>
     </message>
     <message>
-        <source>Buscar jogo…</source>
-        <translation>Search for a game…</translation>
-    </message>
-    <message>
         <source>ID na Steam: %1 (%2)</source>
         <translation>Steam ID: %1 (%2)</translation>
     </message>
@@ -2588,10 +2661,6 @@
 </context>
 <context>
     <name>SeletorDeImagens</name>
-    <message>
-        <source>Buscar jogo…</source>
-        <translation>Search for a game…</translation>
-    </message>
     <message>
         <source>Miniatura %1</source>
         <translation>Thumbnail %1</translation>

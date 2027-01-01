@@ -28,6 +28,44 @@
   </requires>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2.4.0">
+      <description translate="no">
+        <ul>
+          <li>Reinstalar um jogo agora traz de volta o tempo, a nota, a anotação, a capa e o histórico de sessões.</li>
+          <li>Nova tela Jogos removidos, em Preferências &gt; Importação, para restaurar os jogos que saíram da biblioteca.</li>
+          <li>O Kyron agora pergunta antes de remover muitos jogos de uma vez e guarda uma cópia da biblioteca antes de cada importação.</li>
+          <li>O histórico de sessões aberto pelo Tempo de jogo agora inclui o que foi jogado no PS5.</li>
+          <li>As capas escolhidas por você não são mais trocadas nas atualizações.</li>
+          <li>A barra de títulos agora acompanha a troca de todas as páginas, com a mesma animação.</li>
+          <li>A navegação pelo teclado e pelo controle foi melhorada em diálogos, listas e menus.</li>
+          <li>A lista Idioma dos jogos agora cabe na janela e pode ser rolada.</li>
+          <li>As contas das lojas permanecem conectadas quando a internet falha, e as conquistas dos jogos desinstalados são mantidas.</li>
+          <li>O tempo dos jogos do GOG Galaxy agora é contado corretamente.</li>
+          <li>As luzes agora voltam ao estado em que estavam, inclusive branco e cenas.</li>
+          <li>O backup e a restauração estão mais seguros, mesmo quando o computador desliga no meio.</li>
+          <li>As buscas ignoram acentos em todo o aplicativo.</li>
+          <li>O Kyron agora avisa quando não consegue salvar uma alteração ou atualizar os dados.</li>
+        </ul>
+      </description>
+      <description xml:lang="en">
+        <ul>
+          <li>Reinstalling a game now brings back its playtime, rating, note, cover and session history.</li>
+          <li>New Removed Games screen, in Preferences &gt; Import, to restore games that left the library.</li>
+          <li>Kyron now asks before removing many games at once and keeps a copy of the library before each import.</li>
+          <li>Session history opened from Playtime now includes what you played on PS5.</li>
+          <li>Covers you picked yourself are no longer replaced by updates.</li>
+          <li>The title bar now moves along with every page, using the same animation.</li>
+          <li>Keyboard and controller navigation has been improved in dialogs, lists and menus.</li>
+          <li>The Game language list now fits in the window and can be scrolled.</li>
+          <li>Store accounts stay connected when the internet fails, and achievements of uninstalled games are kept.</li>
+          <li>Playtime for GOG Galaxy games is now tracked correctly.</li>
+          <li>Lights now return to the state they were in, including white and scenes.</li>
+          <li>Backing up and restoring are now safer, even if the computer shuts down halfway.</li>
+          <li>Searches ignore accents throughout the app.</li>
+          <li>Kyron now tells you when it can't save a change or update data.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.3.0" date="2026-12-29">
       <description translate="no">
         <ul>
