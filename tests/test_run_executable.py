@@ -102,6 +102,7 @@ def test_jogo_que_nao_abriu_avisa(abrir, tmp_path):
     jogo.write_bytes(b"")
     assert abrir(f'start "" "{jogo}"', 9059) == 1  # o `start` não achou o arquivo
     assert abrir(f'start "" "{jogo}"', 1223) == 1  # o pedido de administrador recusado
+    assert abrir(f'start "" /D "{tmp_path}" "{jogo}"', 1) == 1  # idem, no .exe marcado no Windows com "Executar como administrador"
     assert abrir(f'"{tmp_path / "sumiu.exe"}" -x', 1) == 1
 
 
@@ -110,6 +111,7 @@ def test_codigo_de_saida_que_nao_prova_nada_nao_encerra_a_sessao(abrir, tmp_path
     jogo.write_bytes(b"")
     assert abrir(f'start "" "{jogo}"', 0) == 0
     assert abrir(f'start "" "{jogo}"', 77) == 0  # código desconhecido
+    assert abrir('start "" "steam://run/440"', 1) == 0  # só medido com programas
     assert abrir(f'start "" /wait "{jogo}"', 2) == 0  # o código é o do jogo
     assert abrir(f'"{jogo}"', 2) == 0  # idem: um launcher que sai com erro depois de abrir o jogo
     assert abrir(r"explorer.exe shell:AppsFolder\Pkg_hash!App", 1) == 0  # o Explorer sai sempre com 1

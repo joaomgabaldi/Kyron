@@ -57,7 +57,10 @@ def _nao_abriu(comando: str, codigo: int) -> bool:
         return True
     comando = comando.strip()
     if re.match(r"start\s", comando, re.IGNORECASE):
-        return codigo in _FALHAS_DO_START and not re.search(r"\s/w(ait)?\s", comando, re.IGNORECASE)
+        if re.search(r"\s/w(ait)?\s", comando, re.IGNORECASE):
+            return False
+        # 1: a pessoa recusou o administrador que o Windows pede por causa de uma marca no próprio .exe (um programa aberto dá 0).
+        return codigo in _FALHAS_DO_START or (codigo == 1 and _NOME_DO_PROGRAMA.search(comando) is not None)
     programa = _PROGRAMA.match(comando)
     return programa is not None and not os.path.isfile(programa[1])
 
