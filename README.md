@@ -14,7 +14,7 @@ Kyron brings together the games on your PC, wherever they come from (Steam, Epic
 Game Pass, or any executable), in a single library with covers, metadata, playtime, achievements and
 save backups. The interface is available in English and Brazilian Portuguese.
 
-![Game library](data/screenshots/biblioteca.jpg)
+![Game library](data/screenshots/en/biblioteca.jpg)
 
 ## Features
 
@@ -27,11 +27,13 @@ save backups. The interface is available in English and Brazilian Portuguese.
 - A game remains recognized when its shortcut changes (update, moved folder, replaced executable), without
   losing playtime, cover or history.
 - Search, sorting (title, date added, recently played, most played, release date, rating and size on disk)
-  and filters by genre, year and status.
-- Games from your PlayStation account (PS4 and PS5) appear in the same library, with playtime, trophies and
-  a platform filter. They are organized here, but only start on the console.
+  and filters by genre, year, status and platform.
+- Games from your PlayStation account (PS4 and PS5) appear in the same library, with playtime and
+  trophies. They are organized here, but only start on the console.
 - Animated covers on hover or all the time.
 - **Big Picture**: a full-screen library for playing from the couch, with complete navigation by Xbox controller.
+
+![Big Picture](data/screenshots/en/big-picture.jpg)
 
 ### Game page
 
@@ -42,7 +44,7 @@ save backups. The interface is available in English and Brazilian Portuguese.
 - Status ("Want to play", "Playing", "Completed" or "Dropped"), a rating of one to five stars and a free-form
   "Where I left off" note.
 
-![Game page](data/screenshots/detalhes.jpg)
+![Game page](data/screenshots/en/detalhes.jpg)
 
 ### Achievements
 
@@ -52,7 +54,7 @@ save backups. The interface is available in English and Brazilian Portuguese.
 - The achievements window shows progress, the date of each unlock and the percentage of players who
   also have it.
 
-<p align="center"><img src="data/screenshots/conquistas.png" width="420" alt="Achievements of a game"></p>
+<p align="center"><img src="data/screenshots/en/conquistas.png" width="420" alt="Achievements of a game"></p>
 
 ### Playtime
 
@@ -60,14 +62,19 @@ save backups. The interface is available in English and Brazilian Portuguese.
 - Each session is recorded, with a chart of hours per day and the total for the last 7 and 30 days.
 - A PC that is suspended with the game open does not count as playtime.
 
-![Session history](data/screenshots/historico.png)
+![Session history](data/screenshots/en/historico.png)
+
+- The **Playtime** screen adds up the time of all your games, on PC and PlayStation, by week, month, year or all time. See it
+  by game, platform, genre, status, release year or developer, along with your playing habits.
+
+![Playtime screen](data/screenshots/en/tempo-de-jogo.jpg)
 
 ### Completed Games
 
 Completed games remain in the application after being uninstalled, with cover, rating and session history.
 When the game is reinstalled, its information and history are merged again.
 
-![Completed Games](data/screenshots/zerados.jpg)
+![Completed Games](data/screenshots/en/zerados.jpg)
 
 ### During the session
 
@@ -78,13 +85,14 @@ When the game is reinstalled, its information and history are merged again.
 - **Smart lighting**: Tuya LED strips and bulbs take on the game's color during the session, or
   follow the screen color. A wizard calibrates the colors of each device.
 
-<p align="center"><img src="data/screenshots/iluminacao.png" width="560" alt="Smart lighting preferences"></p>
+<p align="center"><img src="data/screenshots/en/iluminacao.png" width="560" alt="Smart lighting preferences"></p>
 
 ### Backup and updates
 
 - At the end of each session, Kyron backs up the game's saves, keeping the 5 most recent versions, in a folder
   that can live on OneDrive.
 - A `.zip` backup carries the entire library, the settings and the saves.
+- Before an import that changes the library, Kyron keeps a copy of it, which you can restore in Preferences.
 - The application updates itself, with your confirmation, and shows what changed in each version.
 
 ## Installation
@@ -153,8 +161,9 @@ To produce a local test installer, run `build-installer.bat` and choose option 2
 assembles the application folder on the final channel, packages it with Inno Setup and writes the installer to
 `_dist\instalador`. Before assembling, it updates the versions, rebuilds the bridge if Qt changed and runs the entire suite;
 the changes are left uncommitted, so you can review them. It needs the `qwk_ponte.dll` from the previous step, Inno Setup 7 and internet access
-(to update the versions and download the embedded Python, `ffmpeg` and Ludusavi). Option 1 triggers the workflow
-on GitHub: do not use it for a local test.
+(to update the versions and download the embedded Python, `ffmpeg` and Ludusavi). Options 1 and 3 trigger the
+workflow on GitHub: do not use them for a local test. Options 3 and 4 are the same as 1 and 2, but accept versions published
+less than 7 days ago.
 
 ### Tests
 

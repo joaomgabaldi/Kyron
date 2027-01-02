@@ -15,7 +15,7 @@ O Kyron reúne os jogos do seu PC, venham de onde vierem (Steam, Epic, Ubisoft C
 Pass, ou um executável qualquer), numa biblioteca única com capas, metadados, tempo de jogo, conquistas e
 backup dos saves. A interface é em português do Brasil e em inglês.
 
-![Biblioteca de jogos](data/screenshots/biblioteca.jpg)
+![Biblioteca de jogos](data/screenshots/pt-BR/biblioteca.jpg)
 
 ## Recursos
 
@@ -28,11 +28,13 @@ backup dos saves. A interface é em português do Brasil e em inglês.
 - Um jogo continua reconhecido quando o atalho muda (atualização, pasta movida, executável trocado), sem
   perder tempo de jogo, capa nem histórico.
 - Busca, ordenação (título, data de adição, jogados recentemente, mais jogados, lançamento, nota e tamanho
-  no disco) e filtros por gênero, ano e status.
-- Os jogos da conta PlayStation (PS4 e PS5) aparecem na mesma biblioteca, com tempo de jogo, troféus e filtro
-  por plataforma. Eles são organizados aqui, mas só abrem no console.
+  no disco) e filtros por gênero, ano, status e plataforma.
+- Os jogos da conta PlayStation (PS4 e PS5) aparecem na mesma biblioteca, com tempo de jogo e troféus.
+  Eles são organizados aqui, mas só abrem no console.
 - Capas animadas ao passar o mouse ou o tempo todo.
 - **Big Picture**: biblioteca em tela cheia para jogar do sofá, com navegação completa pelo controle Xbox.
+
+![Big Picture](data/screenshots/pt-BR/big-picture.jpg)
 
 ### Página do jogo
 
@@ -43,7 +45,7 @@ backup dos saves. A interface é em português do Brasil e em inglês.
 - Status ("Quero jogar", "Jogando", "Zerado" ou "Abandonado"), nota de uma a cinco estrelas e uma anotação
   livre "Onde eu parei".
 
-![Página de um jogo](data/screenshots/detalhes.jpg)
+![Página de um jogo](data/screenshots/pt-BR/detalhes.jpg)
 
 ### Conquistas
 
@@ -53,7 +55,7 @@ backup dos saves. A interface é em português do Brasil e em inglês.
 - A janela de conquistas mostra o progresso, a data de cada desbloqueio e a porcentagem de jogadores que
   também a têm.
 
-<p align="center"><img src="data/screenshots/conquistas.png" width="420" alt="Conquistas de um jogo"></p>
+<p align="center"><img src="data/screenshots/pt-BR/conquistas.png" width="420" alt="Conquistas de um jogo"></p>
 
 ### Tempo de jogo
 
@@ -61,14 +63,19 @@ backup dos saves. A interface é em português do Brasil e em inglês.
 - Cada sessão fica registrada, com um gráfico de horas por dia e o total dos últimos 7 e 30 dias.
 - O PC suspenso com o jogo aberto não conta como tempo de jogo.
 
-![Histórico de sessões](data/screenshots/historico.png)
+![Histórico de sessões](data/screenshots/pt-BR/historico.png)
+
+- A tela **Tempo de jogo** soma o tempo de todos os jogos, do PC e do PlayStation, por semana, mês, ano ou todo o período.
+  Veja por jogo, plataforma, gênero, status, ano de lançamento ou desenvolvedora, além dos seus hábitos de jogo.
+
+![Tela Tempo de jogo](data/screenshots/pt-BR/tempo-de-jogo.jpg)
 
 ### Jogos Zerados
 
 Os jogos zerados continuam no aplicativo depois de desinstalados, com capa, nota e histórico de sessões.
 Quando o jogo é reinstalado, as informações e o histórico são reunidos novamente.
 
-![Jogos Zerados](data/screenshots/zerados.jpg)
+![Jogos Zerados](data/screenshots/pt-BR/zerados.jpg)
 
 ### Durante a sessão
 
@@ -79,13 +86,14 @@ Quando o jogo é reinstalado, as informações e o histórico são reunidos nova
 - **Iluminação inteligente**: fitas de LED e lâmpadas da Tuya ficam na cor do jogo durante a sessão, ou
   acompanham a cor da tela. Um assistente calibra as cores de cada dispositivo.
 
-<p align="center"><img src="data/screenshots/iluminacao.png" width="560" alt="Preferências da iluminação inteligente"></p>
+<p align="center"><img src="data/screenshots/pt-BR/iluminacao.png" width="560" alt="Preferências da iluminação inteligente"></p>
 
 ### Backup e atualizações
 
 - Ao fim de cada sessão, o Kyron faz o backup dos saves do jogo, com as 5 versões mais recentes, numa pasta
   que pode ficar no OneDrive.
 - Um backup `.zip` leva a biblioteca inteira, as configurações e os saves.
+- Antes de uma importação que altera a biblioteca, o Kyron guarda uma cópia dela, que pode ser restaurada em Preferências.
 - O aplicativo se atualiza sozinho, com a sua confirmação, e mostra o que mudou em cada versão.
 
 ## Instalação
@@ -154,8 +162,9 @@ Para gerar um instalador local de teste, execute `build-installer.bat` e escolha
 monta a pasta do aplicativo no canal final, empacota com o Inno Setup e grava o instalador em
 `_dist\instalador`. Antes de montar, atualiza as versões, recompila a ponte se o Qt mudou e roda a suíte inteira;
 as mudanças ficam sem commit, para você conferir. Precisa da `qwk_ponte.dll` do passo anterior, do Inno Setup 7 e de internet
-(para atualizar as versões e baixar o Python embutido, o `ffmpeg` e o Ludusavi). A opção 1 dispara o workflow
-no GitHub: não a use para um teste local.
+(para atualizar as versões e baixar o Python embutido, o `ffmpeg` e o Ludusavi). As opções 1 e 3 disparam o workflow
+no GitHub: não as use para um teste local. As opções 3 e 4 são iguais à 1 e à 2, mas aceitam versões publicadas há menos de
+7 dias.
 
 ### Testes
 
