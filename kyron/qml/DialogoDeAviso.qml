@@ -6,17 +6,18 @@ DialogoDeAlerta {
     id: dialogo
 
     property var itens: []
-    property string rotuloDoBotao: qsTr("Dispensar")
+    property string rotuloDoBotao: ""
     property string rotuloSecundario: ""
 
     signal dispensado()
     signal secundario()
 
-    function abrir(novoTitulo, novoCorpo, novosItens, novoRotuloSecundario) {
+    function abrir(novoTitulo, novoCorpo, novosItens, novoRotuloSecundario, novoRotuloDoBotao) {
         titulo = novoTitulo
         corpo = novoCorpo
         itens = novosItens
         rotuloSecundario = novoRotuloSecundario || ""
+        rotuloDoBotao = novoRotuloDoBotao || ""
         aberto = true
         Qt.callLater(focarInicial)
     }
@@ -24,7 +25,7 @@ DialogoDeAlerta {
     function fechar() { responder("dispensar") }
 
     respostas: {
-        var lista = [{ id: "dispensar", rotulo: rotuloDoBotao, objeto: "botaoDoDialogo" }]
+        var lista = [{ id: "dispensar", rotulo: rotuloDoBotao || qsTr("Dispensar"), objeto: "botaoDoDialogo" }]
         if (rotuloSecundario !== "")
             lista.push({ id: "secundario", rotulo: rotuloSecundario, objeto: "botaoSecundarioDoDialogo" })
         return lista

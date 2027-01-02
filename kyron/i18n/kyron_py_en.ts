@@ -843,6 +843,10 @@
             <translation>PlayStation Network only reports the total time for each game. From now on, Kyron will record the time you play and show it by week, month and year.</translation>
         </message>
         <message>
+            <source>Ok! Entendi</source>
+            <translation>OK! Got it</translation>
+        </message>
+        <message>
             <source>Não foi possível sair da conta Epic.</source>
             <translation>Unable to sign out of the Epic account.</translation>
         </message>

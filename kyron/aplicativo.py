@@ -28,6 +28,7 @@ class _Pedido:
     sinal: tuple
     resposta: Callable[..., None]
     preferencias: Any = None  # só "dialogo": a página do botão "Preferências"; None = sem o botão
+    rotulo: str = ""  # só "dialogo": o texto do botão de fechar; "" = "Dispensar"
 
 
 def _animacoes_do_sistema() -> bool:
@@ -145,6 +146,11 @@ class Aplicativo(QObject):
         pedido = self._na_tela["dialogo"]
         return pedido is not None and pedido.preferencias is not None
 
+    @Property(str, notify=dialogoPedido)
+    def rotuloDoDialogo(self) -> str:  # noqa: N802
+        pedido = self._na_tela["dialogo"]
+        return pedido.rotulo if pedido is not None else ""
+
     def pedir_dialogo(
         self,
         titulo: str,
@@ -152,9 +158,10 @@ class Aplicativo(QObject):
         itens: list,
         ao_fechar: Callable[[], None],
         preferencias: str | None = None,
+        rotulo: str = "",
     ) -> None:
-        """``preferencias``: página que o botão "Preferências" abre (``""`` = a primeira); None = sem o botão."""
-        self._empilhar(_Pedido("dialogo", (titulo, corpo, itens), ao_fechar, preferencias))
+        """``preferencias``: página que o botão "Preferências" abre (``""`` = a primeira); None = sem o botão. ``rotulo``: o texto do botão de fechar, no lugar de "Dispensar"."""
+        self._empilhar(_Pedido("dialogo", (titulo, corpo, itens), ao_fechar, preferencias, rotulo))
 
     def _empilhar(self, pedido: _Pedido) -> None:
         self._pilha.append(pedido)

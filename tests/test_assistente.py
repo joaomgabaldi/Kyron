@@ -1179,12 +1179,12 @@ def test_aviso_do_login_na_psn_aparece_no_assistente_ou_no_app_se_ele_ja_saiu(mo
 
     monkeypatch.setattr(contas.playstation_sincronizacao, "talvez", lambda forcar=False: None)
     no_app, no_assistente = [], []
-    shared.aplicativo.pedir_dialogo = lambda titulo, *_resto: no_app.append(titulo)
+    shared.aplicativo.pedir_dialogo = lambda titulo, *_resto, rotulo: no_app.append((titulo, rotulo))
     assistente, _, _ = _assistente()
-    assistente.dialogoPedido.connect(lambda titulo, _corpo: no_assistente.append(titulo))
+    assistente.dialogoPedido.connect(lambda titulo, _corpo, rotulo: no_assistente.append((titulo, rotulo)))
     conectou = contas._dados_da_loja("playstation", assistente.contas._mostrar).ao_conectar  # noqa: SLF001
     if ja_saiu:
         assistente.concluir()
     conectou()
-    assert (no_app if ja_saiu else no_assistente) == ["Tempo de jogo do PlayStation"]
+    assert (no_app if ja_saiu else no_assistente) == [("Tempo de jogo do PlayStation", "Ok! Entendi")]
     assert (no_assistente if ja_saiu else no_app) == []

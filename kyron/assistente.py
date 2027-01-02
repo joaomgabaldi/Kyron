@@ -118,13 +118,13 @@ def _entregar_backup(eu: "weakref.ref[Assistente]", resultado: str) -> None:
         assistente._backup_preparado(resultado)  # noqa: SLF001
 
 
-def _mostrar_dialogo(eu: "weakref.ref[Assistente]", titulo: str, corpo: str) -> None:
+def _mostrar_dialogo(eu: "weakref.ref[Assistente]", titulo: str, corpo: str, rotulo: str) -> None:
     """No assistente ou, se o login terminou depois de ele sair, no app."""
     assistente = eu()
     if assistente is None or assistente._saindo:  # noqa: SLF001
-        mostrar_no_app(titulo, corpo)
+        mostrar_no_app(titulo, corpo, rotulo)
     else:
-        assistente.dialogoPedido.emit(titulo, corpo)
+        assistente.dialogoPedido.emit(titulo, corpo, rotulo)
 
 
 class Assistente(QObject):
@@ -135,7 +135,7 @@ class Assistente(QObject):
 
     alterado = Signal()
     animarMudou = Signal()  # noqa: N815
-    dialogoPedido = Signal(str, str)  # noqa: N815  # título e corpo de um aviso com "Dispensar"
+    dialogoPedido = Signal(str, str, str)  # noqa: N815  # título, corpo e botão de um aviso ("" = "Dispensar")
 
     def __init__(
         self, ao_terminar: Callable[[], None], ao_restaurar: Callable[[], None], parent: QObject | None = None
@@ -326,14 +326,14 @@ class Assistente(QObject):
             self._sair()
             self._ao_restaurar()
         elif resultado == "invalido":
-            self.dialogoPedido.emit(_("Backup inválido"), _("O arquivo não é um backup válido do Kyron."))
+            self.dialogoPedido.emit(_("Backup inválido"), _("O arquivo não é um backup válido do Kyron."), "")
         elif resultado == "sem-espaco":
             self.dialogoPedido.emit(
-                _("Não foi possível restaurar"), _("Não há espaço livre em disco suficiente para restaurar este backup.")
+                _("Não foi possível restaurar"), _("Não há espaço livre em disco suficiente para restaurar este backup."), ""
             )
         else:
             self.dialogoPedido.emit(
-                _("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente.")
+                _("Não foi possível restaurar"), _("Não foi possível restaurar o backup. Tente novamente."), ""
             )
 
     @Slot(QUrl)

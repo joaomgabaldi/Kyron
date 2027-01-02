@@ -48,7 +48,8 @@ Item {
         }
         function onDialogoPedido(titulo, corpo, itens) {
             camada.subir(dialogoDeErros)
-            dialogoDeErros.abrir(titulo, corpo, itens, camada.app.dialogoComPreferencias ? qsTr("Preferências") : "")
+            dialogoDeErros.abrir(titulo, corpo, itens, camada.app.dialogoComPreferencias ? qsTr("Preferências") : "",
+                                 camada.app.rotuloDoDialogo)
         }
     }
 

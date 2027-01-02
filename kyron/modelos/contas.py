@@ -269,11 +269,11 @@ def _ao_entrar_xbox(
         _varrer_jogos_da_loja(fontes.eh_do_xbox, "Xbox")
 
 
-def mostrar_no_app(titulo: str, corpo: str) -> None:
-    shared.aplicativo.pedir_dialogo(titulo, corpo, [], lambda: None)
+def mostrar_no_app(titulo: str, corpo: str, rotulo: str) -> None:
+    shared.aplicativo.pedir_dialogo(titulo, corpo, [], lambda: None, rotulo=rotulo)
 
 
-def _conectou_playstation(mostrar: Callable[[str, str], None]) -> None:
+def _conectou_playstation(mostrar: Callable[[str, str, str], None]) -> None:
     """A primeira sincronização é o ponto de partida do tempo por período, e a pessoa precisa saber disso. A cada login:
     reconectar também recomeça a contagem."""
     playstation_sincronizacao.talvez(forcar=True)
@@ -283,10 +283,11 @@ def _conectou_playstation(mostrar: Callable[[str, str], None]) -> None:
             "A PlayStation Network informa somente o tempo total de cada jogo. O tempo jogado a partir de agora será "
             "registrado pelo Kyron e exibido por semana, mês e ano."
         ),
+        _("Ok! Entendi"),
     )
 
 
-def _dados_da_loja(chave: str, mostrar: Callable[[str, str], None]) -> SimpleNamespace:
+def _dados_da_loja(chave: str, mostrar: Callable[[str, str, str], None]) -> SimpleNamespace:
     """O que o grupo precisa de cada loja de colar-e-conectar. As janelas são importadas aqui (elas importam `Loja`)."""
     if chave == "epic":
         from kyron.conquistas.epic import janela  # noqa: PLC0415
@@ -344,7 +345,7 @@ class ContasDasLojas(QObject):
         abrir: Callable[[str], None] | None = None,
         em_thread: Callable[..., None] = vigia_da_conta._em_thread,
         parent: QObject | None = None,
-        mostrar: Callable[[str, str], None] = mostrar_no_app,
+        mostrar: Callable[[str, str, str], None] = mostrar_no_app,
     ) -> None:
         """``mostrar(título, corpo)``: o diálogo de quem hospeda o grupo; por padrão, o do app."""
         super().__init__(parent)

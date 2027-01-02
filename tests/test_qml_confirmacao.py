@@ -292,6 +292,19 @@ def test_o_dialogo_novo_cobre_o_anterior_e_ele_volta_ao_fechar(janela):
     assert fechados == [2, 1]
 
 
+def test_o_botao_do_aviso_usa_o_texto_pedido_e_so_naquele_aviso(janela):
+    def botao():
+        return _achar(_achar(janela.janela, "dialogoDeErros"), "botaoDoDialogo").property("text")
+
+    janela.aplicativo.pedir_dialogo("Comum", "", [], lambda: None)
+    assert _esperar(lambda: botao() == "Dispensar")
+    janela.aplicativo.pedir_dialogo("PlayStation", "", [], lambda: None, rotulo="Ok! Entendi")
+    assert _esperar(lambda: botao() == "Ok! Entendi")
+    janela.aplicativo.dialogoFechado(False)
+    assert _esperar(lambda: botao() == "Dispensar")
+    janela.aplicativo.dialogoFechado(False)
+
+
 def test_o_dialogo_cobre_a_confirmacao_e_o_teclado_e_do_de_cima(janela):
     janela.janela.show()
     janela.janela.requestActivate()

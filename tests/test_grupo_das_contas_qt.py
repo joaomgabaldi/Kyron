@@ -633,7 +633,7 @@ def test_login_na_psn_explica_desde_quando_o_tempo_conta(monkeypatch, avisos, lo
 
     monkeypatch.setattr(playstation_conta, "conectar", conectar)
     monkeypatch.setattr(epic_conta, "conectar", lambda _codigo: None)
-    grupo = _contas(avisos, mostrar=lambda titulo, corpo: dialogos.append((titulo, corpo)))
+    grupo = _contas(avisos, mostrar=lambda *aviso: dialogos.append(aviso))
     getattr(grupo, f"clicar{loja.capitalize()}")()
     login_ = getattr(grupo, f"login{loja.capitalize()}")
     login_.texto = "a" * 64 if loja == "playstation" else _COD
@@ -644,6 +644,7 @@ def test_login_na_psn_explica_desde_quando_o_tempo_conta(monkeypatch, avisos, lo
         "Tempo de jogo do PlayStation",
         "A PlayStation Network informa somente o tempo total de cada jogo. O tempo jogado a partir de agora será "
         "registrado pelo Kyron e exibido por semana, mês e ano.",
+        "Ok! Entendi",
     )
     assert dialogos == ([aviso] if avisa else [])
 
@@ -655,7 +656,7 @@ def test_aviso_da_psn_vai_ao_app_mesmo_com_o_grupo_ja_fechado(monkeypatch, aviso
     pedidos, trabalhos = [], []
     monkeypatch.setattr(modulo.playstation_sincronizacao, "talvez", lambda forcar=False: None)
     monkeypatch.setattr(playstation_conta, "conectar", lambda _npsso: None)
-    shared.aplicativo.pedir_dialogo = lambda titulo, corpo, itens, ao_fechar: pedidos.append(titulo)
+    shared.aplicativo.pedir_dialogo = lambda titulo, corpo, itens, ao_fechar, rotulo: pedidos.append((titulo, rotulo))
     grupo = _contas(avisos, em_thread=lambda trabalho, entregar: trabalhos.append((trabalho, entregar)))
     grupo.clicarPlaystation()
     grupo.loginPlaystation.texto = "a" * 64
@@ -663,7 +664,7 @@ def test_aviso_da_psn_vai_ao_app_mesmo_com_o_grupo_ja_fechado(monkeypatch, aviso
     grupo.fechar()
     trabalho, entregar = trabalhos[0]
     entregar(trabalho())
-    assert pedidos == ["Tempo de jogo do PlayStation"]
+    assert pedidos == [("Tempo de jogo do PlayStation", "Ok! Entendi")]
 
 
 def test_renovar_a_chave_da_psn_nao_repete_o_aviso(monkeypatch, avisos):

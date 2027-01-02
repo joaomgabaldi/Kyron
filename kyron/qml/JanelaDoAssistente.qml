@@ -53,7 +53,7 @@ JanelaPropria {
 
     Connections {
         target: raiz.modelo
-        function onDialogoPedido(titulo, corpo) { dialogo.abrir(titulo, corpo, [], "") }
+        function onDialogoPedido(titulo, corpo, rotulo) { dialogo.abrir(titulo, corpo, [], "", rotulo) }
     }
 
     Loader {
